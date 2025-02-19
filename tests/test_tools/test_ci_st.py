@@ -1,5 +1,4 @@
 import pytest
-from mindspeed_llm import megatron_adaptor
 from tests.test_tools.acquire_json import transfer_logs_as_json, read_json
 
 MEMO_INFO = "memo info"
@@ -23,11 +22,6 @@ class TestMargin:
 
 
 class TestCIST:
-
-    margin_loss = 0.02 
-    margin_throughput_percent = 0.05
-    margin_memory_percent = 0.1
-
     def _get_baseline(self, baseline_json):
         # acquire expected results
         self.expected = read_json(baseline_json)
@@ -82,7 +76,7 @@ class TestCIST:
             print(f"Checking step {step + 1} for lm loss")
             assert actual_val == pytest.approx(expected=expected_val, rel=TestMargin.loss),\
             f"The loss at step {step} should be approximate to {expected_val} but it is {actual_val}."
-            
+
     def _compare_throughput(self, expected_list, actual_list):
         # First few iterations might take a little longer. So we take the last 70 percent of the timings
         try:

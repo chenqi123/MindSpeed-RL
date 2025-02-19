@@ -8,11 +8,7 @@ def read_files_from_txt(txt_file):
 
 
 def is_examples(file):
-    return file.startswith("examples/") or file.startswith("tests/poc/")
-
-
-def is_poc(file):
-    return file.startswith("tests/poc")
+    return file.startswith("examples/")
 
 
 def is_pipecase(file):
@@ -68,7 +64,6 @@ def choose_skip_ci(raw_txt_file):
         is_owners,
         is_license,
         is_no_suffix,
-        is_poc
     ]
 
     return skip_ci(file_list, skip_conds)
