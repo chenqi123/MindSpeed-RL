@@ -11,14 +11,6 @@ def is_examples(file):
     return file.startswith("examples/") or file.startswith("tests/poc/")
 
 
-def is_poc(file):
-    return file.startswith("tests/poc")
-
-
-def is_pipecase(file):
-    return file.startswith("tests/pipeline")
-
-
 def is_markdown(file):
     return file.endswith(".md")
 
@@ -61,14 +53,12 @@ def choose_skip_ci(raw_txt_file):
     file_list = read_files_from_txt(raw_txt_file)
     skip_conds = [
         is_examples,
-        is_pipecase,
         is_markdown,
         is_image,
         is_txt,
         is_owners,
         is_license,
-        is_no_suffix,
-        is_poc
+        is_no_suffix
     ]
 
     return skip_ci(file_list, skip_conds)
