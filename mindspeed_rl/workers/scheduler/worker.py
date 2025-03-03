@@ -1,25 +1,15 @@
-# Copyright 2024 Bytedance Ltd. and/or its affiliates
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
-"""
-the class for Worker
-"""
+# Copyright (c) 2025, HUAWEI CORPORATION.  All rights reserved.
 import os
 import socket
 import ray
 
 
-# we assume that in each WorkerGroup, there is a Master Worker
+def get_cuda_visible_devices():
+    import os
+    cuda_visible_devices = os.environ.get("CUDA_VISIBLE_DEVICES", "not set")
+    return cuda_visible_devices
+
+
 class Worker:
     def __init__(self):
         self._world_size = os.environ.get("WORLD_SIZE", 1)
@@ -52,11 +42,6 @@ class Worker:
 
     def get_master_addr_port(self):
         return self._master_addr, self._master_port
-
-    def get_cuda_visible_devices(self):
-        import os
-        cuda_visible_devices = os.environ.get("CUDA_VISIBLE_DEVICES", "not set")
-        return cuda_visible_devices
 
     @property
     def world_size(self):
