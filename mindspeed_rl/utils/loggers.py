@@ -19,8 +19,7 @@ class Loggers(object):
         self.logger.addHandler(th)
 
     def handle_msg(self, msg, level, iteration, steps):
-        # todo: 修改当前msg格式，目前的格式只支持训练iter相关的打印，扩展通用的打印
-        current_time = str(datetime.now()).split(".")[0]
+        current_time = str(datetime.now(tz=timezone.utc)).split(".")[0]
 
         if iteration is not None and steps is not None:
             fmt_msg = f"[{current_time}] "
@@ -68,8 +67,7 @@ class WandbLogger(Loggers):
         try:
             import wandb
         except ImportError:
-            raise ImportError(
-                'Please run "pip install wandb" to install wandb')
+            raise ImportError('Please run "pip install wandb" to install wandb') from e
         self.wandb = wandb
 
     def init_wandb(self, args):
@@ -168,8 +166,7 @@ class TensorboardLogger(Loggers):
         try:
             from torch.utils.tensorboard import SummaryWriter
         except ImportError:
-            raise ImportError(
-                'from torch.utils.tensorboard import SummaryWriter faild!')
+            raise ImportError('from torch.utils.tensorboard import SummaryWriter faild!') from e
         self.tensorboard = SummaryWriter(log_dir=os.path.join(args.save, "tensorboard_dir"))
 
     def add_scalar(self, tag_name: str, y_axis: Union[float, str], x_axis: int):
