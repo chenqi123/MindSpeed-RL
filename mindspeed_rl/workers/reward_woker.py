@@ -68,7 +68,6 @@ class RewardWorker(BaseWorker):
             data_loader, index = self.dispatch_replay_buffer_data(experience_consumer_stage, experience_colums,
                                                                   experience_count)
             if data_loader and index:
-                # output = {'reward_scores' : torch.full((experience_count, 3), fill_value=torch.distributed.get_rank())}
                 output, batch = self.reward.compute_rm_score(data_loader)
                 if mpu.is_pipeline_last_stage():
                     prompts_unpad = remove_padding_and_split_to_list(batch["prompts"], 128009)
