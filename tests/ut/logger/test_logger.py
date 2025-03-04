@@ -1,203 +1,43 @@
 # Copyright (c) 2025, HUAWEI CORPORATION.  All rights reserved.
-import os
+import unittest
 import logging
-from typing import Union
-from logging import handlers
-from datetime import datetime
 
-import torch
-import torch_npu
-import torch.distributed as dist
+from mindspeed_rl.utils.loggers import Loggers
 
 
-class Loggers(object):
-    def __init__(self,
-                 name='root',
-                 logger_level=logging.INFO,
-                 ):
-        self.logger = logging.getLogger(name)
-        self.logger.setLevel(logger_level)
-        sh = logging.StreamHandler()
-        th = handlers.TimedRotatingFileHandler(filename=name, when='D', backupCount=3, encoding='utf-8')
-        self.logger.addHandler(sh)
-        self.logger.addHandler(th)
+class TestLogger(unittest.TestCase):
+    def setUp(self):
+        self.logger = Loggers(
+            name="TestLogger",
+            logger_level=logging.DEBUG
+        )
 
-    def handle_msg(self, msg, level, iteration, steps):
-        # todo: 修改当前msg格式，目前的格式只支持训练iter相关的打印，扩展通用的打印
-        current_time = str(datetime.now()).split(".")[0]
+    def test_log_levels(self):
+        """测试不同日志等级的输出"""
+        with self.assertLogs(logger="TestLogger", level="INFO") as cm:
+            self.logger.debug("Debug message")
+            self.logger.info("Info message")
+            self.logger.warning("Warning message")
+            self.logger.error("Error message")
 
-        if iteration is not None and steps is not None:
-            fmt_msg = f"[{current_time}] "
-            fmt_msg += f"iteration: {iteration} / {steps} | "
-            if isinstance(msg, dict):
-                for key in msg:
-                    fmt_msg += f"{key} : {format(msg[key], '.4f')} | "
-                fmt_msg = fmt_msg[:-2]
-            else:
-                fmt_msg = f"{fmt_msg} {str(msg)}"
-        else:
-            fmt_msg = f"[{current_time}] {level} " + str(msg)
-        return fmt_msg
+        # 验证输出的日志数量，DEBUG等级低于INFO，所以不会输出
+        self.assertEqual(len(cm.output), 3)
+        # 验证日志等级
+        self.assertFalse(any("DEBUG" in record for record in cm.output))
+        self.assertTrue(any("INFO" in record for record in cm.output))
+        self.assertTrue(any("WARNING" in record for record in cm.output))
+        self.assertTrue(any("ERROR" in record for record in cm.output))
 
-    def info(self, msg, iteration=None, steps=None):
-        if torch.distributed.is_initialized():
-            if int(os.getenv("RANK", dist.get_rank())) == int(os.getenv("WORLD_SIZE", dist.get_world_size())) - 1:
-                format_msg = self.handle_msg(msg, "INFO", iteration, steps)
-                self.logger.info(format_msg)
-        else:
-            format_msg = self.handle_msg(msg, "INFO", iteration, steps)
-            self.logger.info(format_msg)
+    def test_log_format(self):
+        """测试日志格式"""
+        with self.assertLogs(logger="TestLogger", level=logging.INFO) as cm:
+            self.logger.info("Format test")
 
-    def warning(self, msg, iteration=None, steps=None):
-        format_msg = self.handle_msg(msg, "WARNING", iteration, steps)
-        self.logger.warning(format_msg)
-
-    def debug(self, msg, iteration=None, steps=None):
-        format_msg = self.handle_msg(msg, "DEBUG", iteration, steps)
-        self.logger.debug(format_msg)
-
-    def error(self, msg, iteration=None, steps=None):
-        format_msg = self.handle_msg(msg, "ERROR", iteration, steps)
-        self.logger.error(format_msg)
+        # 验证格式
+        log_record = cm.output[0]
+        self.assertRegex(log_record, r".*\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}.*")  # 时间戳
+        self.assertIn("INFO", log_record)
+        self.assertIn("Format test", log_record)
 
 
-class WandbLogger(Loggers):
-    """
-    一般在trainer中初始化WandbLogger, 记录待可视化的训练指标
-
-    """
-
-    def __init__(self, args):
-        super(WandbLogger, self).__init__()
-
-        self.wandb = None
-        if getattr(args, 'wandb_project', ''):
-            self.init_wandb(args)
-
-    def import_wandb(self):
-        try:
-            import wandb
-        except ImportError:
-            raise ImportError(
-                'Please run "pip install wandb" to install wandb')
-        self.wandb = wandb
-
-    def init_wandb(self, args):
-        if self.wandb is None:
-            self.import_wandb()
-
-        if args.wandb_exp_name == '':
-            raise ValueError("Please specify the wandb experiment name!")
-        if args.wandb_save_dir:
-            save_dir = args.wandb_save_dir
-        else:
-            # Defaults to the save dir.
-            save_dir = os.path.join(args.save, 'wandb')
-        wandb_kwargs = {
-            'dir': save_dir,
-            'name': args.wandb_exp_name,
-            'project': args.wandb_project,
-            'config': vars(args)}
-        os.makedirs(wandb_kwargs['dir'], exist_ok=True)
-
-        if not self.wandb.api.api_key:
-            if not os.getenv("WANDB_API_KEY"):
-                raise ValueError(
-                    "Please set your wandb api key in the environment variable, you can set WANDB_API_KEY=$your_wandb_api_key ")
-            self.wandb.login(key=os.getenv("WANDB_API_KEY"))
-
-        # 初始化 wandb
-        try:
-            self.wandb.init(**wandb_kwargs)
-        except Exception as e:
-            logging.warning(f"Failed to initialize wandb, switch to offline mode")
-            os.environ["WANDB_MODE"] = "offline"
-            self.wandb.init(**wandb_kwargs)
-
-    def log_metrics(self, metrics, step=None):
-        """
-        记录指标，x轴默认是step。
-
-        :param metrics: dict[str, Any]. 指标字典，例如 {"accuracy": 0.95, "loss": 0.1}
-        :param step: (int| None). 当前step（可选）
-
-        for example:
-        wandb_logger = WandbLogger()
-        wandb_logger.log_metrics({"train-loss": 0.4}, step=step)
-
-        """
-        if self.wandb:
-            self.wandb.log(metrics, step=step)
-
-    def log_define_metrics(self, name, step_metric=None, step_sync=None):
-        """
-        自定义使用 wandb.log() 记录的指标。
-
-        :param name: str. The name of the metric to customize.
-        :param step_metric: str. The name of another metric to serve as the X-axis
-                                    for this metric in automatically generated charts.
-        :param step_sync: bool. Automatically insert the last value of step_metric into run.log()
-                                    if it is not provided explicitly.
-                                    Defaults to True if step_metric is specified.
-        """
-        if self.wandb:
-            self.wandb.define_metric(name, step_metric=step_metric, step_sync=step_sync)
-
-    def log_config(self, config):
-        """
-        记录配置（超参数）。
-        :param config: 配置字典
-        """
-        if self.wandb:
-            self.wandb.config.update(config)
-
-    def finish(self):
-        """
-        结束 wandb 运行。
-        """
-        if self.wandb:
-            self.wandb.finish()
-
-
-class TensorboardLogger(Loggers):
-    """
-    一般在trainer中初始化TensorboardLogger, 记录待可视化的训练指标
-
-    """
-
-    def __init__(self, args):
-        super(TensorboardLogger, self).__init__()
-
-        self.tensorboard = None
-        if getattr(args, 'use_tensorboard', ''):
-            self.init_tensorboard(args)
-
-    def init_tensorboard(self, args):
-        if self.tensorboard is None:
-            self.import_tensorboard(args)
-
-    def import_tensorboard(self, args):
-        try:
-            from torch.utils.tensorboard import SummaryWriter
-        except ImportError:
-            raise ImportError(
-                'from torch.utils.tensorboard import SummaryWriter faild!')
-        self.tensorboard = SummaryWriter(log_dir=os.path.join(args.save, "tensorboard_dir"))
-
-    def add_scalar(self, tag_name: str, y_axis: Union[float, str], x_axis: int):
-        """
-        SummaryWriter.add_scalar('图的标签',  y轴,  x轴)
-        """
-        if self.tensorboard is not None:
-            self.tensorboard.add_scalar(tag_name, y_axis, x_axis)
-
-    def add_scalars(self, tag_name: str, y_axis_dict: dict, x_axis: int):
-        """
-        SummaryWriter.add_scalars('图像总标签', {"第一个图的标签": 第一个要绘制的y轴, "第二个图的标签": 第二个要绘制的y轴}, x轴)
-        """
-        if self.tensorboard is not None:
-            self.tensorboard.add_scalars(tag_name, y_axis_dict, x_axis)
-
-    def close(self):
-        if self.tensorboard is not None:
-            self.tensorboard.close()
+# python -m unittest ut_logger.py
