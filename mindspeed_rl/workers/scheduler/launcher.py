@@ -25,7 +25,7 @@ def get_rl_resource_by_worker_type(rl_config: RLConfig, worker: Type[BaseWorker]
           ReferenceWorker.__ray_actor_class__.__name__):
         return rl_config.reference_resource
     else:
-        assert False
+        raise ValueError(f"Unknown worker type: {worker.__ray_actor_class__.__name__}")
 
 
 def get_npu_deployment(rl_config: RLConfig, worker: Type[BaseWorker]):
@@ -154,12 +154,12 @@ class RayActorGroup():
         if blocking:
             ray.get(self.temp_actor_ref_objs)
 
-
     def update(self, kl_ctrl, blocking=False):
         actor_train_objs = []
         for actor in self.actor_handlers:
             actor_train_objs.append(actor.update.remote(kl_ctrl))
         return ray.get(actor_train_objs)
+
     def save_checkpoint(self, iteration, blocking=False):
         actor_train_objs = []
         for actor in self.actor_handlers:

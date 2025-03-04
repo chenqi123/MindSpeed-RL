@@ -83,8 +83,6 @@ class DistributedTorchWorker:
         return self._master_addr, self._master_port
 
 
-
-
 class BaseWorker(DistributedTorchWorker, ABC):
     """基类，封装通用逻辑但保留子类接口和装饰器"""
 
@@ -124,23 +122,23 @@ class BaseWorker(DistributedTorchWorker, ABC):
         initialize_megatron(config=self.megatron_config)
 
     def initialize(self):
-        pass
+        raise NotImplementedError("This method should be implemented by subclasses")
 
     def init_replay_buffer(self, rb):
-        pass
+        raise NotImplementedError("This method should be implemented by subclasses")
 
     def empty_cache(self):
         """GPU 缓存清理（可被子类重写）"""
         torch.cuda.empty_cache()
 
     def save_checkpoint(self, iteration: int):
-        pass
+        raise NotImplementedError("This method should be implemented by subclasses")
 
     def get_iteration(self) -> int:
-        pass
+        raise NotImplementedError("This method should be implemented by subclasses")
 
     def get_consumed_train_samples(self) -> int:
-        pass
+        raise NotImplementedError("This method should be implemented by subclasses")
 
     def dispatch_replay_buffer_data(self, experience_consumer_stage, experience_colums, experience_count):
         if mpu.get_pipeline_model_parallel_rank() == 0 and mpu.get_tensor_model_parallel_rank() == 0:
