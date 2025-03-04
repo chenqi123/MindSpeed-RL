@@ -1,12 +1,13 @@
 # Copyright (c) 2025, HUAWEI CORPORATION.  All rights reserved.
 import logging
 import os
+import socket
 from abc import ABC
 from typing import List
 
 import torch
 import ray
-import socket
+
 
 try:
     from mindspeed_llm import megatron_adaptor
