@@ -75,7 +75,7 @@ class RewardWorker(BaseWorker):
 
                     rm_score = torch.cat(output, dim=0).squeeze(-1)  # (bs, seq_size)
                     rm_score = rm_score.to(torch.float32)
-                    rm_score = rm_score[:, prompt_lens:]  ## TODO 算法待整理
+                    rm_score = rm_score[:, prompt_lens:]
                     last_rewards = get_last_reward(
                         batch,
                         rm_score,
