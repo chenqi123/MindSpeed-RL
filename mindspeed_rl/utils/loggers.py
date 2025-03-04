@@ -40,8 +40,11 @@ class Loggers(object):
         return fmt_msg
 
     def info(self, msg, iteration=None, steps=None):
-        if int(os.getenv("RANK", dist.get_rank())) == int(
-                os.getenv("WORLD_SIZE", dist.get_world_size())) - 1:
+        if torch.distributed.is_initialized():
+            if int(os.getenv("RANK", dist.get_rank())) == int(os.getenv("WORLD_SIZE", dist.get_world_size())) - 1:
+                format_msg = self.handle_msg(msg, "INFO", iteration, steps)
+                self.logger.info(format_msg)
+        else:
             format_msg = self.handle_msg(msg, "INFO", iteration, steps)
             self.logger.info(format_msg)
 
