@@ -9,6 +9,8 @@ import torch
 import torch_npu
 import torch.distributed as dist
 
+
+
 class Loggers(object):
     def __init__(self,
                  name='root',
