@@ -1,10 +1,13 @@
-# Copyright (c) 2024, HUAWEI CORPORATION.  All rights reserved.
+# Copyright (c) 2025, HUAWEI CORPORATION.  All rights reserved.
 import os
 import logging
 from typing import Union
 from logging import handlers
 from datetime import datetime
 
+import torch
+import torch_npu
+import torch.distributed as dist
 
 class Loggers(object):
     def __init__(self,
@@ -35,8 +38,10 @@ class Loggers(object):
         return fmt_msg
 
     def info(self, msg, iteration=None, steps=None):
-        format_msg = self.handle_msg(msg, "INFO", iteration, steps)
-        self.logger.info(format_msg)
+        if int(os.getenv("RANK", dist.get_rank())) == int(
+                os.getenv("WORLD_SIZE", dist.get_world_size())) - 1:
+            format_msg = self.handle_msg(msg, "INFO", iteration, steps)
+            self.logger.info(format_msg)
 
     def warning(self, msg, iteration=None, steps=None):
         format_msg = self.handle_msg(msg, "WARNING", iteration, steps)
