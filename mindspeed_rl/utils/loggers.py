@@ -3,7 +3,7 @@ import os
 import logging
 from typing import Union
 from logging import handlers
-from datetime import datetime
+from datetime import datetime, timezone
 
 import torch
 import torch_npu
