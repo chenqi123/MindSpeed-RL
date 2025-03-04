@@ -1,7 +1,4 @@
-<<<<<<< HEAD
-=======
 # Copyright (c) 2025, HUAWEI CORPORATION.  All rights reserved.
->>>>>>> e0e514570ef8dfd7fb3ca338b7f9bc87b51cf0d8
 from abc import ABC, abstractmethod
 
 import numpy as np
