@@ -70,9 +70,7 @@ class DistributedTorchWorker:
 
     @staticmethod
     def _get_current_node_ip():
-        address = ray._private.services.get_node_ip_address()
-        # strip ipv6 address
-        return address.strip("[]")
+        return socket.gethostbyname(socket.gethostname())
 
     @staticmethod
     def _get_free_port():
@@ -111,7 +109,7 @@ class BaseWorker(DistributedTorchWorker, ABC):
         self.optimizer = None
         self.model_type = None
         self.model = None
-        self.rb = None
+        self._rb = None
 
     def setup_distributed_rank(self):
         print("getenv RANK        : ", os.getenv("RANK"))
@@ -127,6 +125,12 @@ class BaseWorker(DistributedTorchWorker, ABC):
 
     def init_replay_buffer(self, rb):
         raise NotImplementedError("This method should be implemented by subclasses")
+
+    @property
+    def rb(self):
+        if self._rb is None:
+            raise ValueError("replay_buffer is none,initialize first")
+        return self._rb
 
     def empty_cache(self):
         """GPU 缓存清理（可被子类重写）"""
@@ -145,7 +149,7 @@ class BaseWorker(DistributedTorchWorker, ABC):
         if mpu.get_pipeline_model_parallel_rank() == 0 and mpu.get_tensor_model_parallel_rank() == 0:
 
             batch_data, index = ray.get(self.rb.get_experience.remote(experience_consumer_stage, experience_colums,
-                                                                      experience_count, pad_id=128009))  # cpu数据
+                                                                      experience_count, pad_id=128009))
             if not index:  # 判断是否取出数据，未取出数据为-1
                 index = [-1] * experience_count
 
