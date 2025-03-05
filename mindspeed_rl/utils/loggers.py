@@ -10,7 +10,6 @@ import torch_npu
 import torch.distributed as dist
 
 
-
 class Loggers(object):
     def __init__(self,
                  name='root',
@@ -71,21 +70,21 @@ class WandbLogger(Loggers):
 
         self.wandb = None
         if getattr(args, 'wandb_project', ''):
-            self.init_wandb(args)
+            self._init_wandb(args)
 
-    def import_wandb(self):
+    def _import_wandb(self):
         try:
             import wandb
         except ImportError:
             raise ImportError('Please run "pip install wandb" to install wandb') from e
         self.wandb = wandb
 
-    def init_wandb(self, args):
+    def _init_wandb(self, args):
         if self.wandb is None:
-            self.import_wandb()
+            self._import_wandb()
 
         if args.wandb_exp_name == '':
-            raise ValueError("Please specify the wandb experiment name!")
+            raise ValueError("Please specify the wandb experiment name!") from e
         if args.wandb_save_dir:
             save_dir = args.wandb_save_dir
         else:
@@ -100,14 +99,14 @@ class WandbLogger(Loggers):
 
         if not self.wandb.api.api_key:
             if not os.getenv("WANDB_API_KEY"):
-                raise ValueError("Please set your wandb api key in the environment variable, you can set WANDB_API_KEY=$your_wandb_api_key ")
+                raise ValueError("Please set your wandb api key in the environment variable, you can set WANDB_API_KEY=$your_wandb_api_key ") from e
             self.wandb.login(key=os.getenv("WANDB_API_KEY"))
 
         # 初始化 wandb
         try:
             self.wandb.init(**wandb_kwargs)
         except Exception as e:
-            logging.warning(f"Failed to initialize wandb, switch to offline mode")
+            logging.warning(f"Failed to initialize wandb as {e}, switch to offline mode")
             os.environ["WANDB_MODE"] = "offline"
             self.wandb.init(**wandb_kwargs)
 
@@ -154,45 +153,3 @@ class WandbLogger(Loggers):
         """
         if self.wandb:
             self.wandb.finish()
-
-
-class TensorboardLogger(Loggers):
-    """
-    一般在trainer中初始化TensorboardLogger, 记录待可视化的训练指标
-
-    """
-    def __init__(self, args):
-        super(TensorboardLogger, self).__init__()
-
-        self.tensorboard = None
-        if getattr(args, 'use_tensorboard', ''):
-            self.init_tensorboard(args)
-
-    def init_tensorboard(self, args):
-        if self.tensorboard is None:
-            self.import_tensorboard(args)
-
-    def import_tensorboard(self, args):
-        try:
-            from torch.utils.tensorboard import SummaryWriter
-        except ImportError:
-            raise ImportError('from torch.utils.tensorboard import SummaryWriter faild!') from e
-        self.tensorboard = SummaryWriter(log_dir=os.path.join(args.save, "tensorboard_dir"))
-
-    def add_scalar(self, tag_name: str, y_axis: Union[float, str], x_axis: int):
-        """
-        SummaryWriter.add_scalar('图的标签',  y轴,  x轴)
-        """
-        if self.tensorboard is not None:
-            self.tensorboard.add_scalar(tag_name, y_axis, x_axis)
-
-    def add_scalars(self, tag_name: str, y_axis_dict: dict, x_axis: int):
-        """
-        SummaryWriter.add_scalars('图像总标签', {"第一个图的标签": 第一个要绘制的y轴, "第二个图的标签": 第二个要绘制的y轴}, x轴)
-        """
-        if self.tensorboard is not None:
-            self.tensorboard.add_scalars(tag_name, y_axis_dict, x_axis)
-
-    def close(self):
-        if self.tensorboard is not None:
-            self.tensorboard.close()
