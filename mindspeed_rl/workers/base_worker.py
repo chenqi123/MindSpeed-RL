@@ -129,7 +129,7 @@ class BaseWorker(DistributedTorchWorker, ABC):
     @property
     def rb(self):
         if self._rb is None:
-            raise ValueError("replay_buffer is none,initialize first")
+            raise ValueError("Replay Buffer is none,initialize first")
         return self._rb
 
     def empty_cache(self):
