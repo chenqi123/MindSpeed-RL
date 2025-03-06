@@ -121,6 +121,10 @@ class BaseWorker(DistributedTorchWorker, ABC):
         initialize_megatron(config=self.megatron_config)
 
     def initialize(self):
+        """
+        Initialize models. These models perform actual training and inference operations. For details,
+        see BaseTrainingEngine and BaseInferEngine.
+        """
         raise NotImplementedError("This method should be implemented by subclasses")
 
     def init_replay_buffer(self, rb):
