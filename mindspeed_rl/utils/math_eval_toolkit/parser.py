@@ -1,8 +1,8 @@
 # Copyright (c) 2025, HUAWEI CORPORATION.  All rights reserved.
 import random
-import regex
-import re
 from typing import TypeVar, Iterable, List, Union, Any, Dict
+import re
+import regex
 
 import sympy
 from latex2sympy2 import latex2sympy
@@ -19,9 +19,7 @@ def _fix_fracs(string):
             if len(substr) > 0 and substr[0] == "{":
                 new_str += substr
             else:
-                try:
-                    assert len(substr) >= 2
-                except:
+                if len(substr) >= 2:
                     return string
                 a = substr[0]
                 b = substr[1]
@@ -51,10 +49,11 @@ def _fix_a_slash_b(string):
             a = int(a)
         if "sqrt" not in b:
             b = int(b)
-        assert string == "{}/{}".format(a, b)
+        if not string == "{}/{}".format(a, b):
+            return string
         new_string = "\\frac{" + str(a) + "}{" + str(b) + "}"
         return new_string
-    except:
+    except Exception as e:
         return string
 
 
@@ -66,7 +65,7 @@ def _fix_sqrt(string):
 def convert_word_number(text: str) -> str:
     try:
         text = str(w2n.word_to_num(text))
-    except:
+    except Exception as e:
         pass
     return text
 
@@ -277,16 +276,11 @@ def strip_string(string, skip_unit=False):
     string = string.replace("{.", "{0.")
 
     # cdot
+    enclose_case1 = string.startswith("{") and string.endswith("}") and string.isalnum()
+    enclose_case2 = string.startswith("(") and string.endswith(")") and string.isalnum()
+    enclose_case3 = string.startswith("[") and string.endswith("]") and string.isalnum()
     if (
-            string.startswith("{")
-            and string.endswith("}")
-            and string.isalnum()
-            or string.startswith("(")
-            and string.endswith(")")
-            and string.isalnum()
-            or string.startswith("[")
-            and string.endswith("]")
-            and string.isalnum()
+            enclose_case1 or enclose_case2 or enclose_case3
     ):
         string = string[1:-1]
 
@@ -653,14 +647,16 @@ def parse_question(example, data_name):
         question = example["content"]
     elif data_name == "mmlu_stem":
         options = example["choices"]
-        assert len(options) == 4
+        if len(options) != 4:
+            raise ValueError("The number of options must be 4.")
         for i, (label, option) in enumerate(zip("ABCD", options)):
             options[i] = f"({label}) {str(option).strip()}"
         options = " ".join(options)
         question = f"{example['question'].strip()}\nAnswer Choices: {options}"
     elif data_name == "sat_math":
         options = example["options"].strip()
-        assert "A" == options[0]
+        if options[0] != "A":
+            raise ValueError("The first option must start with 'A'.")
         options = "(" + options
         for ch in "BCD":
             if f" {ch}) " in options:
