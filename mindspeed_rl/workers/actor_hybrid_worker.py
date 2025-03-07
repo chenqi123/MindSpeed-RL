@@ -14,7 +14,7 @@ from mindspeed_rl.config_cls.megatron_config import MegatronConfig
 from mindspeed_rl.config_cls.rl_config import RLConfig
 from mindspeed_rl.config_cls.vllm_config import vLLMConfig
 from mindspeed_rl.models.actor_rollout_hybrid import ActorRolloutHybrid
-from mindspeed_rl.models.rollout.vllm_engine import VLLMInferEngine,SamplingConfig
+from mindspeed_rl.models.rollout.vllm_engine import VLLMInferEngine, SamplingConfig
 from mindspeed_rl.workers.base_worker import BaseWorker
 from mindspeed_rl.workers.resharding.megatron_hybrid_model import MegatronHybridModel
 from mindspeed_rl.workers.resharding.megatron_sharding_manager import MegatronShardingManager

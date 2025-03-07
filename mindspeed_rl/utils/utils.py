@@ -10,6 +10,7 @@ from torch.nn import functional as F
 from megatron.training import get_tokenizer
 from torch.utils.data import Dataset, DataLoader
 
+
 def get_tune_attention_mask(attention_mask_1d):
     args = get_args()
     micro_batch_size, seq_length = attention_mask_1d.size()
@@ -115,11 +116,12 @@ def remove_padding_and_split_to_list(responses: torch.Tensor, pad_token_id: int)
         else:
             first_pad_index = len(response)
         if pad_token_id == tokenizer.eos_token_id:
-            response = response[:first_pad_index+1]
+            response = response[:first_pad_index + 1]
         else:
             response = response[:first_pad_index]
         output.append(response)
     return output
+
 
 def generate_position_ids(input_ids: Tensor):
     position_ids_list = []
@@ -128,18 +130,19 @@ def generate_position_ids(input_ids: Tensor):
         position_ids_list.append(position_ids)
     return position_ids_list
 
-def generate_mask(data_pad:Tensor, seq_lengths: Tensor):
+
+def generate_mask(data_pad: Tensor, seq_lengths: Tensor):
     seq_masks = []
     max_length = data_pad.size(1)
     seq_lengths = seq_lengths.flatten().tolist()
-    for idx in range(len(seq_lengths)):
-        # seq_mask = torch.ones(max_length)
-        seq_pad_length = max_length - seq_lengths[idx]
+    for seq_length in seq_lengths:
+        seq_pad_length = max_length - seq_length
         seq_mask = torch.ones(max_length)
         if seq_pad_length > 0:
             seq_mask[-seq_pad_length:] = 0
         seq_masks.append(seq_mask.numpy().tolist())
     return torch.tensor(seq_masks, dtype=torch.int64)
+
 
 def vocab_parallel_log_softmax(logits):
     """
@@ -197,7 +200,7 @@ def compute_log_probs(
         logits: The logits tensor.
         labels: The label tensor.
         ignore_index: The mark to mask prompt in input_ids.
-        per_token: Set True if you want to get per_token_log_probs
+        per_token: Set to True if you want to get per_token log probabilities
 
     Returns:
         A tuple containing the log probabilities and the valid length.
@@ -290,7 +293,7 @@ class DictDataset(Dataset):
 
 def trans_batch_to_dataload(batch, batch_length):
     batch_dataset = DictDataset(batch, batch_length)
-    return DataLoader(batch_dataset, batch_size=batch_length, shuffle=False)  # shuffle一定是false，不然index序列对不上
+    return DataLoader(batch_dataset, batch_size=batch_length, shuffle=False)  # shuffle must be False
 
 
 def truncate_middle_and_pad(responses, input_tensor, truncate_lengths, pad_value=0.0):
@@ -327,7 +330,8 @@ def truncate_middle_and_pad(responses, input_tensor, truncate_lengths, pad_value
 
     return output_tensor
 
-def padd_multiples(data_list:List[Tensor], pad_id:Union[float, int], multiple:int=1) -> Tensor:
+
+def padd_multiples(data_list: List[Tensor], pad_id: Union[float, int], multiple: int = 1) -> Tensor:
     padded = pad_sequence(data_list, batch_first=True, padding_value=pad_id)
     max_len = padded.size(1)
     target_len = ((max_len + multiple - 1) // multiple) * multiple
@@ -335,7 +339,8 @@ def padd_multiples(data_list:List[Tensor], pad_id:Union[float, int], multiple:in
 
     return padded
 
-def get_batch_metrices_mean(metrics_list:List[Dict]):
+
+def get_batch_metrices_mean(metrics_list: List[Dict]):
     batch_metrics = {}
     for metrics in metrics_list:
         if metrics:
@@ -343,11 +348,13 @@ def get_batch_metrices_mean(metrics_list:List[Dict]):
     metrics_mean = {key: torch.tensor(value).mean() for key, value in batch_metrics.items()}
     return metrics_mean
 
+
 def get_pipeline_model_parallel_rank(use_vllm=False):
     if use_vllm:
         return vpu.get_pipeline_model_parallel_group().rank_in_group
     else:
         return mpu.get_pipeline_model_parallel_rank()
+
 
 def is_pipeline_last_stage(use_vllm=False):
     if use_vllm:
@@ -355,17 +362,20 @@ def is_pipeline_last_stage(use_vllm=False):
     else:
         return mpu.is_pipeline_last_stage()
 
+
 def get_tensor_model_parallel_rank(use_vllm=False):
     if use_vllm:
         return vpu.get_tensor_model_parallel_rank()
     else:
         return mpu.get_tensor_model_parallel_rank()
 
+
 def get_tensor_model_parallel_src_rank(use_vllm=False):
     if use_vllm:
         return vpu.get_tensor_model_parallel_group().first_rank
     else:
         return mpu.get_tensor_model_parallel_src_rank()
+
 
 def get_tensor_model_parallel_group(use_vllm=False):
     if use_vllm:
