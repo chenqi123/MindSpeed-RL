@@ -33,8 +33,9 @@ from transformers import AutoTokenizer
 
 from vllm import LLM
 
-from mindspeed_rl.models.base.inference_engine_base import BaseInferEngine, MegatronModelParameters
-from mindspeed_rl.models.rollout.vllm_adapter.parallel_state import initialize_parallel_state
+from mindspeed_rl.models.base.inference_engine_base import BaseInferEngine
+from mindspeed_rl.config_cls.megatron_config import MegatronConfig
+from mindspeed_rl.models.rollout.vllm_adapter.vllm_parallel_state import initialize_parallel_state
 from vllm import SamplingParams
 from mindspeed_rl.models.rollout.vllm_adapter.megatron_weight_loaders import load_megatron_weights, update_megatron_weight_loader
 from mindspeed_rl.models.rollout.vllm_adapter.vllm_model_loader import DummyMegatronModelLoader
@@ -101,7 +102,7 @@ class VLLMInferEngine(BaseInferEngine):
             infer_tensor_parallel_size: int,
             infer_pipeline_parallel_size: int,
             infer_expert_parallel_size: int,
-            megatron_model_parameters: MegatronModelParameters,
+            megatron_config: MegatronConfig,
             sampling_config: SamplingConfig,  # Specific to VLLMInferEngine
             max_num_seqs: int = 1,
             max_model_len: int = 2048,
@@ -162,7 +163,7 @@ class VLLMInferEngine(BaseInferEngine):
             detokenize=sampling_config.detokenize
         )
 
-        self.megatron_model_parameters = megatron_model_parameters
+        self.megatron_config = megatron_config
 
         self.tokenizer = AutoTokenizer.from_pretrained(
             tokenizer_name_or_path,
@@ -240,7 +241,7 @@ class VLLMInferEngine(BaseInferEngine):
     def sync_model_weights(self, params, load_format='megatron'):
         load_megatron_weights(params, 
             self.llm.llm_engine.model_executor.driver_worker.worker.model_runner.model, 
-            self.megatron_model_parameters)
+            self.megatron_config)
 
     def generate(self,
                  prompts=None,

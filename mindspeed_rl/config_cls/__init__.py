@@ -3,4 +3,4 @@
 
 from .megatron_config import MegatronConfig
 from .generate_config import GenerateConfig
-__all__ = ['MegatronConfig', GenerateConfig]
+__all__ = ['MegatronConfig', 'GenerateConfig']

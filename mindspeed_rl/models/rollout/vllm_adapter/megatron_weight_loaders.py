@@ -13,15 +13,15 @@
 # limitations under the License.
 # Adapted from https://github.com/vllm-project/vllm/tree/main/vllm/model_executor/model_loader
 
+
 from typing import Dict
 import torch
 import torch.nn as nn
 from vllm.model_executor.layers.linear import *
 from vllm.model_executor.layers.vocab_parallel_embedding import ParallelLMHead, VocabParallelEmbedding
 from vllm.model_executor.models import ModelRegistry
-from ..vllm_engine import MegatronModelParameters
+from mindspeed_rl.config_cls.megatron_config import MegatronConfig
 
-# 并行线性权重加载器
 def parallel_weight_loader(self, param: torch.Tensor, loaded_weight: torch.Tensor) -> None:
     """Parallel Linear weight loader."""
     assert param.size() == loaded_weight.size(), (
@@ -43,7 +43,7 @@ def default_weight_loader(param: torch.Tensor, loaded_weight: torch.Tensor) -> N
     param.data = loaded_weight.data
 
 # GPT-2 权重加载器
-def gpt2_weight_loader(actor_weights: Dict, vllm_model: nn.Module, megatron_params: MegatronModelParameters) -> nn.Module:
+def gpt2_weight_loader(actor_weights: Dict, vllm_model: nn.Module, megatron_config: MegatronConfig) -> nn.Module:
     params_dict = dict(vllm_model.named_parameters(remove_duplicate=False))
     for name, loaded_weight in actor_weights.items():
         if "lm_head.weight" in name:
@@ -71,7 +71,9 @@ def gpt2_weight_loader(actor_weights: Dict, vllm_model: nn.Module, megatron_para
     return vllm_model
 
 # Llama Megatron 权重加载器
-def llama_megatron_weight_loader(actor_weights: Dict, vllm_model: nn.Module, megatron_params: MegatronModelParameters) -> nn.Module:
+def llama_megatron_weight_loader(actor_weights: Dict, 
+        vllm_model: nn.Module, 
+        megatron_config: MegatronConfig) -> nn.Module:
     params_dict = dict(vllm_model.named_parameters())
     for name, loaded_weight in actor_weights.items():
         if "rotary_emb.inv_freq" in name:
@@ -79,10 +81,10 @@ def llama_megatron_weight_loader(actor_weights: Dict, vllm_model: nn.Module, meg
         param = params_dict[name]
         weight_loader = getattr(param, "weight_loader", default_weight_loader)
         weight_loader(param, loaded_weight)
-    return vllm_model
+    return vllm_model    
 
 # Llama Megatron Core TE 权重加载器
-def llama_megatron_core_te_weight_loader(actor_weights: Dict, vllm_model: nn.Module, megatron_params: MegatronModelParameters) -> nn.Module:
+def llama_megatron_core_te_weight_loader(actor_weights: Dict, vllm_model: nn.Module, megatron_config: MegatronConfig) -> nn.Module:
     params_mapping = [
         # (megatron core gpt model name, vllm model name)
         ("embedding.word_embeddings", "model.embed_tokens"),
@@ -111,9 +113,9 @@ def llama_megatron_core_te_weight_loader(actor_weights: Dict, vllm_model: nn.Mod
     return vllm_model
 
 # QKV 权重分割函数
-def qkv_split_weight(query_key_value, megatron_params: MegatronModelParameters):
-    nh = megatron_params.num_attention_heads // megatron_params.tensor_model_parallel_size
-    ng = (megatron_params.num_query_groups if megatron_params.group_query_attention else megatron_params.num_attention_heads) // megatron_params.tensor_model_parallel_size
+def qkv_split_weight(query_key_value, megatron_config: MegatronConfig):
+    nh = megatron_config.num_attention_heads // megatron_config.tensor_model_parallel_size
+    ng = (megatron_config.num_query_groups if megatron_config.group_query_attention else megatron_config.num_attention_heads) // megatron_config.tensor_model_parallel_size
     repeats = nh // ng
     qkv_weight = query_key_value.reshape(
         ng,
@@ -128,9 +130,9 @@ def qkv_split_weight(query_key_value, megatron_params: MegatronModelParameters):
     return qw, kw, vw
 
 # QKV 偏置分割函数
-def qkv_split_bias(query_key_value, megatron_params: MegatronModelParameters):
-    nh = megatron_params.num_attention_heads // megatron_params.tensor_model_parallel_size
-    ng = (megatron_params.num_query_groups if megatron_params.group_query_attention else megatron_params.num_attention_heads) // megatron_params.tensor_model_parallel_size
+def qkv_split_bias(query_key_value, megatron_config: MegatronConfig):
+    nh = megatron_config.num_attention_heads // megatron_config.tensor_model_parallel_size
+    ng = (megatron_config.num_query_groups if megatron_config.group_query_attention else megatron_config.num_attention_heads) // megatron_config.tensor_model_parallel_size
     repeats = nh // ng
     bias_weight = query_key_value.reshape(
         ng, 
@@ -143,7 +145,7 @@ def qkv_split_bias(query_key_value, megatron_params: MegatronModelParameters):
     return qw, kw, vw
 
 # Llama Megatron Core 权重加载器
-def llama_megatron_core_weight_loader(actor_weights: Dict, vllm_model: nn.Module, megatron_params: MegatronModelParameters) -> nn.Module:
+def llama_megatron_core_weight_loader(actor_weights: Dict, vllm_model: nn.Module, megatron_config: MegatronConfig) -> nn.Module:
     params_mapping = [
         # (megatron core gpt model name, vllm model name)
         ("embedding.word_embeddings", "model.embed_tokens"),
@@ -168,7 +170,7 @@ def llama_megatron_core_weight_loader(actor_weights: Dict, vllm_model: nn.Module
         if "lm_head" in name:  # lm_head is not needed since it is tied with embedding
             continue
         if "qkv" in name:
-            q_weight, k_weight, v_weight = qkv_split_weight(loaded_weight, megatron_params)
+            q_weight, k_weight, v_weight = qkv_split_weight(loaded_weight, megatron_config)
             loaded_weight = torch.cat([q_weight, k_weight, v_weight], dim=0)
         param = params_dict[name]
         weight_loader = getattr(param, "weight_loader", default_weight_loader)
@@ -176,7 +178,7 @@ def llama_megatron_core_weight_loader(actor_weights: Dict, vllm_model: nn.Module
     return vllm_model
 
 # Qwen Megatron 权重加载器
-def qwen_megatron_weight_loader(actor_weights: Dict, vllm_model: nn.Module, megatron_params: MegatronModelParameters) -> nn.Module:
+def qwen_megatron_weight_loader(actor_weights: Dict, vllm_model: nn.Module, megatron_config: MegatronConfig) -> nn.Module:
     params_mapping = [
         # (megatron core gpt model name, vllm model name)
         ("embedding.word_embeddings", "model.embed_tokens"),
@@ -196,10 +198,10 @@ def qwen_megatron_weight_loader(actor_weights: Dict, vllm_model: nn.Module, mega
             continue
         if "qkv" in name:
             if name.endswith('.bias'):
-                q_weight, k_weight, v_weight = qkv_split_bias(loaded_weight, megatron_params)
+                q_weight, k_weight, v_weight = qkv_split_bias(loaded_weight, megatron_config)
                 loaded_weight = torch.cat([q_weight, k_weight, v_weight], dim=0)
             else:
-                q_weight, k_weight, v_weight = qkv_split_weight(loaded_weight, megatron_params)
+                q_weight, k_weight, v_weight = qkv_split_weight(loaded_weight, megatron_config)
                 loaded_weight = torch.cat([q_weight, k_weight, v_weight], dim=0)
         param = params_dict[name]
         weight_loader = getattr(param, "weight_loader", default_weight_loader)
@@ -262,9 +264,9 @@ __MODEL_MEGATRON_WEIGHT_LOADER_REGISTRY__ = {
 }
 
 # 加载 Megatron 权重
-def load_megatron_weights(actor_weights: Dict, vllm_model: nn.Module, megatron_params: MegatronModelParameters):
+def load_megatron_weights(actor_weights: Dict, vllm_model: nn.Module, megatron_config: MegatronConfig):
     weight_loader = _get_model_weight_loader(vllm_model.__class__.__name__)
-    vllm_model = weight_loader(actor_weights, vllm_model, megatron_params)
+    vllm_model = weight_loader(actor_weights, vllm_model, megatron_config)
     # NOTE(sgm) to reduce peak memory usage, we offload vllm model to cpu
     # after init, and we need this after sync model weights for in first iter.
     vllm_model = vllm_model.cuda()

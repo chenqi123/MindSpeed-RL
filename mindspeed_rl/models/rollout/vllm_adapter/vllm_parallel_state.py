@@ -49,9 +49,7 @@ def initialize_parallel_state(
     # Related issue:
     # https://discuss.pytorch.org/t/cuda-allocation-lifetime-for-inputs-to-distributed-all-reduce/191573
     os.environ["TORCH_NCCL_AVOID_RECORD_STREAMS"] = "1"
-    import ray
-    local_rank = ray.get_runtime_context().get_accelerator_ids()["NPU"][0]
-    os.environ["LOCAL_RANK"] = local_rank
+
 
     # NOTE(sgm): Modify for verl, Env vars will be set by TORCHRUN.
     rank = int(os.getenv("RANK", "-1"))

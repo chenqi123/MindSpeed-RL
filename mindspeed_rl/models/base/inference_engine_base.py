@@ -19,45 +19,6 @@ from abc import ABC, abstractmethod
 from abc import ABC
 
 
-
-class MegatronModelParameters:
-    """
-    Configuration parameters for the Megatron model.
-
-    Attributes:
-        num_attention_heads: Number of attention heads in the model.
-        q_lora_rank: Rank for the LoRA adaptation of the query matrices.
-        kv_lora_rank: Rank for the LoRA adaptation of the key and value matrices.
-        qk_rope_head_dim: Dimension of the Rotary Position Embeddings (RoPE) for query and key.
-        num_experts: Number of experts in the Mixture of Experts (MoE) layer.
-        moe_intermediate_size: Intermediate size in the Mixture of Experts (MoE) layer.
-        tensor_model_parallel_size: Size of the tensor model parallelism.
-        num_query_groups: Number of query groups.
-        group_query_attention: Whether to use group query attention.
-    """
-    def __init__(
-        self,
-        num_attention_heads: int,
-        q_lora_rank: int,
-        kv_lora_rank: int,
-        qk_rope_head_dim: int,
-        num_experts: int,
-        moe_intermediate_size: int,
-        tensor_model_parallel_size: int,
-        num_query_groups: int,
-        group_query_attention: bool
-    ):
-        self.num_attention_heads = num_attention_heads
-        self.q_lora_rank = q_lora_rank
-        self.kv_lora_rank = kv_lora_rank
-        self.qk_rope_head_dim = qk_rope_head_dim
-        self.num_experts = num_experts
-        self.moe_intermediate_size = moe_intermediate_size
-        self.tensor_model_parallel_size = tensor_model_parallel_size
-        self.num_query_groups = num_query_groups
-        self.group_query_attention = group_query_attention
-
-
 class BaseInferEngine(ABC):
     """
     This is the base class for the inference engine.
