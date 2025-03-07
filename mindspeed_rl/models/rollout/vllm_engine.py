@@ -33,42 +33,13 @@ from transformers import AutoTokenizer
 
 from vllm import LLM
 
-from mindspeed_rl.models.base.inference_engine_base import BaseInferEngine
+from mindspeed_rl.models.base.inference_engine_base import BaseInferEngine, MegatronModelParameters
 from mindspeed_rl.models.rollout.vllm_adapter.parallel_state import initialize_parallel_state
 from vllm import SamplingParams
 from mindspeed_rl.models.rollout.vllm_adapter.megatron_weight_loaders import load_megatron_weights, update_megatron_weight_loader
 from mindspeed_rl.models.rollout.vllm_adapter.vllm_model_loader import DummyMegatronModelLoader
 import os
 import ray
-
-
-class MegatronModelParameters:
-    """
-    Configuration parameters for the Megatron model.
-
-    Attributes:
-        num_attention_heads: Number of attention heads in the model.
-        q_lora_rank: Rank for the LoRA adaptation of the query matrices.
-        kv_lora_rank: Rank for the LoRA adaptation of the key and value matrices.
-        qk_rope_head_dim: Dimension of the Rotary Position Embeddings (RoPE) for query and key.
-        num_experts: Number of experts in the Mixture of Experts (MoE) layer.
-        moe_intermediate_size: Intermediate size in the Mixture of Experts (MoE) layer.
-    """
-    def __init__(
-        self,
-        num_attention_heads: int,
-        q_lora_rank: int,
-        kv_lora_rank: int,
-        qk_rope_head_dim: int,
-        num_experts: int,
-        moe_intermediate_size: int
-    ):
-        self.num_attention_heads = num_attention_heads
-        self.q_lora_rank = q_lora_rank
-        self.kv_lora_rank = kv_lora_rank
-        self.qk_rope_head_dim = qk_rope_head_dim
-        self.num_experts = num_experts
-        self.moe_intermediate_size = moe_intermediate_size
 
 
 class SamplingConfig:
