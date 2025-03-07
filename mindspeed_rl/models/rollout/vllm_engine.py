@@ -42,6 +42,35 @@ import os
 import ray
 
 
+class MegatronModelParameters:
+    """
+    Configuration parameters for the Megatron model.
+
+    Attributes:
+        num_attention_heads: Number of attention heads in the model.
+        q_lora_rank: Rank for the LoRA adaptation of the query matrices.
+        kv_lora_rank: Rank for the LoRA adaptation of the key and value matrices.
+        qk_rope_head_dim: Dimension of the Rotary Position Embeddings (RoPE) for query and key.
+        num_experts: Number of experts in the Mixture of Experts (MoE) layer.
+        moe_intermediate_size: Intermediate size in the Mixture of Experts (MoE) layer.
+    """
+    def __init__(
+        self,
+        num_attention_heads: int,
+        q_lora_rank: int,
+        kv_lora_rank: int,
+        qk_rope_head_dim: int,
+        num_experts: int,
+        moe_intermediate_size: int
+    ):
+        self.num_attention_heads = num_attention_heads
+        self.q_lora_rank = q_lora_rank
+        self.kv_lora_rank = kv_lora_rank
+        self.qk_rope_head_dim = qk_rope_head_dim
+        self.num_experts = num_experts
+        self.moe_intermediate_size = moe_intermediate_size
+
+
 class SamplingConfig:
     def __init__(
             self,
@@ -101,6 +130,7 @@ class VLLMInferEngine(BaseInferEngine):
             infer_tensor_parallel_size: int,
             infer_pipeline_parallel_size: int,
             infer_expert_parallel_size: int,
+            megatron_model_parameters: MegatronModelParameters,
             sampling_config: SamplingConfig,  # Specific to VLLMInferEngine
             max_num_seqs: int = 1,
             max_model_len: int = 2048,
@@ -161,11 +191,16 @@ class VLLMInferEngine(BaseInferEngine):
             detokenize=sampling_config.detokenize
         )
 
+        self.megatron_model_parameters = megatron_model_parameters
 
         self.tokenizer = AutoTokenizer.from_pretrained(
             tokenizer_name_or_path,
             trust_remote_code=trust_remote_code
         )
+
+        # Set up local rank using the helper function
+        self.local_rank = get_local_rank()
+        os.environ["LOCAL_RANK"] = str(self.local_rank)
 
         # Initialize parallel state if tensor parallel size is specified
         if train_tensor_parallel_size is not None:
@@ -180,10 +215,7 @@ class VLLMInferEngine(BaseInferEngine):
 
         update_megatron_weight_loader()
 
-        # Set up local rank using the helper function
-        self.local_rank = get_local_rank()
-        print("Local rank is:", self.local_rank)
-        os.environ["LOCAL_RANK"] = str(self.local_rank)
+
 
         # Initialize the LLM engine
         self.llm = LLM(
@@ -235,7 +267,9 @@ class VLLMInferEngine(BaseInferEngine):
                 params.data = self.cpu_model[name]
 
     def sync_model_weights(self, params, load_format='megatron'):
-        load_megatron_weights(params, self.llm.llm_engine.model_executor.driver_worker.worker.model_runner.model)
+        load_megatron_weights(params, 
+            self.llm.llm_engine.model_executor.driver_worker.worker.model_runner.model, 
+            self.megatron_model_parameters)
 
     def generate(self,
                  prompts=None,
