@@ -95,7 +95,7 @@ def pad_to_tensor_dict(data, padding_side="right", pad_multi_of=16):
     pad_id = tokenizer.pad_token_id if tokenizer.pad_token_id else tokenizer.eos_token_id
     context_lengths = [len(val) if pad_id not in val else val.index(pad_id) + 1 for val in data]
 
-    for i in range(len(data)):
+    for i, val in enumerate(data):
         if context_lengths[i] < max_length:
             if padding_side == "right":
                 data[i][:context_lengths[i] - 1].extend([pad_id] * (max_length - context_lengths[i]))

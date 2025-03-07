@@ -6,10 +6,8 @@ import ray
 from torch import nn
 import torch
 
-from megatron.core.optimizer import OptimizerConfig, get_megatron_optimizer
-from megatron.core.pipeline_parallel import get_forward_backward_func
-from megatron.training.checkpointing import load_checkpoint, save_checkpoint
-from megatron.training.training import get_optimizer_param_scheduler, num_floating_point_operations
+from transformers import AutoTokenizer, AutoConfig
+
 from mindspeed_rl.config_cls.megatron_config import MegatronConfig
 from mindspeed_rl.config_cls.rl_config import RLConfig
 from mindspeed_rl.config_cls.vllm_config import vLLMConfig
@@ -19,10 +17,14 @@ from mindspeed_rl.workers.base_worker import BaseWorker
 from mindspeed_rl.workers.resharding.megatron_hybrid_model import MegatronHybridModel
 from mindspeed_rl.workers.resharding.megatron_sharding_manager import MegatronShardingManager
 from mindspeed_rl.utils.utils import remove_padding_and_split_to_list
+
 from megatron.core import parallel_state as mpu
 from megatron.core.distributed import finalize_model_grads
 from megatron.core.utils import get_model_config
-from transformers import AutoTokenizer, AutoConfig
+from megatron.core.optimizer import OptimizerConfig, get_megatron_optimizer
+from megatron.core.pipeline_parallel import get_forward_backward_func
+from megatron.training.checkpointing import load_checkpoint, save_checkpoint
+from megatron.training.training import get_optimizer_param_scheduler, num_floating_point_operations
 
 
 @ray.remote(resources={"NPU": 0.7})
@@ -135,8 +137,10 @@ class ActorHybridWorker(BaseWorker):
                     for _ in range(self.rl_config.n_samples_per_prompt):
                         prompts.append(copy.deepcopy(prompt))
 
-                input_ids_list = [torch.cat((prompt, response), dim=0) for prompt, response in
-                                  zip(prompts, responses)]
+                input_ids_list = []
+                for prompt, response in zip(prompts, responses):
+                    input_ids_list.append(torch.cat((prompt, response), dim=0))
+
                 outputs = {'responses': responses, 'input_ids': input_ids_list,
                            'response_length': responses_length}
                 self.collect_replay_buffer_data(outputs, index, self.rl_config.n_samples_per_prompt, use_vllm=True)
