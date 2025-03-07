@@ -1,11 +1,4 @@
 llama32-1b:
-  use_mcore_models: true
-  sequence_parallel: false
-  use_mc2: true
-  use_flash_attn: true
-  use_rotary_position_embeddings: true
-  use_fused_rmsnorm: true
-  use_fused_swiglu: true
   rope_scaling_type: llama3
   rope_scaling_factor: 32.0
   low_freq_factor: 1.0
@@ -29,7 +22,3 @@ llama32-1b:
   normalization: RMSNorm
   norm_epsilon: 1e-5
   swiglu: true
-  no_masked_softmax_fusion: true
-  attention_softmax_in_fp32: true
-  no_gradient_accumulation_fusion: true
-  bf16: true

@@ -17,7 +17,7 @@ megatron_training:
   bf16: true
   use_distributed_optimizer: true
   tokenizer_type: PretrainedFromHF
-  tokenizer_name_or_path: /home/nfs/data154/Qwen2.5-7B
+  tokenizer_name_or_path: 
   global_batch_size: 1
   seq_length: 512
   save_interval: 10000
@@ -27,7 +27,7 @@ megatron_training:
   no_shared_storage: true
   variable_seq_lengths: true
   dataset_additional_keys: [labels,]
-  data_path: /home/s00611734/pe-nlp/data
+  data_path: 
   split: 100,0,0
   n_samples_per_prompt: 2
 
@@ -105,7 +105,7 @@ rl_config:
 
 generate_config:
   # tokenizer相关配置
-  tokenizer_name_or_path: /home/nfs/data154/Qwen2.5-7B
+  tokenizer_name_or_path: 
   trust_remote_code: true
 
   # 推理时的并行配置

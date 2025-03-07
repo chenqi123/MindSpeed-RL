@@ -5,7 +5,7 @@ training:
   global_batch_size: 64
   seq_length: 512
   tokenizer_type: PretrainedFromHF
-  tokenizer_name_or_path: /home/ma-user/work/x00832155/Ckpts/Llama-3.2-1B-Instruct
+  tokenizer_name_or_path: 
   train_iters: 20
   distributed_backend: nccl
   no_shared_storage: true
@@ -30,7 +30,7 @@ training:
   is_pairwise_dataset: true
   norm_epsilon: 1e-6
   finetune: true
-  data_path: /home/ma-user/work/x00832155/Ckpts/orca_dpo_pairs/convert/orca_rlhf
+  data_path: 
   prompt_type: llama3
   split: 12659,200,0
   log_interval: 1
@@ -46,4 +46,4 @@ reward:
   micro_batch_size: 1
   tensor_model_parallel_size: 1
   pipeline_model_parallel_size: 1
-  load: /home/ma-user/work/x00832155/Ckpts/Llama-3.2-1B-Instruct-mcore
+  load: 

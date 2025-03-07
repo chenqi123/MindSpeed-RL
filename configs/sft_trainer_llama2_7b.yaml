@@ -4,7 +4,7 @@ defaults:
 
 training:
   tokenizer-type: PretrainedFromHF
-  tokenizer-name-or-path: /home/ma-user/work/d30017021/model_from_hf/llama2-7b-hf/
+  tokenizer-name-or-path: 
   tokenizer-not-use-fast: false
   prompt-type: llama2
   variable-seq-lengths: false
@@ -25,7 +25,7 @@ training:
   finetune: true
   stage: sft
   is-instruction-dataset: true
-  data-path: /home/ma-user/work/l30005290/deepseek-r1/output/processed_for_input/data_convert/alpaca_en_pack_4096_llama2/alpaca
+  data-path: 
   split: 80,10,10
   reset-position-ids: true
   log-interval: 1
@@ -46,7 +46,7 @@ sft:
   model: llama2-7b
   tensor-model-parallel-size: 4
   pipeline-model-parallel-size: 2
-  load: /home/ma-user/work/l30005290/deepseek-r1/output/processed_for_input/model_convert/llama2-7b-mcore-tp4pp2/
+  load: 
   save: /cache
   use_mcore_models: true
   sequence_parallel: true
