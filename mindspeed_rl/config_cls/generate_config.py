@@ -1,7 +1,7 @@
 from mindspeed_rl.config_cls.base_config import BaseConfig
 
 
-class vLLMConfig(BaseConfig):
+class GenerateConfig(BaseConfig):
     """
     vLLM configuration class.
     """

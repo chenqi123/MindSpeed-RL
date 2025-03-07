@@ -20,6 +20,12 @@ from abc import ABC
 
 
 class BaseInferEngine(ABC):
+    """
+    This is the base class for the inference engine.
+    It initializes the necessary parameters for the inference process,
+    including tokenizer information, parallel sizes during training and inference,
+    model length limits, data types, GPU memory utilization, and trust settings for remote code.
+    """
     def __init__(
             self,
             tokenizer_name_or_path: str,
@@ -33,8 +39,7 @@ class BaseInferEngine(ABC):
             max_model_len: int = 2048,  # Default value set to 2048
             dtype: str = "bfloat16",  # Default value set to "bfloat16"
             gpu_memory_utilization: float = 0.5,  # Default value set to 0.5
-            trust_remote_code: bool = True,
-            **kwargs
+            trust_remote_code: bool = True
     ):
         """
         Initialize the base inference engine.
@@ -52,7 +57,6 @@ class BaseInferEngine(ABC):
             dtype (str): Data type for model weights. Default is "bfloat16".
             gpu_memory_utilization (float): GPU memory utilization factor. Default is 0.5.
             trust_remote_code (bool): Whether to trust remote code (e.g., for custom tokenizers).
-            **kwargs: Additional keyword arguments.
         """
         self.tokenizer_name_or_path = tokenizer_name_or_path
         self.train_tensor_parallel_size = train_tensor_parallel_size
