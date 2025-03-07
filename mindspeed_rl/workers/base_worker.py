@@ -48,9 +48,9 @@ class Worker:
             self._master_addr = os.environ.get("MASTER_ADDR")
             self._master_port = os.environ.get("MASTER_PORT")
         os.environ["LOCAL_RANK"] = str(self._local_rank)
-        print(f"worker init begin, rank: {self._rank}, world_size: {self._world_size}, "
-              f"local rank: {self._local_rank}, "
-              f"master_addr: {self._master_addr}, master_port: {self._master_port}")
+        logger.info(f"worker init begin, rank: {self._rank}, world_size: {self._world_size}, "
+                    f"local rank: {self._local_rank}, "
+                    f"master_addr: {self._master_addr}, master_port: {self._master_port}")
 
     @property
     def world_size(self):
@@ -124,12 +124,12 @@ class BaseWorker(Worker, ABC):
         self.args = None
 
     def setup_distributed_rank(self):
-        print("getenv RANK        : ", os.getenv("RANK"))
-        print("getenv WORLD_SIZE  : ", os.getenv("WORLD_SIZE"))
-        print("getenv LOCAL_RANK  : ", os.getenv("LOCAL_RANK"))
-        print("getenv MASTER_ADDR : ", os.getenv("MASTER_ADDR"))
-        print("getenv MASTER_PORT : ", os.getenv("MASTER_PORT"))
-        print("ray alloc NPU ID   : ", int(ray.get_runtime_context().get_accelerator_ids()["NPU"][0]))
+        logger.info("getenv RANK        : ", os.getenv("RANK"))
+        logger.info("getenv WORLD_SIZE  : ", os.getenv("WORLD_SIZE"))
+        logger.info("getenv LOCAL_RANK  : ", os.getenv("LOCAL_RANK"))
+        logger.info("getenv MASTER_ADDR : ", os.getenv("MASTER_ADDR"))
+        logger.info("getenv MASTER_PORT : ", os.getenv("MASTER_PORT"))
+        logger.info("ray alloc NPU ID   : ", int(ray.get_runtime_context().get_accelerator_ids()["NPU"][0]))
         self.initialize_func(config=self.megatron_config)
         self.args = self.get_args()
         self.forward_backward_func = self.get_forward_backward_func()
