@@ -1,0 +1,17 @@
+rj_config:
+  model_path: /data/for_dt/weights/Qwen2.5-7B-Instruct
+  dataset_path: /data/for_dt/datasets/rejection_sampling/generate_output_math.jsonl
+  task: rejection_sampling
+  map_keys: '{"prompt":"prompt", "gt_answer":"gt_answer", "response":"response"}'
+  use_ground_truth_answer: True
+  num_vllm_instances: 2
+
+  sampling_config:
+    max_new_tokens: 512
+    max_num_seqs: 64
+    temperature: 0.3
+    infer_tensor_parallel_size: 2
+    repetition_penalty: 1.0
+    top_p: 0.3
+    top_k: 3
+    seed: 1234

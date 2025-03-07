@@ -1,0 +1,20 @@
+rj_config:
+  task: rejection_sampling
+  model_path: /model_from_hf/Qwen2.5-7B-Instruct
+  dataset_path: generate_output.jsonl
+  output_path: rejection_sampling_output.jsonl
+  rm_judgement_path: rm_judgement.jsonl
+  save_rm_judgement: True
+  map_keys: '{"prompt":"prompt", "gt_answer":"gt_answer", "response":"response"}'
+  use_ground_truth_answer: True
+  num_vllm_instances: 4
+
+  sampling_config:
+    infer_tensor_parallel_size: 2
+    max_new_tokens: 512
+    max_num_seqs: 64
+    temperature: 0.5
+    repetition_penalty: 1.0
+    top_p: 0.3
+    top_k: 5
+    seed: 1234
