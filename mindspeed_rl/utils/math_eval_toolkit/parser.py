@@ -51,7 +51,7 @@ def _fix_a_slash_b(string):
             b = int(b)
         if not string == "{}/{}".format(a, b):
             return string
-        new_string = r"\frac{" + str(a) + "}{" + str(b) + "}"
+        new_string = "".join(["\frac{", str(a), "}{", str(b), "}"])
         return new_string
     except Exception as e:
         return string
