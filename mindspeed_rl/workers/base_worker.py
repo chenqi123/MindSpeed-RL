@@ -8,7 +8,6 @@ from typing import List
 import torch
 import ray
 
-
 try:
     from mindspeed_llm import megatron_adaptor
 
@@ -132,9 +131,16 @@ class BaseWorker(DistributedTorchWorker, ABC):
 
     @property
     def rb(self):
+        """
+        worker需要设置rb（数据队列）后才可以使用，这里添加判断
+        """
         if self._rb is None:
             raise ValueError("Replay Buffer is none,initialize first")
         return self._rb
+
+    @rb.setter
+    def rb(self, value):
+        self._rb = value
 
     def empty_cache(self):
         """GPU 缓存清理（可被子类重写）"""
