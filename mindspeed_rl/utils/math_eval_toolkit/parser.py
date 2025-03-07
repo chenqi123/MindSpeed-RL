@@ -51,7 +51,7 @@ def _fix_a_slash_b(string):
             b = int(b)
         if not string == "{}/{}".format(a, b):
             return string
-        new_string = "\\frac{" + str(a) + "}{" + str(b) + "}"
+        new_string = r"\frac{" + str(a) + "}{" + str(b) + "}"
         return new_string
     except Exception as e:
         return string
@@ -66,7 +66,7 @@ def convert_word_number(text: str) -> str:
     try:
         text = str(w2n.word_to_num(text))
     except Exception as e:
-        pass
+        return text
     return text
 
 
