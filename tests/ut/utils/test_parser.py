@@ -5,6 +5,7 @@
 from mindspeed_rl.utils.math_eval_toolkit.parser import _test_extract_answer
 from tests.test_tools.dist_test import DistributedTest
 
+
 class TestLogger(DistributedTest):
 
     def test_log_format(self):
