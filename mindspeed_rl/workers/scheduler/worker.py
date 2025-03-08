@@ -39,16 +39,3 @@ class Worker:
 
     def get_master_addr_port(self):
         return self._master_addr, self._master_port
-
-    def get_cuda_visible_devices(self):
-        import os
-        cuda_visible_devices = os.environ.get("CUDA_VISIBLE_DEVICES", "not set")
-        return cuda_visible_devices
-
-    @property
-    def world_size(self):
-        return self._world_size
-
-    @property
-    def rank(self):
-        return self._rank
