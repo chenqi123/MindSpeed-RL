@@ -1,3 +1,5 @@
+# Copyright (c) 2025, NVIDIA CORPORATION. All rights reserved.
+# Copyright (c) 2025, HUAWEI CORPORATION. All rights reserved.
 from typing import Dict, List, Tuple, Union
 
 import torch
@@ -26,8 +28,8 @@ def generate_mask(data_pad: Tensor, seq_lengths: Tensor):
     seq_masks = []
     max_length = data_pad.size(1)
     seq_lengths = seq_lengths.flatten().tolist()
-    for idx in range(len(seq_lengths)):
-        seq_pad_length = max_length - seq_lengths[idx]
+    for seq_length in seq_lengths:
+        seq_pad_length = max_length - seq_length
         seq_mask = torch.ones(max_length)
         if seq_pad_length > 0:
             seq_mask[-seq_pad_length:] = 0

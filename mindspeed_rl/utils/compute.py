@@ -1,3 +1,4 @@
+# Copyright (c) 2025, HUAWEI CORPORATION. All rights reserved.
 from typing import Dict, List, Tuple, Union
 import torch
 from mindspeed_rl.trainer.utils.parallel_state import get_parallel_state

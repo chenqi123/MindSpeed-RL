@@ -1,4 +1,4 @@
-# Copyright (c) 2024, HUAWEI CORPORATION.  All rights reserved.
+# Copyright (c) 2025, HUAWEI CORPORATION. All rights reserved.
 import unittest
 from unittest.mock import MagicMock
 
@@ -17,15 +17,15 @@ from mindspeed_rl.utils.utils import (
 class TestUtils(unittest.TestCase):
     def test_get_tune_attention_mask(self):
         input_tensor = torch.tensor([[0, 1, 1, 0], [1, 0, 1, 1]], dtype=torch.float32)
-        expected_output = torch.tensor([[[[ True,  True,  True,  True],
-                                        [ True, False,  True,  True],
-                                        [ True, False, False,  True],
-                                        [ True, False, False,  True]]],
+        expected_output = torch.tensor([[[[True, True, True, True],
+                                          [True, False, True, True],
+                                          [True, False, False, True],
+                                          [True, False, False, True]]],
 
-                                        [[[False,  True,  True,  True],
-                                        [False,  True,  True,  True],
-                                        [False,  True, False,  True],
-                                        [False,  True, False, False]]]])
+                                        [[[False, True, True, True],
+                                          [False, True, True, True],
+                                          [False, True, False, True],
+                                          [False, True, False, False]]]])
         output = get_tune_attention_mask(input_tensor)
         self.assertEqual(output.shape, expected_output.shape)
         self.assertTrue(torch.all(output == expected_output))
@@ -52,17 +52,17 @@ class TestUtils(unittest.TestCase):
 
     def test_num_floating_point_operations(self):
         args = MagicMock()
-        args.kv_channels=64
-        args.num_attention_heads=8
-        args.hidden_size=512
-        args.seq_length=256
-        args.num_layers=6
-        args.ffn_hidden_size=2048
-        args.padded_vocab_size=30522
-        args.group_query_attention=False
-        args.moe_router_topk=2
-        args.num_experts=None
-        args.swiglu=False
+        args.kv_channels = 64
+        args.num_attention_heads = 8
+        args.hidden_size = 512
+        args.seq_length = 256
+        args.num_layers = 6
+        args.ffn_hidden_size = 2048
+        args.padded_vocab_size = 30522
+        args.group_query_attention = False
+        args.moe_router_topk = 2
+        args.num_experts = None
+        args.swiglu = False
         
         batch_size = 32
 

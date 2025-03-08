@@ -1,4 +1,4 @@
-# Copyright (c) 2024, HUAWEI CORPORATION.  All rights reserved.
+# Copyright (c) 2025, HUAWEI CORPORATION. All rights reserved.
 import unittest
 from unittest.mock import MagicMock
 

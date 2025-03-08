@@ -1,3 +1,4 @@
+# Copyright (c) 2025, HUAWEI CORPORATION. All rights reserved.
 from typing import Dict, List, Tuple, Union
 from torch import Tensor
 
