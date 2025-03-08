@@ -1,0 +1,49 @@
+defaults:
+  - model:
+      - llama32-1b
+training:
+  global_batch_size: 64
+  seq_length: 512
+  tokenizer_type: PretrainedFromHF
+  tokenizer_name_or_path: 
+  train_iters: 20
+  distributed_backend: nccl
+  no_shared_storage: true
+  no_load_optim: true
+  no_load_rng: true
+  bf16: true
+  is_instruction_dataset: true
+  variable_seq_lengths: true
+  no_shuffle: false
+  stage: orm
+  load_checkpoint_loosely: true
+  sequence_parallel: False
+  lr: 1e-7
+  lr-decay-style: constant
+  min_lr: 1e-8
+  weight_decay: 0.0
+  lr_warmup_fraction: 0.0
+  clip_grad: 1.0
+  adam_beta1: 0.9
+  adam_beta2: 0.999
+  initial_loss_scale: 4096
+  is_pairwise_dataset: true
+  norm_epsilon: 1e-6
+  finetune: true
+  data_path: 
+  prompt_type: llama3
+  split: 12659,200,0
+  log_interval: 1
+  save_interval: 1000
+  eval_interval: 1000
+  eval_iters: 10
+  save: /cache
+  use_kv_cache: False
+  pad_to_multiple_of: 8
+
+reward:
+  model: llama32-1b
+  micro_batch_size: 1
+  tensor_model_parallel_size: 1
+  pipeline_model_parallel_size: 1
+  load: 
