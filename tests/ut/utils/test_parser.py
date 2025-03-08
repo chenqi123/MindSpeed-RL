@@ -2,7 +2,7 @@
 
 
 
-from mindspeed_rl.utils.math_eval_toolkit.parser import _test_extract_answer
+from mindspeed_rl.utils.math_eval_toolkit.parser import extract_answer
 from tests.test_tools.dist_test import DistributedTest
 
 
@@ -10,6 +10,17 @@ class TestLogger(DistributedTest):
 
     def test_log_format(self):
         """测试日志格式"""
-        _test_extract_answer()
+        text = """
+        This is still not equal to $0$, so we must have made another mistake.
 
-#python -m unittest ut_logger.py
+        When we subtracted $7$ from $\frac{386}{64}$, we should have subtracted $7 \cdot 64$ from $386$, not the other way around. Let's correct that:
+
+        \[\frac{386}{64} - 7 = \frac{386}{64} - \frac{7 \cdot 64}{1 \cdot 64} = \frac{386 - 448}{64} = \frac{-62}{64}.\]
+
+        This is still not equal to $0$, so we must have made another mistake.
+
+        When we subtracted $7$ from $\frac{386}{64}$, we should have subtracted $7 \cdot 64$ from $386$, not the other way around. Let's correct that:
+
+        \[\frac{386}{64}
+        """
+        print(extract_answer(text, "math-oai", use_last_number=False))
