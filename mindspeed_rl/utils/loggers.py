@@ -5,7 +5,7 @@ from logging import handlers
 from datetime import datetime, timezone
 
 import torch
-#import torch_npu
+import torch_npu
 import torch.distributed as dist
 
 
