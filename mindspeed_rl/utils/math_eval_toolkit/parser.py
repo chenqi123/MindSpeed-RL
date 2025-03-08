@@ -665,9 +665,3 @@ def run_execute(executor, result, prompt_type, data_name, execute=False):
 
     prediction = strip_string(prediction, skip_unit=data_name in STRIP_EXCEPTIONS)
     return prediction, report
-
-
-
-
-if __name__ == "__main__":
-    pass
