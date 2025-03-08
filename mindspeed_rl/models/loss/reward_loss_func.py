@@ -18,6 +18,7 @@ class RewardLossFunc(BaseLossFunc):
 
     def compute_loss(self, output: torch.Tensor,
                      batch: Dict[str, torch.Tensor],
-                     forward_only = False, non_loss_data=True) -> Tuple[torch.Tensor, Dict]:
+                     forward_only = False,
+                     non_loss_data=True) -> Tuple[torch.Tensor, Dict]:
         return output
 
