@@ -1,11 +1,8 @@
 # Copyright (c) 2025, HUAWEI CORPORATION.  All rights reserved.
-import random
 from typing import TypeVar, Iterable, List, Union, Any, Dict
 import re
 import regex
 
-import sympy
-from latex2sympy2 import latex2sympy
 from word2number import w2n
 
 
