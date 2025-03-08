@@ -327,15 +327,6 @@ def strip_string(string, skip_unit=False):
     return string
 
 
-def extract_multi_choice_answer(pred_str):
-    if "Problem:" in pred_str:
-        pred_str = pred_str.split("Problem:", 1)[0]
-    pred_str = pred_str.replace("choice is", "answer is")
-    patt = regex.search(r"answer is \(?(?P<ans>[abcde])\)?", pred_str.lower())
-    if patt is not None:
-        return patt.group("ans").upper()
-    return "placeholder"
-
 
 direct_answer_trigger_for_fewshot = ("choice is", "answer is")
 
@@ -650,18 +641,25 @@ def parse_question(example, data_name):
     return question.strip()
 
 
-def run_execute(executor, result, prompt_type, data_name, execute=False):
-    if not result or result == "error":
-        return None, None
-    report = None
 
-    if "program_only" in prompt_type:
-        prediction = extract_program_output(result)
-    elif prompt_type in ["pot", "pal"] and execute:
-        code = extract_program(result)
-        prediction, report = executor.apply(code)
-    else:
-        prediction = extract_answer(result, data_name)
+def _test_extract_answer():
+    text = """
+This is still not equal to $0$, so we must have made another mistake.
 
-    prediction = strip_string(prediction, skip_unit=data_name in STRIP_EXCEPTIONS)
-    return prediction, report
+When we subtracted $7$ from $\frac{386}{64}$, we should have subtracted $7 \cdot 64$ from $386$, not the other way around. Let's correct that:
+
+\[\frac{386}{64} - 7 = \frac{386}{64} - \frac{7 \cdot 64}{1 \cdot 64} = \frac{386 - 448}{64} = \frac{-62}{64}.\]
+
+This is still not equal to $0$, so we must have made another mistake.
+
+When we subtracted $7$ from $\frac{386}{64}$, we should have subtracted $7 \cdot 64$ from $386$, not the other way around. Let's correct that:
+
+\[\frac{386}{64}
+"""
+    ret = extract_answer(text, "math-oai", use_last_number=False)
+
+    print ( ret == "")
+
+
+if __name__ == "__main__":
+    _test_extract_answer()
