@@ -58,7 +58,7 @@ class MegatronStyleVllmWeightContainer:
         self._infer_tp_size = infer_tensor_parallel_size
         self._infer_pp_size = infer_pipeline_parallel_size
         self._infer_ep_size = infer_expert_parallel_size
-        if self._infer_pp_size != 1 :
+        if self._infer_pp_size != 1:
             raise ValueError("infer_pp_size != 1 not supported yet")
         self._world_size = dist.get_world_size()
         self._rank = dist.get_rank()
@@ -347,6 +347,7 @@ class MegatronStyleVllmWeightContainer:
             infer_param = self._default_tp_concat_fn(name, param, infer_param)
 
         return infer_param
+   
         
 def _replace_name_v2m(vllm_name, name_mapping):
     """

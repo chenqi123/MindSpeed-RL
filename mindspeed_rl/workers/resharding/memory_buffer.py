@@ -128,7 +128,7 @@ def build_memory_buffer(weight_buffer_meta: Dict[str, Dict]) -> Dict[torch.dtype
     return memory_buffers
 
 
-def build_model_weight_buffer(model:nn.Module, names_per_pp:List[str]):
+def build_model_weight_buffer(model: nn.Module, names_per_pp: List[str]):
     memory_buffers = [ModelWeightBuffer(model, weight_names) for weight_names in names_per_pp]
     return memory_buffers
 
