@@ -12,15 +12,17 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+
 """
 This file contains a Megatron style Hybrid Model that shares the weights of the actor with the inference engine.
 """
-import hashlib
+
+import re
+from functools import partial
 
 import torch
 import torch.distributed as dist
 import numpy as np
-import re
 
 from torch.distributed import new_group
 
@@ -28,18 +30,17 @@ from mindspeed_rl.workers.resharding.model import normalize_pp_vpp_params
 from mindspeed_rl.workers.resharding.memory_buffer import ModelWeightBuffer, build_model_weight_buffer
 from mindspeed_rl.models.rollout.vllm_adapter.megatron_weight_loaders import _replace_name_v2m
 from mindspeed_rl.models.rollout.vllm_adapter import parallel_state as vllm_ps
-from functools import partial
-
 
 
 _PP_ALLGATHER_GROUP = None
 _TP_ALLGATHER_GROUP = None
 _TP_GROUP = None
 
+
 class MegatronStyleVllmWeightContainer:
 
     def __init__(self, megatron_model, vllm_model, model_config, infer_tensor_parallel_size, infer_pipeline_parallel_size,
-                     infer_expert_parallel_size, num_layer_list, tp_split_expert=False, parallel_state=None, **kwargs) -> None:
+                     infer_expert_parallel_size, num_layer_list, tp_split_expert=False, parallel_state=None) -> None:
         self.vllm_model = vllm_model
         self.model_config = model_config
         self.megatron_model = megatron_model
@@ -57,7 +58,8 @@ class MegatronStyleVllmWeightContainer:
         self._infer_tp_size = infer_tensor_parallel_size
         self._infer_pp_size = infer_pipeline_parallel_size
         self._infer_ep_size = infer_expert_parallel_size
-        assert self._infer_pp_size == 1, "infer_pp_size != 1 not supported yet"
+        if self._infer_pp_size != 1 :
+            raise ValueError("infer_pp_size != 1 not supported yet")
         self._world_size = dist.get_world_size()
         self._rank = dist.get_rank()
         self.tp_split_expert = tp_split_expert
@@ -66,10 +68,27 @@ class MegatronStyleVllmWeightContainer:
         self._init_tensor_model_parallel_split_group()
         self.get_infer_params()
 
+    def get_infer_params(self):
+        """
+        return the whole weight state dict for vllm, but in megatron style and names,
+        needs megatron weight loader to further transfer for vllm
+        """
+
+        self._init_weight_buffers()
+        self._update_weight_buffers_intra_pp()
+        self._update_weight_buffers_inter_pp()
+        params = self._get_all_params()
+
+        params = normalize_pp_vpp_params(params=params,
+                                          num_hidden_layers=self.model_config.num_hidden_layers,
+                                          layer_name='layers')
+        return params
+
     def _build_num_layer_list(self, num_layer_list):
         if num_layer_list:
             return [int(num_layers) for num_layers in num_layer_list.split(',')]
-        assert self._num_hidden_layers % self._pp_size == 0, "num_layers % pp_size == 0, please specify num_layer_list"
+        if self._num_hidden_layers % self._pp_size != 0:
+            raise ValueError("num_layers % pp_size == 0, please specify num_layer_list")
         return [self._num_hidden_layers // self._pp_size for _ in range(self._pp_size)]
 
     def _get_weight_names_per_pp(self):
@@ -111,9 +130,6 @@ class MegatronStyleVllmWeightContainer:
         pp_size = self._pp_size
         vllm_names = list(dict(self.vllm_model.named_parameters()).keys())
         num_layers = self.model_config.num_hidden_layers
-        # assert num_layers % pp_size == 0, "currently support num_layers % pp_size == 0"
-        # layers_per_pp_rank = num_layers // pp_size
-        # pp_layers_range = [(i, i + layers_per_pp_rank - 1) for i in range(0, num_layers, layers_per_pp_rank)]
         pp_layers_range = []
         start_layer = 0
         for layers_in_pp_rank in self._num_layer_list:
@@ -125,7 +141,7 @@ class MegatronStyleVllmWeightContainer:
 
     def _unwrap_megatron_model(self, model):
         """
-        Strip consecutive 'module.' prefixes from the model based on the state_dict's first key.
+        Remove consecutive 'module.' prefixes from the model based on the state_dict's first key.
         This method only removes 'module.' from the beginning of the key and ignores other occurrences.
         """
         model = model[0]
@@ -159,7 +175,6 @@ class MegatronStyleVllmWeightContainer:
         """
         Here, we only update the current training pp_rank's buffer.
         """
-        # TODO: currently hard code, add strategy lately
         def _transfer_from_megatron_division(megatron_param, name):
             """
             """
@@ -170,7 +185,6 @@ class MegatronStyleVllmWeightContainer:
             """
             Transform the model name in each model_chunk in global space to local space
             """
-            # TODO:VPP support
             layer_name = 'layers'
 
             if layer_name in name:  # belong to an intermediate layer
@@ -181,8 +195,8 @@ class MegatronStyleVllmWeightContainer:
                         break
                 layer_num_idx = i + 1
                 # check the name
-                assert len(split_name) >= layer_num_idx + 1, f'split_name = {split_name}'
-                assert split_name[layer_num_idx].isdigit(), f'split_name = {split_name}'
+                if len(split_name) < layer_num_idx + 1 or not split_name[layer_num_idx].isdigit():
+                    raise ValueError(f'split_name = {split_name}')
                 # increment layer_num_idx by layer_offset
                 global_idx = int(split_name[layer_num_idx])
                 for layers_in_pp in num_layer_list:
@@ -233,33 +247,20 @@ class MegatronStyleVllmWeightContainer:
             model_chunk_idx = 0
             weight_buffer = self.weight_buffers[pp_rank]
             for name in weight_buffer.weight_names:
-                assert 'lora' not in name, "not support lora now"
+                if 'lora' in name:
+                    raise ValueError("not support lora now")
                 params[pp_rank][model_chunk_idx][name] = weight_buffer[name]
-        return params
-
-    def get_infer_params(self):
-        """
-        return the whole weight state dict for vllm, but in megatron style and names,
-        needs megatron weight loader to further transfer for vllm
-        """
-
-        self._init_weight_buffers()
-        self._update_weight_buffers_intra_pp()
-        self._update_weight_buffers_inter_pp()
-        params = self._get_all_params()
-
-        params = normalize_pp_vpp_params(params=params,
-                                          num_hidden_layers=self.model_config.num_hidden_layers,
-                                          layer_name='layers')
         return params
 
     def _init_tensor_model_parallel_allgather_group(self):
         if self._tp_size < self._infer_tp_size:
             return
-        assert self._tp_size % self._infer_tp_size == 0
+        if self._tp_size % self._infer_tp_size != 0:
+            raise ValueError("self._tp_size must be divisible by self._infer_tp_size")
         tp_allgather_size = self._tp_size // self._infer_tp_size
         global _TP_ALLGATHER_GROUP
-        assert _TP_ALLGATHER_GROUP is None, ("group for allgather tensor model parallel weight is already initialized")
+        if _TP_ALLGATHER_GROUP is not None:
+            raise RuntimeError("Group for allgather tensor model parallel weight is already initialized")
         num_groups = self._world_size // tp_allgather_size
         for i in range(num_groups):
             ranks = range(i * tp_allgather_size, (i + 1) * tp_allgather_size)
@@ -268,12 +269,15 @@ class MegatronStyleVllmWeightContainer:
                 _TP_ALLGATHER_GROUP = group
 
     def _init_pipeline_model_parallel_allgather_group(self):
-        assert self._pp_size >= self._infer_pp_size, ("Not implemented for infer_pp > train_pp")
-        assert self._pp_size % self._infer_pp_size == 0
+        if self._pp_size < self._infer_pp_size:
+            raise NotImplementedError("Not implemented for infer_pp > train_pp")
+        if self._pp_size % self._infer_pp_size != 0:
+            raise ValueError(
+                "Pipeline model parallel size must be a multiple of inference pipeline model parallel size")
         pp_allgather_size = self._pp_size // self._infer_pp_size
         global _PP_ALLGATHER_GROUP
-        assert _PP_ALLGATHER_GROUP is None, (
-            "group for allgather pipeline model parallel weight is already initialized")
+        if _PP_ALLGATHER_GROUP is not None:
+            raise RuntimeError("Group for allgather pipeline model parallel weight is already initialized")
         global_pp_group_ranks_list = []
         for pp_group_index in range(self._world_size // self._pp_size):
             self_pp_group_ranks_list = []
@@ -291,29 +295,19 @@ class MegatronStyleVllmWeightContainer:
     def _init_tensor_model_parallel_split_group(self):
         if self._tp_size >= self._infer_tp_size:
             return
-        assert self._infer_tp_size % self._tp_size == 0
+        if self._infer_tp_size % self._tp_size != 0:
+            raise ValueError("self._infer_tp_size must be a multiple of self._tp_size")
         global _TP_GROUP
-        assert _TP_GROUP is None, (
-            "group for tensor model parallel weight is already initialized")
+        if _TP_GROUP is not None:
+            raise RuntimeError("Group for tensor model parallel weight is already initialized")
         if self._infer_tp_size > self._tp_size:
             _TP_GROUP = self.parallel_state.get_tensor_model_parallel_group()
-
-    def load_params_to_cuda(self, to_empty=False):
-        """load all model params to cuda"""
-        for cur_pp_rank in range(get_pp_allgather_world_size()):
-            self._load_params_to_cuda(cur_pp_rank, to_empty=to_empty)
-
-    def offload_params_to_cpu(self, to_empty=False):
-        """offload params of models that are not of current pp rank to cpu"""
-        for cur_pp_rank in range(get_pp_allgather_world_size()):
-            self._offload_params_to_cpu(cur_pp_rank, to_empty=to_empty)
 
     def _default_tp_concat_fn(self, name, param, infer_params):
         """
         name: name of the parameter
         param: training_utils parameters
         infer_params (List[torch.Tensor]): a list of parameters all-gathered from micro_dp_group
-        TODO(zhangchi.usc1992): currently, the implementation is adhoc. We can move this function to the model
         definition so that it is model-agnostic. If the model doesn't implement this function,
         we can throw an error to force user disable TP HybridEngine.
         """
@@ -353,20 +347,32 @@ class MegatronStyleVllmWeightContainer:
             infer_param = self._default_tp_concat_fn(name, param, infer_param)
 
         return infer_param
-
-    def allgather_ep_params(self, enable_validate):
-        pass
-
-    def offload_ep_params(self, enable_validate):
-        pass
-
-    def reshard_to_train_mode(self, enable_validate):
-        self.offload_params_to_cpu()
-        # FIXME(sgm): the best practice is to delete the cuda tensor
-        # rebind the model weights, can be any cpu tensor
-        if get_tp_allgather_world_size() > 1:
-            for name in self.params.keys():
-                self.params[name] = self.origin_params[name]
+        
+def _replace_name_v2m(vllm_name, name_mapping):
+    """
+    Transfer state dict names from vllm to megatron.
+    This function works in the opposite direction of _replace_name.
+    """
+    for m_name, v_name in name_mapping:
+        if v_name not in vllm_name:
+            continue
+        if "layers" in vllm_name:  # deal with decoder layers
+            vllm_name = vllm_name.replace("model", "decoder")
+            vllm_name_list = vllm_name.split(".")
+            if "layer_norm_weight" in vllm_name_list or "layer_norm_bias" in vllm_name_list:
+                param_name_list = vllm_name_list[:3]
+                param_name_list.append(m_name)
+                param_name = ".".join(param_name_list)
+            else:
+                param_name_list = vllm_name_list[:3]
+                weight_or_bias = vllm_name_list[-1]
+                param_name_list.append(m_name)
+                param_name_list.append(weight_or_bias)
+                param_name = ".".join(param_name_list)
+            return param_name
+        else:
+            param_name = vllm_name.replace(v_name, m_name)
+            return param_name
 
 
 def get_tp_group():
@@ -382,7 +388,8 @@ def get_tp_rank():
 
 
 def get_tp_allgather_group():
-    assert _TP_ALLGATHER_GROUP is not None
+    if _TP_ALLGATHER_GROUP is None:
+        raise ValueError("TP AllGather Group is not initialized")
     return _TP_ALLGATHER_GROUP
 
 
@@ -395,7 +402,8 @@ def get_tp_allgather_rank():
 
 
 def get_pp_allgather_group():
-    assert _PP_ALLGATHER_GROUP is not None
+    if _PP_ALLGATHER_GROUP is None:
+        raise ValueError("PP AllGather Group is not initialized")
     return _PP_ALLGATHER_GROUP
 
 
@@ -412,5 +420,6 @@ def is_tensor_parallel_param(param):
 
 
 def get_tensor_parallel_partition_dim(param):
-    assert is_tensor_parallel_param(param)
+    if not is_tensor_parallel_param(param):
+        raise TypeError("Parameter is not tensor parallel")
     return param.partition_dim

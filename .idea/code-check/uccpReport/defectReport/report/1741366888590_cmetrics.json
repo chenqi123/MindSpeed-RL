@@ -1,0 +1,8 @@
+{
+"status": "success",
+"errorMsg": "",
+"errorMsgs": 
+[],
+"defects":
+[{"buggyFilePath":"mindspeed_rl/workers/resharding/megatron_sharding_manager.py","bugId":"07bb0d11-8477-4a92-b0ad-90e6ab574f04","defectLevel":"method","defectType":"redundant_code","analyzerName":"cmetrics","description":"redundant code, please delete it","mainBuggyLine":87,"mainBuggyCode":"        # self.module.reshard_to_train_mode(self.enable_validate)","codeContextStartLine":85,"column":0,"codeContext":"\n    def reshard_to_train_mode(self):\n        # self.module.reshard_to_train_mode(self.enable_validate)\n        # self.inference_engine.sync_model_weights(params)\n        # TODO:del vllm model weights instead of offload","extraDegradation":"","extraMsg":"","language":"python"},{"buggyFilePath":"mindspeed_rl/workers/resharding/megatron_sharding_manager.py","bugId":"87fafc12-35d2-4227-b23e-fd819b60f926","defectLevel":"method","defectType":"redundant_code","analyzerName":"cmetrics","description":"redundant code, please delete it","mainBuggyLine":88,"mainBuggyCode":"        # self.inference_engine.sync_model_weights(params)","codeContextStartLine":86,"column":0,"codeContext":"    def reshard_to_train_mode(self):\n        # self.module.reshard_to_train_mode(self.enable_validate)\n        # self.inference_engine.sync_model_weights(params)\n        # TODO:del vllm model weights instead of offload\n        self.inference_engine.offload_model_weights()","extraDegradation":"","extraMsg":"","language":"python"} ]
+}

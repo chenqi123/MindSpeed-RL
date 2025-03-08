@@ -1,0 +1,53 @@
+2025-03-08 01:01:30.608 [main] INFO . - user input: D:\Program Files\CodeCheck\CodeCheckAgent\uccp-app-1.0.0\tools\jre11\bin\java.exe,-py,-source,@D:\work\code\rl\mindspeed-rl\MindSpeed-RL\.idea\code-check\originalReport\codemars\report\codemars_fileList1.lst,-checker,BD_unzip_file_without_check_size,BD_use_logging_tool_to_record_log,BD_use_open_without_close,BD_linux_commands_wildcard_injection,BD_forbid_use_mktemp,BD_divide_by_zero,BD_forbid_use_socket_in_insecure_channel,BD_store_sensitive_data,BD_use_socket_without_close,BD_subprocess_with_shell_equals_true,BD_insecure_random_func,BD_use_return_replace_stopiter,BD_yaml_load,Public_Url_Check,BD_exception_info_leak,BD_forbid_serialize_sensitive_data,Personal_Info_Check,BD_forbid_use_dbg,BD_communicate_need_set_timeout,BD_start_process_with_environment_path,BD_try_except_ignore,BD_assert_used,BD_create_file_with_bad_permission,BD_forbid_leak_sensitive_data_in_log,BD_not_recommended_log_usage,BD_forbid_use_jsonpickle_encode,BD_forbid_negative_step_value_slice,BD_insecure_regex,BD_delete_temporary_file,-output,D:\work\code\rl\mindspeed-rl\MindSpeed-RL\.idea\code-check\originalReport\codemars\report\codemars1.json,-pythonPath,D:\Program Files\CodeCheck\CodeCheckAgent\uccp-app-1.0.0\tools\python_sec\python3\win
+2025-03-08 01:01:30.610 [main] INFO . - CodeMars Version:2.1.44
+2025-03-08 01:01:30.686 [main] INFO . - SecFinder-Sh doesn't exist
+2025-03-08 01:01:30.689 [main] INFO . - SecFinder-Php doesn't exist
+2025-03-08 01:01:30.691 [main] INFO . - SecFinder-Lua doesn't exist
+2025-03-08 01:01:30.691 [main] INFO . - SecFinder-Kotlin doesn't exist
+2025-03-08 01:01:30.691 [main] INFO . - SecFinder-SenInfo doesn't exist
+2025-03-08 01:01:30.692 [main] INFO . - starting analyzing.
+2025-03-08 01:01:30.696 [main] INFO . - start collecting report.
+2025-03-08 01:01:30.699 [CodeMars1] INFO . - Command: D:\Program Files\CodeCheck\CodeCheckAgent\uccp-app-1.0.0\tools\python_sec\python3\win\python.exe,D:\Program Files\CodeCheck\CodeCheckAgent\uccp-app-1.0.0\tools\codemars\engines\SecFinder-Py\whitzard.py,D:\work\code\rl\mindspeed-rl\MindSpeed-RL\.idea\code-check\originalReport\codemars\report\SecFinder-Py_filelist_2025_03_08_01_01_30_698_27.txt,--tool,all,--checker-enable,BD_unzip_file_without_check_size,BD_use_logging_tool_to_record_log,BD_use_open_without_close,BD_linux_commands_wildcard_injection,BD_forbid_use_mktemp,BD_divide_by_zero,BD_forbid_use_socket_in_insecure_channel,BD_store_sensitive_data,BD_use_socket_without_close,BD_subprocess_with_shell_equals_true,BD_insecure_random_func,BD_use_return_replace_stopiter,BD_yaml_load,Public_Url_Check,BD_exception_info_leak,BD_forbid_serialize_sensitive_data,Personal_Info_Check,BD_forbid_use_dbg,BD_communicate_need_set_timeout,BD_start_process_with_environment_path,BD_try_except_ignore,BD_assert_used,BD_create_file_with_bad_permission,BD_forbid_leak_sensitive_data_in_log,BD_not_recommended_log_usage,BD_forbid_use_jsonpickle_encode,BD_forbid_negative_step_value_slice,BD_insecure_regex,BD_delete_temporary_file,--output,D:\work\code\rl\mindspeed-rl\MindSpeed-RL\.idea\code-check\originalReport\codemars\report\\SecFinder-Py_errorreport_2025_03_08_01_01_30_472_17.xml,--type,codemars,-d,--python-path,D:\Program Files\CodeCheck\CodeCheckAgent\uccp-app-1.0.0\tools\python_sec\python3\win
+2025-03-08 01:01:31.357 [Thread-1] INFO . - Output: [Process-2] Load checkers...
+2025-03-08 01:01:31.357 [Thread-1] INFO . - Output: [Process-2] Start Pyinspect analyze.
+2025-03-08 01:01:31.357 [Thread-1] INFO . - Output: [Process-2] Step 1/4: find py files...
+2025-03-08 01:01:31.357 [Thread-1] INFO . - Output: [Process-2] Step 2/4: process functions...
+2025-03-08 01:01:31.357 [Thread-1] INFO . - Output: [Process-2]           total functions : 10
+2025-03-08 01:01:31.357 [Thread-1] INFO . - Output: [Process-2]           progress : 10%
+2025-03-08 01:01:31.357 [Thread-1] INFO . - Output: [Process-2]           progress : 20%
+2025-03-08 01:01:31.357 [Thread-1] INFO . - Output: [Process-2]           progress : 30%
+2025-03-08 01:01:31.357 [Thread-1] INFO . - Output: [Process-2]           progress : 40%
+2025-03-08 01:01:31.357 [Thread-1] INFO . - Output: [Process-2]           progress : 50%
+2025-03-08 01:01:31.357 [Thread-1] INFO . - Output: [Process-2]           progress : 60%
+2025-03-08 01:01:31.357 [Thread-1] INFO . - Output: [Process-2]           progress : 70%
+2025-03-08 01:01:31.357 [Thread-1] INFO . - Output: [Process-2]           progress : 80%
+2025-03-08 01:01:31.357 [Thread-1] INFO . - Output: [Process-2]           progress : 90%
+2025-03-08 01:01:31.357 [Thread-1] INFO . - Output: [Process-2]           progress : 100%
+2025-03-08 01:01:31.357 [Thread-1] INFO . - Output: [Process-2] Step 3/4: run analysis...
+2025-03-08 01:01:31.357 [Thread-1] INFO . - Output: [Process-2] Finish Pyinspect analyze.
+2025-03-08 01:01:31.357 [Thread-1] INFO . - Output: [Process-2] Run sensitive info check.
+2025-03-08 01:01:31.357 [Thread-1] INFO . - Output: [Process-2] Finish sensitive info check.
+2025-03-08 01:01:31.357 [Thread-1] INFO . - Output: [Process-2] Sensitive info check: 0
+2025-03-08 01:01:31.795 [Thread-1] INFO . - Output: [Process-1] Bandit analysis turn on ...
+2025-03-08 01:01:31.795 [Thread-1] INFO . - Output: [Process-1] [1788] [main]	INFO	profile include tests: None
+2025-03-08 01:01:31.795 [Thread-1] INFO . - Output: [Process-1] [1788] [main]	INFO	profile exclude tests: None
+2025-03-08 01:01:31.795 [Thread-1] INFO . - Output: [Process-1] [1788] [main]	INFO	cli include tests: H304,H806,H103,B609,H301,H811,H606,H402,H808,H108,H605,H803,B506,H202,H403,H501,H804,H701,H201,B101,H303,H810,H805,H405,H801,H812,H302
+2025-03-08 01:01:31.795 [Thread-1] INFO . - Output: [Process-1] [1788] [main]	INFO	cli exclude tests: None
+2025-03-08 01:01:31.795 [Thread-1] INFO . - Output: [Process-1] [1788] [json]	INFO	JSON output written to file: ************************************ed-RL\.idea\code-check\originalReport\codemars\report\bandit_report.tmp0
+2025-03-08 01:01:31.795 [Thread-1] INFO . - Output: [Process-1] Bandit analysis finish...
+2025-03-08 01:01:31.802 [Thread-1] INFO . - Output: [MainProcess] VERSION: 1.0.1
+2025-03-08 01:01:31.803 [Thread-1] INFO . - Output: [MainProcess] DATE: 2024-08-19
+2025-03-08 01:01:31.803 [Thread-1] INFO . - Output: [MainProcess] Line count: 115.
+2025-03-08 01:01:31.803 [Thread-1] INFO . - Output: [MainProcess] File count: 1.
+2025-03-08 01:01:31.803 [Thread-1] INFO . - Output: [MainProcess] Time cost: 0.
+2025-03-08 01:01:31.803 [Thread-1] INFO . - Output: [MainProcess] 0 bandit defects detected.
+2025-03-08 01:01:31.803 [Thread-1] INFO . - Output: [MainProcess] 0 py_inspect defects detected.
+2025-03-08 01:01:31.803 [Thread-1] INFO . - Output: [MainProcess] 0 pyprobe defects detected.
+2025-03-08 01:01:31.803 [Thread-1] INFO . - Output: [MainProcess] 0 defects detected.
+2025-03-08 01:01:31.803 [Thread-1] INFO . - Output: [MainProcess] Whitzard analyze finish.
+2025-03-08 01:01:31.812 [CodeMars1] INFO . - engineName: SecFinder-Py, executeTime: 1114 
+2025-03-08 01:01:31.816 [CodeMars1] INFO . - start parse errorreport xml : SecFinder-Py_errorreport_2025_03_08_01_01_30_472_17.xml
+2025-03-08 01:01:31.817 [CodeMars1] INFO . - parse xml time : 4
+2025-03-08 01:01:31.818 [CodeMars1] INFO . - end parse errorreport xml
+2025-03-08 01:01:31.819 [main] INFO . - end collecting report.
+2025-03-08 01:01:31.836 [main] INFO . - end analyzing.

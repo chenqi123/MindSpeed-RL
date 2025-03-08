@@ -1,0 +1,15 @@
+D:/work/code/rl/mindspeed-rl/MindSpeed-RL/.idea/code-check\originalReport\pylint\report\filelist.conf
+Using pylint 3.0.3.3.1 for python 3.8.8
+pylint running on the following files:
+- D:/work/code/rl/mindspeed-rl/MindSpeed-RL/mindspeed_rl\workers\resharding\megatron_sharding_manager.py
+----
+['--rcfile=D:/work/code/rl/mindspeed-rl/MindSpeed-RL/.idea/code-check\\originalReport\\pylint\\report\\pylint.conf', '--reports=n', '--output-format=colorized', '--msg-template', '{abspath}:{line}:{column}:{msg_id}:{msg}{obj}({symbol})', '--exit-zero', 'D:/work/code/rl/mindspeed-rl/MindSpeed-RL/mindspeed_rl\\workers\\resharding\\megatron_sharding_manager.py']
+************* Module mindspeed_rl.workers.resharding.megatron_sharding_manager
+D:\work\code\rl\mindspeed-rl\MindSpeed-RL\mindspeed_rl\workers\resharding\megatron_sharding_manager.py:20:0:C0301:Line too long (129/120)(line-too-long)
+D:\work\code\rl\mindspeed-rl\MindSpeed-RL\mindspeed_rl\workers\resharding\megatron_sharding_manager.py:89:8:H2205:TODO:del vllm model weights instead of offload(huawei-fixme)
+D:\work\code\rl\mindspeed-rl\MindSpeed-RL\mindspeed_rl\workers\resharding\megatron_sharding_manager.py:107:4:H3606:MegatronShardingManager._move_to_device should be after MegatronShardingManager.optimizer_move_to_cudaMegatronShardingManager._move_to_device(function-order)
+D:\work\code\rl\mindspeed-rl\MindSpeed-RL\mindspeed_rl\workers\resharding\megatron_sharding_manager.py:32:0:C0411:third party import "from vllm import LLM" should be placed before "from mindspeed_rl.workers.resharding.vllm_weight_container import MegatronStyleVllmWeightContainer"(wrong-import-order)
+
+-----------------------------------
+Your code has been rated at 9.65/10
+
