@@ -97,10 +97,10 @@ class GRPOActorLossFunc(BaseLossFunc):
         ppo_kl = F.masked_mean(-negative_approx_kl, eos_mask)
 
         pg_losses = -advantages * ratio
-        pg_losses_second = -advantages * torch.clamp(ratio, 1.0 - cliprange, 1.0 + cliprange)
+        pg_losses2 = -advantages * torch.clamp(ratio, 1.0 - cliprange, 1.0 + cliprange)
 
-        pg_mean_loss = F.masked_mean(torch.max(pg_losses, pg_losses_second), eos_mask)
-        pg_mean_clipfrac = F.masked_mean(torch.gt(pg_losses_second, pg_losses).float(), eos_mask)
+        pg_mean_loss = F.masked_mean(torch.max(pg_losses, pg_losses2), eos_mask)
+        pg_mean_clipfrac = F.masked_mean(torch.gt(pg_losses2, pg_losses).float(), eos_mask)
 
         ref_approx_kl = ref_log_prob - log_prob
         ratio_kl = torch.exp(ref_approx_kl)
