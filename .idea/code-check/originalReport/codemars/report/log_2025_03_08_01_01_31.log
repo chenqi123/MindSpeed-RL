@@ -1,8 +1,0 @@
-Output: [MainProcess] Line count: 115.
-Output: [MainProcess] File count: 1.
-Output: [MainProcess] Time cost: 0.
-Output: [MainProcess] 0 bandit defects detected.
-Output: [MainProcess] 0 py_inspect defects detected.
-Output: [MainProcess] 0 pyprobe defects detected.
-Output: [MainProcess] 0 defects detected.
-Output: [MainProcess] Whitzard analyze finish.

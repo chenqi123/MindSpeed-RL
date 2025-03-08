@@ -1,9 +1,0 @@
-{
-	"clangtidy":{
-		"dependency":"",
-		"generateJsonPath":""
-	},
-	"codecheck":{
-		"exclude":""
-	}
-}
