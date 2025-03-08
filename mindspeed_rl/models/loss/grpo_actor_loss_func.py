@@ -1,16 +1,18 @@
 # Copyright (c) 2025, HUAWEI CORPORATION.  All rights reserved.
-from mindspeed_rl.models.loss import LossFuncFactory
-from mindspeed_rl.models.loss.base_loss_func import BaseLossFunc
-import torch
 from typing import Dict, Tuple
+
+import torch
 
 from mindspeed_rl.utils.utils import generate_mask
 import mindspeed_rl.utils.torch_functional as F
+from mindspeed_rl.models.loss import LossFuncFactory
+from mindspeed_rl.models.loss.base_loss_func import BaseLossFunc
 
 
 @LossFuncFactory.register_loss('ray_grpo', 'actor')
 class GRPOActorLossFunc(BaseLossFunc):
     def __init__(self):
+        super().__init__()
         self.clip_ratio = 0.2
 
     def add_loss_meta_info(self, meta_info: Dict):
@@ -23,11 +25,8 @@ class GRPOActorLossFunc(BaseLossFunc):
 
     @staticmethod
     def _get_policy_loss_input(batch: Dict[str, torch.Tensor]):
-        assert 'responses' in batch, "The responses is None"
-        # responses = batch['responses']
-        # response_length = responses.size(1)
-        # attention_mask = batch['attention_mask'] if 'attention_mask' in batch else None
-        # response_mask = attention_mask[:, -response_length:]
+        if 'responses' not in batch:
+            raise ValueError("The responses is None")
         response_mask = generate_mask(batch['responses'], batch['response_length']).npu()
         old_log_prob = batch['old_log_prob'] if 'old_log_prob' in batch else None
         advantages = batch['advantages'] if 'advantages' in batch else None
@@ -82,6 +81,8 @@ class GRPOActorLossFunc(BaseLossFunc):
                 shape: (bs, response_length)
             cliprange: (float)
                 The clip range used in PPO. See https://arxiv.org/abs/1707.06347
+            kl_ctrl：
+                The mechanism that controls the KL divergence during policy updates.
 
         Returns:
             pg_loss: `a scalar torch.Tensor`
@@ -92,17 +93,17 @@ class GRPOActorLossFunc(BaseLossFunc):
         """
         negative_approx_kl = log_prob - old_log_prob
         ratio = torch.exp(negative_approx_kl)
-        ppo_kl = F.masked_mean(-negative_approx_kl, eos_mask)
+        ppo_mean_kl = F.masked_mean(-negative_approx_kl, eos_mask)
 
         pg_losses = -advantages * ratio
         pg_losses2 = -advantages * torch.clamp(ratio, 1.0 - cliprange, 1.0 + cliprange)
 
-        pg_loss = F.masked_mean(torch.max(pg_losses, pg_losses2), eos_mask)
-        pg_clipfrac = F.masked_mean(torch.gt(pg_losses2, pg_losses).float(), eos_mask)
+        pg_mean_loss = F.masked_mean(torch.max(pg_losses, pg_losses2), eos_mask)
+        pg_mean_clipfrac = F.masked_mean(torch.gt(pg_losses2, pg_losses).float(), eos_mask)
 
         ref_approx_kl = ref_log_prob - log_prob
         ratio_kl = torch.exp(ref_approx_kl)
         kl_losses = ratio_kl - ref_approx_kl - 1
-        kl_loss = F.masked_mean(kl_losses, eos_mask)
-        pg_loss = pg_loss + kl_loss * kl_ctrl.value
-        return pg_loss, pg_clipfrac, ppo_kl
+        kl_mean_loss = F.masked_mean(kl_losses, eos_mask)
+        pg_loss = pg_mean_loss + kl_mean_loss * kl_ctrl.value
+        return pg_loss, pg_mean_clipfrac, ppo_mean_kl

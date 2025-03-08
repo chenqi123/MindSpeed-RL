@@ -1,8 +1,9 @@
 # Copyright (c) 2025, HUAWEI CORPORATION.  All rights reserved.
-
-from abc import ABC, abstractmethod
-import torch
 from typing import Dict, Tuple
+from abc import ABC, abstractmethod
+
+import torch
+
 from mindspeed_rl.utils.utils import compute_log_probs, truncate_middle_and_pad
 
 
@@ -29,7 +30,8 @@ class BaseLossFunc(ABC):
 
     @staticmethod
     def _get_compute_log_probs_input(output: torch.Tensor, batch: Dict[str, torch.Tensor]):
-        assert 'responses' in batch, "The responses is None"
+        if 'responses' not in batch:
+            raise ValueError("The responses is None")
         responses = batch['responses']
         truncate_lengths = torch.cat([batch['prompt_length'], batch['prompt_length'] + batch['response_length']], dim=1) - 1
         logits = truncate_middle_and_pad(responses, output, truncate_lengths)

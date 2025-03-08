@@ -13,7 +13,7 @@ class LossRegister:
     @classmethod
     def get_instance(cls, stage: str, role: str, *args, **kwargs):
         if stage + "_" + role not in cls.class_map:
-            return
+            return None
         return cls.class_map.get(stage + "_" + role)(*args, **kwargs)
 
     @classmethod

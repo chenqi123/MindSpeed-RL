@@ -1,12 +1,11 @@
 # Copyright (c) 2025, HUAWEI CORPORATION.  All rights reserved.
 import random
 from abc import ABC
-from functools import partial
-
-import torch
-
-from torch.utils.data import DataLoader
 from typing import Callable, Dict, List
+
+from functools import partial
+import torch
+from torch.utils.data import DataLoader
 
 from mindspeed_rl.models.loss.base_loss_func import BaseLossFunc
 from mindspeed_rl.models.loss.loss_func_factory import LossFuncFactory
@@ -86,7 +85,6 @@ class BaseTrainingEngine(ABC):
             return output, partial(self.loss_func.compute_loss, batch=process_batch, forward_only=forward_only)
 
         # batch should be a list of batches inside micro-batches
-        # TODO the use of critic/reward's decoder_seq_length filed？ critic 还有配置collect_non_loss_data=forward_only
         losses_reduced = self.forward_backward_func(
             forward_step_func=forward_step,
             data_iterator=iter(batches),

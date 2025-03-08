@@ -6,15 +6,15 @@ import hydra
 from omegaconf import OmegaConf
 from pathlib import Path
 
-import mindspeed_llm
 from megatron.core import mpu
 from megatron.core.utils import get_model_config
 from megatron.training.checkpointing import save_checkpoint
-from megatron.training.training import evaluate_and_print_results
-from megatron.training.tokenizer import build_tokenizer
 from megatron.training import get_args, get_timers, get_train_valid_test_num_samples, one_logger_utils
+from megatron.training.tokenizer import build_tokenizer
 from megatron.training.utils import get_batch_on_this_cp_rank
+from megatron.training.training import evaluate_and_print_results
 from mindspeed_llm.training.initialize import set_jit_fusion_options
+
 from mindspeed_rl.datasets.reward_dataset import PreferenceDataset, build_preference_data_loader
 from mindspeed_rl.datasets.utils import build_train_valid_test_datasets, print_rank_0, print_datetime
 from mindspeed_rl.trainer.utils.initialize import initialize_megatron
@@ -108,9 +108,9 @@ def train(args):
 
     # configure Trainer
 
-    from mindspeed_llm.training import train
+    from mindspeed_llm.training import train as llm_train
     megatron_modules = {
-        'train_func': train,
+        'train_func': llm_train,
         'parallel_state': mpu,
         'save_checkpoint_func': save_checkpoint,
         'evaluate_fun': evaluate_and_print_results,

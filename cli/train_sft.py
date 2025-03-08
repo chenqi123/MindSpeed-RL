@@ -138,9 +138,9 @@ def train(args):
                 'train/valid/test-data-iterators-setup'], barrier=True)
 
     # configure Trainer
-    from mindspeed_llm.training import train
+    from mindspeed_llm.training import train as llm_train
     megatron_modules = {
-        'train_func': train,
+        'train_func': llm_train,
         'parallel_state': mpu,
         'save_checkpoint_func': save_checkpoint,
         'evaluate_fun': evaluate_and_print_results,

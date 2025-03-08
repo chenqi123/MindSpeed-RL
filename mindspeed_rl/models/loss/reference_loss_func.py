@@ -1,11 +1,12 @@
 # Copyright (c) 2025, HUAWEI CORPORATION.  All rights reserved.
-from mindspeed_rl.models.loss import LossFuncFactory, BaseLossFunc
-import torch
 from typing import Dict, Tuple
+
+import torch
+
+from mindspeed_rl.models.loss import LossFuncFactory, BaseLossFunc
 
 
 @LossFuncFactory.register_loss('ray_grpo', 'reference')
-@LossFuncFactory.register_loss('ray_ppo', 'reference')
 class ReferenceLossFunc(BaseLossFunc):
     def __init__(self):
         self.clip_ratio = 0.2
@@ -21,3 +22,4 @@ class ReferenceLossFunc(BaseLossFunc):
         log_probs = super().compute_log_probs(output=output, batch=batch)
         if forward_only:
             return log_probs
+        return None
