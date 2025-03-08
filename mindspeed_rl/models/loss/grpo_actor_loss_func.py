@@ -80,7 +80,7 @@ class GRPOActorLossFunc(BaseLossFunc):
             eos_mask: `(torch.Tensor)`
                 shape: (bs, response_length)
             cliprange: (float)
-                The clip range used in PPO. See https://arxiv.org/abs/1707.06347
+                The clip range used in GRPO.
             kl_ctrl: (float)
                 The kL value
 
