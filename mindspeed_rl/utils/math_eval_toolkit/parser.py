@@ -431,44 +431,6 @@ def clean_units(pred_str: str):
     return pred_str
 
 
-def extract_theoremqa_answer(pred: str, answer_flag: bool = True):
-    if any([option in pred.lower() for option in ["yes", "true"]]):
-        pred = "True"
-    elif any([option in pred.lower() for option in ["no", "false"]]):
-        pred = "False"
-    elif any(
-            [
-                option in pred.lower()
-                for option in ["(a)", "(b)", "(c)", "(d)", "(e)", "(f)"]
-            ]
-    ):
-        pass
-    else:
-        # Some of the models somehow get used to boxed output from pre-training
-        if "boxed" in pred:
-            pred = find_box(pred)
-
-        if answer_flag:
-            # Extract the numbers out of the string
-            pred = pred.split("=")[-1].strip()
-            pred = clean_units(pred)
-            try:
-                tmp = str(latex2sympy(pred))
-                pred = str(eval(tmp))
-            except Exception:
-                if re.match(r"-?[\d\.]+\s\D+$", pred):
-                    pred = pred.split(" ")[0]
-                elif re.match(r"-?[\d\.]+\s[^\s]+$", pred):
-                    pred = pred.split(" ")[0]
-        else:
-            # desparate search over the last number
-            preds = re.findall(r"-?\d*\.?\d+", pred)
-            if len(preds) >= 1:
-                pred = preds[-1]
-            else:
-                pred = ""
-
-    return pred
 
 
 def extract_answer(pred_str, data_name, use_last_number=True):
@@ -708,9 +670,7 @@ def run_execute(executor, result, prompt_type, data_name, execute=False):
     return prediction, report
 
 
-def _test_extract_answer():
-    print(choice_answer_clean("\mathrm{(D)\}1,008,016"))
 
 
 if __name__ == "__main__":
-    _test_extract_answer()
+    pass
