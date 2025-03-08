@@ -1,7 +1,13 @@
-#!/user/bin/env python3
-# -*- coding: utf-8 -*-
+# Copyright (c) 2025, HUAWEI CORPORATION.  All rights reserved.
+
 from mindspeed_rl.models.loss.loss_func_factory import LossFuncFactory
 from mindspeed_rl.models.loss.base_loss_func import BaseLossFunc
 from mindspeed_rl.models.loss.grpo_actor_loss_func import GRPOActorLossFunc
 from mindspeed_rl.models.loss.reference_loss_func import ReferenceLossFunc
 from mindspeed_rl.models.loss.reward_loss_func import RewardLossFunc
+
+__all__ = [
+    'LossFuncFactory',
+    'BaseLossFunc',
+]
+
