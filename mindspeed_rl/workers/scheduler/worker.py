@@ -30,14 +30,14 @@ class Worker:
 
     @staticmethod
     def _get_current_node_ip():
-        ray_node_ip_address = ray._private.services.get_node_ip_address()
-        print("get ray node ip address", ray_node_ip_address)
-        return ray_node_ip_address.strip("[]")
+        ray_node_ip_address = ray._private.services.get_node_ip_address().strip("[]")
+        print(f"get ray node ip address: {ray_node_ip_address}")
+        return ray_node_ip_address
 
     @staticmethod
     def _get_free_port():
         with socket.socket() as sock:
             sock.bind(("", 0))
             ray_node_ip_port = sock.getsockname()[1]
-            print("get ray node ip port", ray_node_ip_port)
+            print(f"get ray node ip port: {ray_node_ip_port}")
             return ray_node_ip_port
