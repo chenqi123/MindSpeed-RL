@@ -1,9 +1,9 @@
-# Copyright (c) 2025, HUAWEI CORPORATION.  All rights reserved.
+# Copyright (c) 2024, HUAWEI CORPORATION.  All rights reserved.
 import random
 from abc import ABC
 from typing import Callable, Dict, List
-
 from functools import partial
+
 import torch
 from torch.utils.data import DataLoader
 

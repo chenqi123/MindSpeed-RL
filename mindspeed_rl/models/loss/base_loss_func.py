@@ -1,6 +1,7 @@
-# Copyright (c) 2025, HUAWEI CORPORATION.  All rights reserved.
-from typing import Dict, Tuple
+#!/user/bin/env python3
+# -*- coding: utf-8 -*-
 from abc import ABC, abstractmethod
+from typing import Dict, Tuple
 
 import torch
 

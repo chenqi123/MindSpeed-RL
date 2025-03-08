@@ -1,10 +1,10 @@
-# Copyright (c) 2025, HUAWEI CORPORATION.  All rights reserved.
+#!/user/bin/env python3
+# -*- coding: utf-8 -*-
 from typing import Dict, Tuple
 
 import torch
 
 from mindspeed_rl.models.loss import LossFuncFactory, BaseLossFunc
-
 
 @LossFuncFactory.register_loss('ray_grpo', 'reference')
 class ReferenceLossFunc(BaseLossFunc):
@@ -22,4 +22,3 @@ class ReferenceLossFunc(BaseLossFunc):
         log_probs = super().compute_log_probs(output=output, batch=batch)
         if forward_only:
             return log_probs
-        return None

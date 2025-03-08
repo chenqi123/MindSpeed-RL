@@ -1,4 +1,5 @@
-# Copyright (c) 2025, HUAWEI CORPORATION.  All rights reserved.
+#!/user/bin/env python3
+# -*- coding: utf-8 -*-
 from typing import Dict, Tuple
 
 import torch

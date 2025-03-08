@@ -1,12 +1,13 @@
-# Copyright (c) 2025, HUAWEI CORPORATION.  All rights reserved.
+#!/user/bin/env python3
+# -*- coding: utf-8 -*-
 from typing import Dict, Tuple
 
 import torch
 
-from mindspeed_rl.utils.utils import generate_mask
-import mindspeed_rl.utils.torch_functional as F
 from mindspeed_rl.models.loss import LossFuncFactory
 from mindspeed_rl.models.loss.base_loss_func import BaseLossFunc
+from mindspeed_rl.utils.utils import generate_mask
+import mindspeed_rl.utils.torch_functional as F
 
 
 @LossFuncFactory.register_loss('ray_grpo', 'actor')
@@ -56,7 +57,7 @@ class GRPOActorLossFunc(BaseLossFunc):
                                                                       advantages=advantages,
                                                                       eos_mask=response_mask,
                                                                       cliprange=self.clip_ratio,
-                                                                      kl_ctrl=self.kl_ctrl)  # TODO kl_ctrl 传值方式
+                                                                      kl_ctrl=self.kl_ctrl)
         policy_loss = pg_loss
         stats = {
             'actor/pg_loss': abs(pg_loss.detach().item()),
@@ -81,8 +82,6 @@ class GRPOActorLossFunc(BaseLossFunc):
                 shape: (bs, response_length)
             cliprange: (float)
                 The clip range used in PPO. See https://arxiv.org/abs/1707.06347
-            kl_ctrl：
-                The mechanism that controls the KL divergence during policy updates.
 
         Returns:
             pg_loss: `a scalar torch.Tensor`
@@ -93,7 +92,7 @@ class GRPOActorLossFunc(BaseLossFunc):
         """
         negative_approx_kl = log_prob - old_log_prob
         ratio = torch.exp(negative_approx_kl)
-        ppo_mean_kl = F.masked_mean(-negative_approx_kl, eos_mask)
+        ppo_kl = F.masked_mean(-negative_approx_kl, eos_mask)
 
         pg_losses = -advantages * ratio
         pg_losses2 = -advantages * torch.clamp(ratio, 1.0 - cliprange, 1.0 + cliprange)
@@ -106,4 +105,4 @@ class GRPOActorLossFunc(BaseLossFunc):
         kl_losses = ratio_kl - ref_approx_kl - 1
         kl_mean_loss = F.masked_mean(kl_losses, eos_mask)
         pg_loss = pg_mean_loss + kl_mean_loss * kl_ctrl.value
-        return pg_loss, pg_mean_clipfrac, ppo_mean_kl
+        return pg_loss, pg_mean_clipfrac, ppo_kl
