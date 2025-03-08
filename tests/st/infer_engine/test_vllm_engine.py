@@ -1,0 +1,151 @@
+#!/usr/bin/env python
+# -*- coding: utf-8 -*-
+# Copyright (c) Huawei Technologies Co., Ltd.2023-2025. All rights reserved.
+from typing import Dict, List, Optional, Tuple, Type, Union
+import torch
+import torch_npu
+from torch_npu.contrib import transfer_to_npu
+from torch.nn.utils.rnn import pad_sequence
+from transformers import AutoTokenizer, AutoConfig
+from mindspeed_rl.models.rollout.vllm_engine import VLLMInferEngine, SamplingConfig
+from mindspeed_rl.config_cls.megatron_config import MegatronConfig
+
+tokenizer_name_or_path = "/data/for_dt/tokenizer/Llama-3.2-1B-Instruct/"
+weights_path = "/data/for_dt/weights/Llama-3.2-1B-tp1pp1/iter_0000001/mp_rank_00/model_optim_rng.pt"
+megatron_dict = {"num_attention_heads": 32,
+                 "tensor_model_parallel_size": 1,
+                 "num_query_groups": 8,
+                 "group_query_attention": True}
+
+
+def main():
+    import os
+    import vllm.distributed.parallel_state as ps
+    # from vllm_ascend import patch
+    rank = int(os.getenv("RANK", "-1"))
+    local_rank = int(os.getenv("LOCAL_RANK", "0"))
+    world_size = int(os.getenv("WORLD_SIZE", "-1"))
+
+    print("rank,local_rank,world_size", rank, local_rank, world_size)
+
+    conversation = [
+        {
+            "role": "system",
+            "content": "You are a helpful assistant"
+        },
+        {
+            "role": "user",
+            "content": "Hello"
+        },
+        {
+            "role": "assistant",
+            "content": "Hello! How can I assist you today?"
+        },
+        {
+            "role": "user",
+            "content": "Write an essay about the importance of higher education.",
+        },
+    ]
+
+    # tokenizer_name_or_path = "../llama-3.2-1b-instruct"
+    # tokenizer_name_or_path = "./Deepseek-V3-hf"
+
+    # megatron_st = torch.load("/data/l00522665/Deepseek-R1-LLM/mcore_weights/llama31-mcore_t1p1/iter_0000001/mp_rank_00/model_optim_rng.pt")
+    megatron_st = torch.load(weights_path)
+    for key in megatron_st:
+        print(key)
+
+    actor_weights = megatron_st['model']
+    print(actor_weights)
+    for key in actor_weights:
+        try:
+            print(key, actor_weights[key].shape)
+        except:
+            pass
+
+    # 配置初始化所需的参数
+
+    train_tensor_parallel_size = 1
+    train_pipeline_parallel_size = 1
+    infer_tensor_parallel_size = 1
+    infer_pipeline_parallel_size = 1
+    train_expert_parallel_size = 1
+    infer_expert_parallel_size = 1
+    max_num_seqs = 256
+    trust_remote_code = True
+
+    print("enter vllmInferEngine")
+
+    megatron_config = MegatronConfig(megatron_dict, {})
+    megatron_config.num_attention_heads = 32
+    megatron_config.tensor_model_parallel_size = 1
+    megatron_config.num_query_groups = 8
+    megatron_config.num_key_value_heads = 8
+    megatron_config.group_query_attention = True
+    # 初始化 VLLMInferEngine 实例
+    inference_engine = VLLMInferEngine(
+        megatron_config=megatron_config,
+        sampling_config=SamplingConfig(),
+        train_expert_parallel_size=train_expert_parallel_size,
+        infer_expert_parallel_size=infer_expert_parallel_size,
+        tokenizer_name_or_path=tokenizer_name_or_path,
+        train_tensor_parallel_size=train_tensor_parallel_size,
+        train_pipeline_parallel_size=train_pipeline_parallel_size,
+        infer_tensor_parallel_size=infer_tensor_parallel_size,
+        infer_pipeline_parallel_size=infer_pipeline_parallel_size,
+        max_num_seqs=max_num_seqs,
+        trust_remote_code=trust_remote_code
+    )
+
+    print("model inited")
+    # x = input()
+
+    # print("=" * 80)
+    # outputs = inference_engine.chat(conversation)
+    # print_outputs(outputs)
+
+    inference_engine.free_cache_engine()
+    torch.cuda.empty_cache()
+    print("free_cache")
+    # x = input()
+
+    inference_engine.offload_model_weights()
+    print("offload_model")
+    # x = input()
+    torch.cuda.empty_cache()
+    print("empty_cache")
+    # print("=" * 80)
+    # outputs = inference_engine.chat(conversation)
+    # print_outputs(outputs)
+    inference_engine.sync_model_weights(actor_weights)
+    print("sync_model_weights")
+    inference_engine.init_cache_engine()
+    print("init_cache")
+    print("=" * 80)
+    outputs = inference_engine.chat(conversation)
+    print(outputs)
+
+    # inference_engine.free_cache_engine()
+    idx_list = []
+    idx_list_per_step = []
+    for i in range(2):
+        for j in range(4):
+            tokens = torch.randint(100, (10,))
+            idx_list_per_step.append(tokens.view(-1).cpu().numpy().tolist())
+        idx_list.extend(idx_list_per_step)
+        idx_list_per_step = []
+    print(len(idx_list), [len(i) for i in idx_list])
+
+    outputs = inference_engine.generate(
+        prompt_token_ids=idx_list,
+    )
+    print("output")
+    print(outputs[0])
+    print(outputs[0].shape)
+
+    print("input")
+    print(idx_list[0])
+
+
+if __name__ == "__main__":
+    main()
