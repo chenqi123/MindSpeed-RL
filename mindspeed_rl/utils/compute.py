@@ -2,6 +2,7 @@ from typing import Dict, List, Tuple, Union
 import torch
 from mindspeed_rl.trainer.utils.parallel_state import get_parallel_state
 
+
 def vocab_parallel_log_softmax(logits):
     """
     Compute log softmax values for each sets of scores in vocab parallel.

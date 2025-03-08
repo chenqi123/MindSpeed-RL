@@ -1,5 +1,6 @@
 from torch.utils.data import Dataset, DataLoader
 
+
 class DictDataset(Dataset):
     def __init__(self, data_dict, data_len):
         self.data_dict = data_dict

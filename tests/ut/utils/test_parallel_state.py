@@ -1,9 +1,11 @@
 # Copyright (c) 2024, HUAWEI CORPORATION.  All rights reserved.
-import torch
 import unittest
-from unittest.mock import patch, MagicMock
+from unittest.mock import MagicMock
+
+import torch
 
 from mindspeed_rl.trainer.utils.parallel_state import get_pipeline_model_parallel_rank
+
 
 class TestParallelState(unittest.TestCase):
     def test_get_pipeline_model_parallel_rank(self):

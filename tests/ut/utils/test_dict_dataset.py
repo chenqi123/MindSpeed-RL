@@ -1,7 +1,8 @@
 # Copyright (c) 2024, HUAWEI CORPORATION.  All rights reserved.
-import torch
 import unittest
 from unittest.mock import MagicMock
+
+import torch
 
 from mindspeed_rl.utils.dict_dataset import trans_batch_to_data_loader, DictDataset
 

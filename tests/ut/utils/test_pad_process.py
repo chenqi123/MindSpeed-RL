@@ -1,13 +1,15 @@
 # Copyright (c) 2024, HUAWEI CORPORATION.  All rights reserved.
-import torch
 import unittest
 from unittest.mock import MagicMock
+
+import torch
 
 from mindspeed_rl.utils.pad_process import (
     remove_padding_and_split_to_list,
     padd_multiples,
     truncate_middle_and_pad,
 )
+
 
 class TestPadProcess(unittest.TestCase):
     def test_remove_padding_and_split_to_list(self):
