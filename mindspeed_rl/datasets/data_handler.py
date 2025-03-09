@@ -114,7 +114,6 @@ class BaseDatasetHandler(object):
                 if len(packed_data_dict[key]) != self.args.seq_length:
                     raise ValueError("The length of packed example should be identical to the seq_length.")
 
-                # logger.info(packed_data_dict[key])
                 sentence = torch.IntTensor(packed_data_dict[key])
                 builders[key].add_item(sentence)
                 builders[key].end_document()

@@ -191,10 +191,10 @@ def get_dataset_list(data_args) -> List["InstructionDatasetAttr"]:
         if len(dataset_names) != 0:
             raise ValueError(
                 "Cannot open {} due to {}.".format(os.path.join(data_args.dataset_dir, DATA_CONFIG), str(err))
-            )
+            ) from err
         dataset_info = None
 
-    if dataset_info == None:
+    if dataset_info is None:
         raise ValueError(
             "Cannot load {}.".format(os.path.join(data_args.dataset_dir, DATA_CONFIG))
         )
@@ -249,7 +249,8 @@ def get_dataset_list(data_args) -> List["InstructionDatasetAttr"]:
 def convert_token_to_id(token, tokenizer):
     if isinstance(token, str):
         token = tokenizer.encode(token, add_special_tokens=False)
-        assert len(token) == 1
+        if len(token) != 1:
+            raise ValueError("token length shoule be 1.")
         return token[0]
     else:
         raise ValueError("token should be int or str")
@@ -599,9 +600,10 @@ def convert_sharegpt_to_intermediate(
         else:
             logger.warning(f"Missing content tag in message at turn {turn_idx}: {message}")
 
-    if (not dataset_attr.ranking and len(aligned_messages) % 2 != 0) or (
-            dataset_attr.ranking and len(aligned_messages) % 2 == 0
-    ):
+    is_ranking_even = dataset_attr.ranking and len(aligned_messages) % 2 == 0
+    is_non_ranking_odd = not dataset_attr.ranking and len(aligned_messages) % 2 != 0
+
+    if is_ranking_even or is_non_ranking_odd:
         logger.warning("Invalid message count in {}.".format(messages))
         broken_data = True
 
@@ -691,9 +693,10 @@ def convert_hunyuan_to_intermediate(
             logger.warning(f"Missing content tag in message at turn {turn_idx}: {message}")
 
     is_message_count_divisible_by_3 = len(aligned_messages) % 3 == 0
-    if (not dataset_attr.ranking and not is_message_count_divisible_by_3) or (
-            dataset_attr.ranking and is_message_count_divisible_by_3
-    ):
+    ranking_and_divisible_by_3 = dataset_attr.ranking and is_message_count_divisible_by_3
+    no_ranking_and_no_divisible_by_3 = not dataset_attr.ranking and not is_message_count_divisible_by_3
+
+    if no_ranking_and_no_divisible_by_3 or ranking_and_divisible_by_3:
         logger.warning("Invalid message count in {}.".format(messages))
         broken_data = True
 
