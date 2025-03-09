@@ -13,6 +13,15 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+from dataclasses import dataclass
+
+@dataclass
+class PPConfig:
+    pp_rank: int
+    vpp_rank: int
+    pp_size: int
+    vpp_size: int
+
 
 def normalize_pp_vpp_params(params, num_hidden_layers, layer_name='layers'):
     """
@@ -25,19 +34,19 @@ def normalize_pp_vpp_params(params, num_hidden_layers, layer_name='layers'):
 
     """
 
-    def normalize_model_name(name, pp_rank, vpp_rank, pp_size, vpp_size, num_layers):
+    def normalize_model_name(name, pp_cfg, num_layers):
         """
         Transform the model name in each model_chunk in each pp stage into the name in inference engine
         """
-        if vpp_size > 1:
-            layers_per_pp = num_layers // pp_size
-            layers_per_vpp = layers_per_pp // vpp_size
-            pp_offset = layers_per_vpp * pp_rank
-            vpp_offset = (layers_per_vpp * pp_size) * vpp_rank
+        if pp_cfg.vpp_size > 1:
+            layers_per_pp = num_layers // pp_cfg.pp_size
+            layers_per_vpp = layers_per_pp // pp_cfg.vpp_size
+            pp_offset = layers_per_vpp * pp_cfg.pp_rank
+            vpp_offset = (layers_per_vpp * pp_cfg.pp_size) * pp_cfg.vpp_rank
             layer_offset = pp_offset + vpp_offset
         else:
-            layers_per_pp = num_layers // pp_size
-            layer_offset = layers_per_pp * pp_rank
+            layers_per_pp = num_layers // pp_cfg.pp_size
+            layer_offset = layers_per_pp * pp_cfg.pp_rank
 
         if layer_name in name:  # belong to an intermediate layer
             split_name = name.split('.')

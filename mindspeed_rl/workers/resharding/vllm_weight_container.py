@@ -28,8 +28,6 @@ from torch.distributed import new_group
 
 from mindspeed_rl.workers.resharding.model import normalize_pp_vpp_params
 from mindspeed_rl.workers.resharding.memory_buffer import ModelWeightBuffer, build_model_weight_buffer
-from mindspeed_rl.models.rollout.vllm_adapter.megatron_weight_loaders import _replace_name_v2m
-from mindspeed_rl.models.rollout.vllm_adapter import parallel_state as vllm_ps
 
 
 _PP_ALLGATHER_GROUP = None
@@ -181,7 +179,7 @@ class MegatronStyleVllmWeightContainer:
             infer_param = self.allgather_tp_param(megatron_param, name)
             return infer_param
 
-        def _global2local_layer(name, pp_rank, vpp_rank, pp_size, vpp_size, num_layers, num_layer_list):
+        def _global2local_layer(name, num_layer_list):
             """
             Transform the model name in each model_chunk in global space to local space
             """
@@ -211,9 +209,7 @@ class MegatronStyleVllmWeightContainer:
         pp_rank = self._pp_rank
         weight_buffer = self.weight_buffers[pp_rank]
         true_megatron_model = self._unwrap_megatron_model(self.megatron_model)
-        normal_layer_func = partial(_global2local_layer, pp_rank=pp_rank, vpp_rank=self._vpp_rank, pp_size=self._pp_size,
-                                    vpp_size=self._vpp_size, num_layers=self.model_config.num_hidden_layers,
-                                    num_layer_list=self._num_layer_list)
+        normal_layer_func = partial(_global2local_layer, num_layer_list=self._num_layer_list)
         name_pairs = sorted(list(set([(name, _replace_name_v2m(normal_layer_func(name), self.params_mapping))
                           for name in weight_buffer.weight_names])))
         for hf_name, megatron_name in name_pairs:
