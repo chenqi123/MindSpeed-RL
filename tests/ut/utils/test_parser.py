@@ -1,7 +1,5 @@
 # Copyright (c) 2025, HUAWEI CORPORATION.  All rights reserved.
 
-
-
 from mindspeed_rl.utils.math_eval_toolkit.parser import extract_answer, choice_answer_clean
 from tests.test_tools.dist_test import DistributedTest
 
