@@ -6,7 +6,16 @@ import torch
 from torch import Tensor
 
 
-def get_tune_attention_mask(attention_mask_1d):
+def get_tune_attention_mask(attention_mask_1d: torch.Tensor) -> torch.Tensor:
+    """
+    Creates a lower triangular attention mask and applies the original 1D attention mask to it.
+
+    Args:
+        attention_mask_1d (torch.Tensor): A 1D binary tensor where 1 indicates valid positions and 0 indicates positions to be masked out.
+
+    Returns:
+        torch.Tensor: A 4D boolean tensor representing the combined attention mask.
+    """
     micro_batch_size, seq_length = attention_mask_1d.size()
     attention_mask = torch.tril(torch.ones(
         (micro_batch_size, seq_length, seq_length), device=attention_mask_1d.device)).view(
@@ -45,6 +54,27 @@ def append_to_dict(data: Dict, new_data: Dict):
 
 
 def num_floating_point_operations(args, batch_size):
+    """
+    Calculate the number of floating-point operations for a given model configuration and batch size.
+    Copied from https://github.com/NVIDIA/Megatron-LM/blob/core_r0.7.0/megatron/training/training.py
+    
+    Args:
+        args (object): An object containing various model configuration parameters, including:
+            - kv_channels: The number of key-value channels in attention layers.
+            - num_attention_heads: The number of attention heads in the model.
+            - hidden_size: The dimensionality of the hidden layers.
+            - num_layers: The number of hidden layers in the model.
+            - seq_length: The length of input sequences.
+            - group_query_attention: A boolean indicating whether to use group query attention.
+            - num_experts: The number of experts in the Mixture of Experts (MoE) layer.
+            - moe_router_topk: The number of top experts to route inputs to in MoE.
+            - swiglu: A boolean indicating whether to use SwiGLU activation.
+            - padded_vocab_size: The size of the padded vocabulary.
+        batch_size (int): The number of samples processed in one batch.
+
+    Returns:
+        int: The total number of floating-point operations required for the model with the given configuration and batch size.
+    """
     # Attention projection size.
     query_projection_size = args.kv_channels * args.num_attention_heads
     query_projection_to_hidden_size_ratio = query_projection_size / args.hidden_size
@@ -82,7 +112,17 @@ def num_floating_point_operations(args, batch_size):
     )
 
 
-def get_batch_metrices_mean(metrics_list: List[Dict]):
+def get_batch_metrices_mean(metrics_list: List[Dict]) -> Dict[str, Tensor]:
+    """
+    Calculate the mean of each metric across a list of metric dictionaries.
+
+    Args:
+        metrics_list: A list of dictionaries, where each dictionary contains metrics as key-value pairs.
+
+    Returns:
+        metrics_mean: A dictionary where each key is a metric name and 
+                      each value is the mean of that metric across all batches.
+    """
     batch_metrics = {}
     for metrics in metrics_list:
         if metrics:

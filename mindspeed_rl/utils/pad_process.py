@@ -24,7 +24,7 @@ def remove_padding_and_split_to_list(responses: torch.Tensor, eos_token_id: int,
     return output
 
 
-def padd_multiples(data_list: List[Tensor], pad_id: Union[float, int], multiple: int = 1) -> Tensor:
+def pad_multiple(data_list: List[Tensor], pad_id: Union[float, int], multiple: int = 1) -> Tensor:
     padded = pad_sequence(data_list, batch_first=True, padding_value=pad_id)
     max_len = padded.size(1)
     target_len = ((max_len + multiple - 1) // multiple) * multiple

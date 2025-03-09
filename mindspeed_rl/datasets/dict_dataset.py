@@ -1,8 +1,9 @@
 # Copyright (c) 2025, HUAWEI CORPORATION. All rights reserved.
-from torch.utils.data import Dataset, DataLoader
+from mindspeed_rl.datasets.base_dataset import BaseDataset
+from torch.utils.data import DataLoader
 
 
-class DictDataset(Dataset):
+class DictDataset(BaseDataset):
     def __init__(self, data_dict, data_len):
         self.data_dict = data_dict
         self.data_len = data_len

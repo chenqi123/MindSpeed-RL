@@ -6,7 +6,7 @@ import torch
 
 from mindspeed_rl.utils.pad_process import (
     remove_padding_and_split_to_list,
-    padd_multiples,
+    pad_multiple,
     truncate_middle_and_pad,
 )
 
@@ -25,7 +25,7 @@ class TestPadProcess(unittest.TestCase):
         for out, exp in zip(output, expected_output):
             self.assertTrue(torch.all(out == exp))
 
-    def test_padd_multiples(self):
+    def test_pad_multiple(self):
         data_list = [
             torch.tensor([1, 2, 3]),
             torch.tensor([4, 5]),
@@ -38,7 +38,7 @@ class TestPadProcess(unittest.TestCase):
             [4, 5, 0, 0],
             [6, 0, 0, 0]
         ])
-        output = padd_multiples(data_list, pad_id, multiple)
+        output = pad_multiple(data_list, pad_id, multiple)
         self.assertEqual(output.shape, expected_output.shape)
         self.assertTrue(torch.allclose(output, expected_output))
 

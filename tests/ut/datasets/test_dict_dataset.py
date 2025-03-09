@@ -4,7 +4,7 @@ from unittest.mock import MagicMock
 
 import torch
 
-from mindspeed_rl.utils.dict_dataset import trans_batch_to_data_loader, DictDataset
+from mindspeed_rl.datasets.dict_dataset import trans_batch_to_data_loader, DictDataset
 
 
 class TestDictDataset(unittest.TestCase):
