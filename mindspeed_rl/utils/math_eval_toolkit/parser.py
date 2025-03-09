@@ -658,7 +658,6 @@ When we subtracted $7$ from $\frac{386}{64}$, we should have subtracted $7 \cdot
 """
     ret = extract_answer(text, "math-oai", use_last_number=False)
 
-    print ( ret == "")
 
 
 if __name__ == "__main__":

@@ -2,7 +2,7 @@
 
 
 
-from mindspeed_rl.utils.math_eval_toolkit.parser import extract_answer,choice_answer_clean
+from mindspeed_rl.utils.math_eval_toolkit.parser import extract_answer, choice_answer_clean
 from tests.test_tools.dist_test import DistributedTest
 
 
@@ -25,4 +25,4 @@ class TestLogger(DistributedTest):
         """
         res = extract_answer(text, "math-oai", use_last_number=False)
         assert res == "", "extract answer failed"
-        assert choice_answer_clean("\mathrm{(D)\}1,008,016") == "D","choice answer failed"
+        assert choice_answer_clean("\mathrm{(D) }1,008,016") == "D", "choice answer failed"
