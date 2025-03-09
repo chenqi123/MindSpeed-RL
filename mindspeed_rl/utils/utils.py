@@ -56,7 +56,6 @@ def append_to_dict(data: Dict, new_data: Dict):
 def num_floating_point_operations(args, batch_size):
     """
     Calculate the number of floating-point operations for a given model configuration and batch size.
-    Copied from https://github.com/NVIDIA/Megatron-LM/blob/core_r0.7.0/megatron/training/training.py
     
     Args:
         args (object): An object containing various model configuration parameters, including:
