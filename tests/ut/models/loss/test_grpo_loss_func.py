@@ -39,7 +39,8 @@ class TestGRPOActorLossFunc(unittest.TestCase):
         self.loss_func._get_policy_loss_input = MagicMock(return_value=(response_mask, old_log_prob, advantages, ref_log_prob))
 
         with patch.object(BaseLossFunc, "compute_log_probs", return_value=log_probs):
-            meta_info ={'clip_ratio': 0.2,'kl_ctrl': AdaptiveKLController(init_kl_coef=0.01, target_kl=0.01, horizon=10)}
+            meta_info = {'clip_ratio': 0.2,
+                        'kl_ctrl': AdaptiveKLController(init_kl_coef=0.01, target_kl=0.01, horizon=10)}
             self.loss_func.add_loss_meta_info(meta_info)
             result = self.loss_func.compute_loss(output, batch, forward_only=False)
             self.assertIsNotNone(result[0])
