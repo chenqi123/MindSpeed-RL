@@ -1,3 +1,6 @@
+# Copyright (c) 2025, HUAWEI CORPORATION. All rights reserved.
+
+
 import torch
 from torch import nn
 from vllm.config import (LoadConfig, LoadFormat, ModelConfig, ParallelConfig,

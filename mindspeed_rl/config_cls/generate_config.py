@@ -1,3 +1,6 @@
+# coding=utf-8
+# Copyright (c) 2025, HUAWEI CORPORATION. All rights reserved.
+
 from mindspeed_rl.config_cls.base_config import BaseConfig
 
 
@@ -36,34 +39,21 @@ class GenerateConfig(BaseConfig):
             - temperature: Controls the randomness of predictions by scaling the logits before applying softmax. Default is 0.2.
             - detokenize: Whether to convert the generated tokens back into a human - readable string. Default is False.
         """
-        # 设置 tokenizer 的名称或路径，默认指向一个示例路径，可根据实际情况修改
+
         self.tokenizer_name_or_path = "/path/to/tokenizer"
-        # 是否信任远程代码，例如用于自定义 tokenizer，默认为 True
         self.trust_remote_code = True
-
-        # 推理时的张量并行大小，默认为 8
+        
         self.infer_tensor_parallel_size = 8
-
-        # 推理时的流水线并行大小，默认为 1
         self.infer_pipeline_parallel_size = 1
-
-        # 推理时的专家并行大小，默认为 1
         self.infer_expert_parallel_size = 1
-
-        # 最大可处理的序列数量，默认为 1
+        
         self.max_num_seqs = 1
-
-        # 模型的最大长度（以 token 为单位），默认为 2048
         self.max_model_len = 2048
 
-        # 模型权重的数据类型，默认为 bfloat16
         self.dtype = "bfloat16"
-
-        # GPU 内存的利用率，默认为 0.5
         self.gpu_memory_utilization = 0.5
 
 
-        # 采样配置的默认值，用于生成文本时的采样策略设置
         self.sampling_config = {
             "num_completions": 1,  # 每个输入提示生成的独立完成项数量
             "logprobs": 1,  # 返回的 top token 的对数概率数量
@@ -76,6 +66,5 @@ class GenerateConfig(BaseConfig):
             "detokenize": False  # 是否将生成的 token 转换回可读字符串
         }
 
-        # 如果提供了配置字典，则更新默认值
         if config_dict is not None:
             self.update(config_dict)

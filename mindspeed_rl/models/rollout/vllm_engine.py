@@ -43,55 +43,6 @@ import os
 import ray
 
 
-class SamplingConfig:
-    def __init__(
-            self,
-            num_completions: int = 1,
-            logprobs: int = 1,
-            max_tokens: int = 128,
-            best_of: int = 2,
-            top_p: float = 1.0,
-            top_k: int = 50,
-            min_p: float = 0.0,
-            temperature: float = 0.2,
-            detokenize: bool = False
-    ):
-        """
-        Initialize the sampling configuration for text generation.
-
-        Args:
-            num_completions (int): The number of independent completions to generate for each input prompt.
-                                   For example, if set to 3, the model will generate 3 different responses.
-            logprobs (int): The number of top tokens to return log probabilities for. If set to 1, the model
-                            will return the log probability of the most likely token at each step.
-            max_tokens (int): The maximum number of tokens to generate in the output. The model will stop
-                              generating once this limit is reached.
-            best_of (int): The number of candidate completions to generate internally before returning the best one.
-                           For example, if set to 5, the model will generate 5 candidates and return the one with
-                           the highest probability.
-            top_p (float): The cumulative probability threshold for nucleus sampling. The model will only consider
-                           the smallest set of tokens whose cumulative probability exceeds this value.
-                           For example, if set to 0.9, the model will sample from the top tokens that make up 90%
-                           of the probability mass.
-            top_k (int): The number of highest-probability tokens to consider for sampling. The model will only
-                         sample from the top `k` tokens at each step.
-            min_p (float): The minimum probability threshold for token selection. Tokens with probabilities below
-                           this threshold will be excluded from consideration.
-            temperature (float): Controls the randomness of predictions by scaling the logits before applying softmax.
-                                 Lower values (e.g., 0.2) make the output more deterministic, while higher values
-                                 (e.g., 1.0) make it more random.
-            detokenize (bool): Whether to convert the generated tokens back into a human-readable string. If False,
-                               the output will remain in tokenized form.
-        """
-        self.num_completions = num_completions
-        self.logprobs = logprobs
-        self.max_tokens = max_tokens
-        self.best_of = best_of
-        self.top_p = top_p
-        self.top_k = top_k
-        self.min_p = min_p
-        self.temperature = temperature
-        self.detokenize = detokenize
 class VLLMInferEngine(BaseInferEngine):
     def __init__(
             self,
@@ -103,7 +54,7 @@ class VLLMInferEngine(BaseInferEngine):
             infer_pipeline_parallel_size: int,
             infer_expert_parallel_size: int,
             megatron_config: MegatronConfig,
-            sampling_config: SamplingConfig,  # Specific to VLLMInferEngine
+            sampling_config: dict, 
             max_num_seqs: int = 1,
             max_model_len: int = 2048,
             dtype: str = "bfloat16",
@@ -122,7 +73,7 @@ class VLLMInferEngine(BaseInferEngine):
             infer_tensor_parallel_size (int): Tensor parallel size during inference.
             infer_pipeline_parallel_size (int): Pipeline parallel size during inference.
             infer_expert_parallel_size (int): Expert parallel size during inference.
-            sampling_config (SamplingConfig): Configuration for text generation sampling.
+            sampling_config (dict): Configuration for text generation sampling.
             max_num_seqs (int): Maximum number of sequences to process simultaneously. Default is 1.
             max_model_len (int): Maximum model length (in tokens). Default is 2048.
             dtype (str): Data type for model weights. Default is "bfloat16".
@@ -151,18 +102,22 @@ class VLLMInferEngine(BaseInferEngine):
         
         # Initialize sampling parameters from SamplingConfig
         self.sampling_config = sampling_config
-        self.sampling_params = SamplingParams(
-            n=sampling_config.num_completions,
-            logprobs=sampling_config.logprobs,
-            max_tokens=sampling_config.max_tokens,
-            best_of=sampling_config.best_of,
-            top_p=sampling_config.top_p,
-            top_k=sampling_config.top_k,
-            min_p=sampling_config.min_p,
-            temperature=sampling_config.temperature,
-            detokenize=sampling_config.detokenize
-        )
-
+        try:
+            self.sampling_params = SamplingParams(
+                n=sampling_config.get('num_completions', 1),
+                logprobs=sampling_config.get('logprobs', 1),
+                max_tokens=sampling_config.get('max_tokens', 128),
+                best_of=sampling_config.get('best_of', 2),
+                top_p=sampling_config.get('top_p', 1.0),
+                top_k=sampling_config.get('top_k', 50),
+                min_p=sampling_config.get('min_p', 0.0),
+                temperature=sampling_config.get('temperature', 0.2),
+                detokenize=sampling_config.get('detokenize', False)
+            )
+        except Exception as e:
+            print(f"Error creating SamplingParams from dictionary: {e}")
+            raise
+        
         self.megatron_config = megatron_config
 
         self.tokenizer = AutoTokenizer.from_pretrained(
@@ -172,7 +127,6 @@ class VLLMInferEngine(BaseInferEngine):
 
         # Set up local rank using the helper function
         self.local_rank = get_local_rank()
-        os.environ["LOCAL_RANK"] = str(self.local_rank)
 
         # Initialize parallel state if tensor parallel size is specified
         if train_tensor_parallel_size is not None:
@@ -186,8 +140,6 @@ class VLLMInferEngine(BaseInferEngine):
             )
 
         update_megatron_weight_loader()
-
-
 
         # Initialize the LLM engine
         self.llm = LLM(
@@ -243,30 +195,17 @@ class VLLMInferEngine(BaseInferEngine):
             self.llm.llm_engine.model_executor.driver_worker.worker.model_runner.model, 
             self.megatron_config)
 
-    def generate(self,
-                 prompts=None,
-                 sampling_params=None,
-                 prompt_token_ids=None,
-                 use_tqdm=None,
-                 **kwargs):
-        response = self.llm.generate(
-            prompts=None,
-            sampling_params=self.sampling_params,
-            prompt_token_ids=prompt_token_ids,
-        )
-        # print(response[0])
-        return self._post_process_outputs(response)
-
     @torch.no_grad()
     def generate_sequences(self, idx_list, **kwargs):
         self.init_cache_engine()
         with self.update_sampling_params(**kwargs):
-            outs = self.generate(
+            response = self.llm.generate(
                 prompts=None,
                 sampling_params=self.sampling_params,
                 prompt_token_ids=idx_list,
                 use_tqdm=False
             )
+            outs = self._post_process_outputs(response)
         self.free_cache_engine()
         return outs
 
@@ -317,7 +256,6 @@ class VLLMInferEngine(BaseInferEngine):
             sampling_params=sampling_params if sampling_params else self.sampling_params,
             use_tqdm=False)
         return outputs
-
 
 
 def get_local_rank() -> int:

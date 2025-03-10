@@ -17,7 +17,7 @@
 from typing import Dict
 import torch
 import torch.nn as nn
-from vllm.model_executor.layers.linear import *
+from vllm.model_executor.layers.linear import ColumnParallelLinear, MergedColumnParallelLinear, QKVParallelLinear, RowParallelLinear
 from vllm.model_executor.layers.vocab_parallel_embedding import ParallelLMHead, VocabParallelEmbedding
 from vllm.model_executor.models import ModelRegistry
 from mindspeed_rl.config_cls.megatron_config import MegatronConfig
