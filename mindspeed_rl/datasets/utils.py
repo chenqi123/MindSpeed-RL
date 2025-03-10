@@ -2,7 +2,6 @@
 # Copyright (c) 2025, HUAWEI CORPORATION. All rights reserved.
 import bisect
 import json
-import logging
 import os
 import random
 from functools import partial
@@ -14,6 +13,7 @@ from datasets import load_dataset, concatenate_datasets, interleave_datasets
 
 from mindspeed_rl.datasets.parser import InstructionDatasetAttr
 from mindspeed_rl.datasets.templates import Role
+from mindspeed_rl.utils.loggers import Loggers
 
 DATA_CONFIG = "dataset_info.json"
 
@@ -26,8 +26,7 @@ FILEEXT2TYPE = {
     "txt": "text",
 }
 
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger(__name__)
+logger = Loggers(name="dataset_utils")
 
 
 def cyclic_iter(iter):

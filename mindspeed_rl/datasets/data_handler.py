@@ -2,15 +2,15 @@
 # Copyright (c) 2025, HUAWEI CORPORATION. All rights reserved.
 
 import time
-import logging
 import torch
 import numpy as np
 
 from mindspeed_rl.datasets import indexed_dataset
 from mindspeed_rl.datasets.utils import greedy_knapsack
+from mindspeed_rl.utils.loggers import Loggers
 
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger(__name__)
+
+logger = Loggers(name="data_handler")
 
 
 class BaseDatasetHandler(object):
