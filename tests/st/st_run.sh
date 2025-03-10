@@ -1,6 +1,6 @@
 #!/bin/bash
 
-
+echo "st start"
 # 查找 ST 目录下所有名为 test_module_entry*.sh 的文件
 test_scripts=$(find ./ -name "test_module_entry*.sh")
 
@@ -10,3 +10,5 @@ for script in $test_scripts; do
     # 执行脚本
     sh $script
 done
+
+echo "st end"
