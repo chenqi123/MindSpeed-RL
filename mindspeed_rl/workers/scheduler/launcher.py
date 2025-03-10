@@ -1,4 +1,22 @@
 # Copyright (c) 2025, HUAWEI CORPORATION.  All rights reserved.
+"""
+description:
+    Launch MindSpeed-RL Worker.
+    Expose the RayActorGroup class.
+
+launch remote worker task:
+    def create_actor_handlers()
+        runtime_env = {
+            "env_vars": { "MASTER_ADDR": xxx }
+        }
+        return self.worker.options(
+            scheduling_strategy=PlacementGroupSchedulingStrategy(
+                placement_group=placement_group,                    --> control ray resource deployment
+                placement_group_bundle_index=rank_index             --> control ray colocate workers
+            ),
+            runtime_env=runtime_env                                 --> pass environment variables to remote task
+        ).remote(...)                                               --> launch remote task
+"""
 
 from types import ModuleType
 from typing import Type, Dict, Callable
