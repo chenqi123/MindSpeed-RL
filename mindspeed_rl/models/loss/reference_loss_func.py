@@ -9,7 +9,6 @@ from mindspeed_rl.models.loss import LossFuncFactory, BaseLossFunc
 @LossFuncFactory.register_loss('ray_grpo', 'reference')
 class ReferenceLossFunc(BaseLossFunc):
     def __init__(self):
-        self.clip_ratio = 0.2
         super(ReferenceLossFunc, self).__init__()
 
     def compute_loss(self, output: torch.Tensor,
