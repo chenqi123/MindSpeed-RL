@@ -15,7 +15,7 @@ class TestGRPOActorLossFunc(DistributedTest):
                  'prompt_length': torch.randn(10, 5), 'response_length': torch.randn(10, 5)}
         log_probs = torch.randn(10, 5)
         output = torch.randn(10, 5)
-        grpo_loss_func =GRPOActorLossFunc()
+        grpo_loss_func = GRPOActorLossFunc()
         with patch.object(BaseLossFunc, "compute_log_probs", return_value=log_probs):
             result = grpo_loss_func.compute_loss(output, batch, forward_only=True)
             assert torch.equal(result, log_probs)
