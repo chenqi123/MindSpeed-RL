@@ -1,4 +1,5 @@
-# Copyright (c) 2025, HUAWEI CORPORATION.  All rights reserved.
+#!/user/bin/env python3
+# -*- coding: utf-8 -*-
 from abc import ABC, abstractmethod
 from typing import Dict, Tuple
 
@@ -14,6 +15,10 @@ class BaseLossFunc(ABC):
 
     @abstractmethod
     def add_loss_meta_info(self, meta_info: Dict):
+        """
+        添加计算loss所需要的超参信息，子类必须实现
+        param: meta_info: 超参信息
+        """
         pass
 
     @abstractmethod

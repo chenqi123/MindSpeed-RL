@@ -62,12 +62,7 @@ class BaseTrainingEngine(ABC):
 
         return random.shuffle(batches) if shuffle_mini_batch else batches
 
-    def forward_backward_batch(self, batch: Dict[str, torch.Tensor], forward_only: bool = False):
-        """
-        We assume:
-        - The model takes input: (input_ids, attention_mask, position_ids). No rmpad for the input
-        - The communication shape is (total_nnz_pad_to_sp // tp_size, 1, hidden_size) if sequence parallel is enabled
-        """
+    def _forward_backward_batch(self, batch: Dict[str, torch.Tensor], forward_only: bool = False):
         batches = self._split_batches(batch, batch_size=self.micro_batch_size,
                                       shuffle_mini_batch=self.shuffle_mini_batch)
         n_micro_batch = len(batches)
@@ -76,11 +71,7 @@ class BaseTrainingEngine(ABC):
         self.loss_func.add_loss_meta_info(self.get_loss_meta_func())
 
         def forward_step(batch_iter, model):
-            """
-            Performs a forward pass and computes the loss.
-            Called during each utils iteration.
-            """
-            input_ids, attention_mask, position_ids, process_batch = self.get_forward_batch_info(batch_iter)
+            input_ids, attention_mask, position_ids, process_batch = self._get_forward_batch_info(batch_iter)
             output = model(input_ids=input_ids, attention_mask=attention_mask, position_ids=position_ids)
             return output, partial(self.loss_func.compute_loss, batch=process_batch, forward_only=forward_only)
 
@@ -98,9 +89,14 @@ class BaseTrainingEngine(ABC):
         return losses_reduced
 
     def get_loss_meta_func(self) -> Dict:
+        """
+        获取具体的loss计算超参
+        :return: loss计算超参。
+        """
         return {}
 
-    def get_forward_batch_info(self, batch_iter):
+    @staticmethod
+    def _get_forward_batch_info(self, batch_iter):
         batch = next(batch_iter)
         input_ids = batch['input_ids']
         attention_mask_1d = generate_mask(input_ids, batch['prompt_length'] + batch['response_length']).to(
@@ -111,9 +107,20 @@ class BaseTrainingEngine(ABC):
 
     def post_process_forward_backward_output(self, output: [torch.Tensor],
                                              batch: Dict[str, torch.Tensor]) -> torch.Tensor:
+        """
+        模型前反向计算结果后处理
+        :param output: 模型前反向计算结果
+        :param batch: 参与计算的batch数据
+        :return: 模型前向计算结果。
+        """
         raise NotImplementedError("Subclasses must implement this method.")
 
     def forward(self, data: DataLoader) -> torch.Tensor:
+        """
+        模型前向计算
+        :param data: 前向计算数据
+        :return: 模型前向计算结果。
+        """
         data = next(iter(data))
         for k, v in data.items():
             if v is not None:
@@ -121,10 +128,16 @@ class BaseTrainingEngine(ABC):
         for model_module in self.model:
             model_module.eval()
         with torch.no_grad():
-            output = self.forward_backward_batch(data, forward_only=True)
+            output = self._forward_backward_batch(data, forward_only=True)
             return self.post_process_forward_backward_output(output=output, batch=data)
 
-    def update(self, data: DataLoader, kl_ctrl=None):
+    def update(self, data: DataLoader, kl_ctrl=None) -> Dict:
+        """
+        模型反向更新
+        :param data: 反向更新数据
+        :param kl_ctrl：KL散度计算controller
+        :return: 模型反向计算结果。
+        """
         self.kl_ctrl = kl_ctrl
         metrics = {}
         batch = next(iter(data))
