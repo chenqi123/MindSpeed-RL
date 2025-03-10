@@ -10,3 +10,6 @@ for script in $test_scripts; do
     # 执行脚本
     sh $script
 done
+
+echo "st end"
+done
