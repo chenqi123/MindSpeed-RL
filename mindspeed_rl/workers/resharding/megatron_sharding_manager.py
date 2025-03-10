@@ -1,22 +1,23 @@
-# Copyright (c) 2025, HUAWEI CORPORATION. All rights reserved.
+# Copyright (c) 2025, HUAWEI CORPORATION.  All rights reserved.
 # Copyright 2024 Bytedance Ltd. and/or its affiliates
+#
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
-# 
+#
 #     http://www.apache.org/licenses/LICENSE-2.0
-# 
+#
 # Unless required by applicable law or agreed to in writing, software
 # distributed under the License is distributed on an "AS IS" BASIS,
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+
 """
 Megatron Sharding Mananger:
 Manager used to shard weight and offload/onload optimizer from training stage to inference stage
 """
-
 from itertools import chain
 from collections import defaultdict
 
@@ -44,6 +45,23 @@ class MegatronShardingManager():
             tp_split_expert=None,
             parallel_state=None,
     ):
+        """Megatron Sharding Manager initialization.
+
+        Arguments:
+            inference_engine (BaseInferEngine): Inference engine instance used for model execution.
+            optimizer (MegatronOptimizer): Optimizer instance used for model training.
+            optimizer_offload (bool): Whether to offload optimizer operations to a separate device.
+            grad_offload (bool): whether to offload gradient computation to CPU during training.
+            enable_validate (bool): Whether to enable communication data validate.
+            megatron_model (nn.Module or nn.ModuleList): Megatron model instance.
+            model_config (MegatronConfig): Configuration for the model.
+            infer_tensor_parallel_size (int): Tensor parallel size during inference.
+            infer_pipeline_parallel_size (int): Pipeline parallel size during inference.
+            infer_expert_parallel_size (int): Expert parallel size during inference.
+            num_layer_list (str): a list of number of layers, seperated by comma; e.g., 4,4,4,4.
+            tp_split_expert (bool): Controls whether expert model parameters are split across multiple GPUs.
+            parallel_state (ModuleType): Megatron parallel state of the model.
+        """
         self.inference_engine = inference_engine
         self.optimizer = optimizer
         self.train_model = megatron_model

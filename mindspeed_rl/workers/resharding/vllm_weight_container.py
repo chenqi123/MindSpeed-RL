@@ -1,17 +1,17 @@
-# Copyright (c) 2025, HUAWEI CORPORATION. All rights reserved.
+# Copyright (c) 2025, HUAWEI CORPORATION.  All rights reserved.
 # Copyright 2024 Bytedance Ltd. and/or its affiliates
+#
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
-# 
+#
 #     http://www.apache.org/licenses/LICENSE-2.0
-# 
+#
 # Unless required by applicable law or agreed to in writing, software
 # distributed under the License is distributed on an "AS IS" BASIS,
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-
 """
 This file contains a Megatron style Hybrid Model that shares the weights of the actor with the inference engine.
 """
@@ -25,9 +25,7 @@ import numpy as np
 
 from torch.distributed import new_group
 
-from mindspeed_rl.workers.resharding.model import normalize_pp_vpp_params
 from mindspeed_rl.workers.resharding.memory_buffer import ModelWeightBuffer, build_model_weight_buffer
-
 
 _PP_ALLGATHER_GROUP = None
 _TP_ALLGATHER_GROUP = None
@@ -36,27 +34,53 @@ _TP_GROUP = None
 
 class MegatronStyleVllmWeightContainer:
 
-    def __init__(self, megatron_model, vllm_model, model_config, infer_tensor_parallel_size, infer_pipeline_parallel_size,
-                     infer_expert_parallel_size, num_layer_list, tp_split_expert=False, parallel_state=None) -> None:
+    def __init__(self, megatron_model, vllm_model, model_config, infer_tensor_parallel_size,
+                 infer_pipeline_parallel_size,
+                 infer_expert_parallel_size, num_layer_list, tp_split_expert=False, parallel_state=None) -> None:
+        """ Megatron style vllm weight container.
+
+        Arguments:
+            megatron_model (nn.Module or nn.ModuleList): Megatron model used for training
+            vllm_model (nn.Module or nn.ModuleList): VLLM model used for inference
+            model_config (MegatronConfig): Model configuration
+            infer_tensor_parallel_size (int): Inference tensor parallel size
+            infer_pipeline_parallel_size (int): Inference pipeline parallel size
+            infer_expert_parallel_size (int): Inference expert parallel size
+            num_layer_list (str): a list of number of layers, seperated by comma; e.g., 4,4,4,4.
+            tp_split_expert (bool): Controls whether expert model parameters are split across multiple GPUs.
+            parallel_state (ModuleType): Megatron parallel state of the model.
+        """
+
         self.vllm_model = vllm_model
         self.model_config = model_config
         self.megatron_model = megatron_model
         self.parallel_state = parallel_state
         self._num_hidden_layers = self.model_config.num_hidden_layers
+
+        # pp configs
         self._pp_rank = self.parallel_state.get_pipeline_model_parallel_rank()
         self._pp_group = self.parallel_state.get_pipeline_model_parallel_group()
         self._pp_size = self.parallel_state.get_pipeline_model_parallel_world_size()
         self._num_layer_list = self._build_num_layer_list(num_layer_list)
         self._vpp_size = self.parallel_state._VIRTUAL_PIPELINE_MODEL_PARALLEL_RANK if self.parallel_state._VIRTUAL_PIPELINE_MODEL_PARALLEL_RANK else 1
         self._vpp_rank = self.parallel_state._VIRTUAL_PIPELINE_MODEL_PARALLEL_WORLD_SIZE if self.parallel_state._VIRTUAL_PIPELINE_MODEL_PARALLEL_WORLD_SIZE else 0
+
+        # tp configs
         self._tp_size = self.parallel_state.get_tensor_model_parallel_world_size()
         self._tp_group = self.parallel_state.get_tensor_model_parallel_group()
+
+        # ep configs
+        self._ep_size = self.parallel_state.get_expert_model_parallel_world_size()
         self._ep_group = self.parallel_state.get_expert_model_parallel_group()
+
+        # infer configs
         self._infer_tp_size = infer_tensor_parallel_size
         self._infer_pp_size = infer_pipeline_parallel_size
         self._infer_ep_size = infer_expert_parallel_size
-        if self._infer_pp_size != 1:
-            raise ValueError("infer_pp_size != 1 not supported yet")
+
+        # validate parallel configs
+        self._validate_parallel_config()
+
         self._world_size = dist.get_world_size()
         self._rank = dist.get_rank()
         self.tp_split_expert = tp_split_expert
@@ -64,6 +88,27 @@ class MegatronStyleVllmWeightContainer:
         self._init_pipeline_model_parallel_allgather_group()
         self._init_tensor_model_parallel_split_group()
         self.get_infer_params()
+
+    def _validate_parallel_config(self):
+        if self._infer_pp_size != 1:
+            raise ValueError("infer_pp_size != 1 not supported yet")
+        if self._infer_ep_size != self._ep_size:
+            raise ValueError("The training expert size should be equal to the inference expert size.")
+        if self._pp_size < self._infer_pp_size:
+            raise ValueError(
+                "The training pipeline parallel size should be greater than or equal to the inference pipeline "
+                "parallel size.")
+        if self._pp_size % self._infer_pp_size != 0:
+            raise ValueError(
+                "The training pipeline parallel size should be an integer multiple of the inference pipeline parallel "
+                "size.")
+        if self._tp_size < self._infer_tp_size:
+            raise ValueError(
+                "The training tensor parallel size should be greater than or equal to the inference tensor parallel "
+                "size.")
+        if self._tp_size % self._infer_tp_size != 0:
+            raise ValueError(
+                "The training tensor parallel size should be an integer multiple of the inference tensor parallel size.")
 
     def get_infer_params(self):
         """
@@ -76,9 +121,7 @@ class MegatronStyleVllmWeightContainer:
         self._update_weight_buffers_inter_pp()
         params = self._get_all_params()
 
-        params = normalize_pp_vpp_params(params=params,
-                                          num_hidden_layers=self.model_config.num_hidden_layers,
-                                          layer_name='layers')
+        params = _build_infer_param_dict(params=params)
         return params
 
     def _build_num_layer_list(self, num_layer_list):
@@ -135,7 +178,6 @@ class MegatronStyleVllmWeightContainer:
         weight_names_per_pp = [get_weight_names_in_range(layer_range, vllm_names) for layer_range in pp_layers_range]
         return weight_names_per_pp
 
-
     def _unwrap_megatron_model(self, model):
         """
         Remove consecutive 'module.' prefixes from the model based on the state_dict's first key.
@@ -172,6 +214,7 @@ class MegatronStyleVllmWeightContainer:
         """
         Here, we only update the current training pp_rank's buffer.
         """
+
         def _transfer_from_megatron_division(megatron_param, name):
             """
             """
@@ -210,7 +253,7 @@ class MegatronStyleVllmWeightContainer:
         true_megatron_model = self._unwrap_megatron_model(self.megatron_model)
         normal_layer_func = partial(_global2local_layer, num_layer_list=self._num_layer_list)
         name_pairs = sorted(list(set([(name, _replace_name_v2m(normal_layer_func(name), self.params_mapping))
-                          for name in weight_buffer.weight_names])))
+                                      for name in weight_buffer.weight_names])))
         for hf_name, megatron_name in name_pairs:
             megatron_param = dict(true_megatron_model.named_parameters())[megatron_name]
             param = _transfer_from_megatron_division(megatron_param, megatron_name)
@@ -225,7 +268,6 @@ class MegatronStyleVllmWeightContainer:
             global_src = dist.get_global_rank(group=self._pp_group, group_rank=cur_pp_rank)
             for memory_buffer in self.weight_buffers[cur_pp_rank].memory_buffers.values():
                 dist.broadcast(tensor=memory_buffer.data, src=global_src, group=self._pp_group, async_op=False)
-
 
     def _get_all_params(self):
         """Get all the parameters of the models in all pp ranks
@@ -342,8 +384,8 @@ class MegatronStyleVllmWeightContainer:
             infer_param = self._default_tp_concat_fn(name, param, infer_param)
 
         return infer_param
-   
-        
+
+
 def _replace_name_v2m(vllm_name, name_mapping):
     """
     Transfer state dict names from vllm to megatron.
@@ -369,6 +411,22 @@ def _replace_name_v2m(vllm_name, name_mapping):
         else:
             param_name = vllm_name.replace(v_name, m_name)
             return param_name
+
+
+def _build_infer_param_dict(params):
+    """
+    params: List[List[Dict[str, param]]]
+        params contains a list of pp, with a list of vpp named_parameters in each vpp chunk.
+    output: Dict[str, param]
+
+    """
+    infer_param = {}
+    for param_list in params:
+        for param_dict in param_list:
+            for name, param in param_dict.items():
+                infer_param[name] = param
+
+    return infer_param
 
 
 def get_tp_group():
