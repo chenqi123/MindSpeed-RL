@@ -9,24 +9,25 @@ _TRAIN_START_TIME = time.time()
 _MAX_DATA_DIM = 5
 
 
-def get_tune_attention_mask(args, attention_mask_1d):
+def get_tune_attention_mask(reset_attention_mask, tokenizer_padding_side, attention_mask_1d):
     """
     Generate the final attention mask based on the input parameters and attention mask.
 
     Args:
-        args: An arguments object containing model parameters.
+        reset_attention_mask: Indicating whether to reset the attention mask.
+        tokenizer_padding_side: Indicating the padding direction of the tokenizer, which can be "left" or "right".
         attention_mask_1d: A 1D attention mask tensor.
 
     Returns:
         The final attention mask tensor.
     """
     micro_batch_size, seq_length = attention_mask_1d.size()
-    if args.reset_attention_mask:
+    if reset_attention_mask:
         att_mask_batch = micro_batch_size
     else:
         att_mask_batch = 1
 
-    if args.tokenizer_padding_side == "left":
+    if tokenizer_padding_side == "left":
         attention_mask = torch.tril(
             torch.ones(seq_length, seq_length, device=attention_mask_1d.device, dtype=torch.bool)).view(1, 1,
                                                                                                         seq_length,
@@ -42,14 +43,15 @@ def get_tune_attention_mask(args, attention_mask_1d):
     return attention_mask
 
 
-def get_finetune_data_on_this_tp_rank(data_iterator, parallel_state, args):
+def get_finetune_data_on_this_tp_rank(data_iterator, parallel_state, reset_attention_mask, tokenizer_padding_side):
     """
     Get the data for fine-tuning on this tensor parallel rank.
 
     Args:
         data_iterator: Iterable data object.
         parallel_state: ParallelState object.
-        args: An arguments object containing model parameters.
+        reset_attention_mask: Indicating whether to reset the attention mask.
+        tokenizer_padding_side: Indicating the padding direction of the tokenizer, which can be "left" or "right".
 
     Returns:
         tokens: Processed input tokens.
@@ -71,7 +73,7 @@ def get_finetune_data_on_this_tp_rank(data_iterator, parallel_state, args):
         _broadcast(tokens)
         attention_mask_1d = ds.get('attention_mask').long().cuda(non_blocking=True)
         _broadcast(attention_mask_1d)
-        attention_mask = get_tune_attention_mask(args, attention_mask_1d)
+        attention_mask = get_tune_attention_mask(reset_attention_mask, tokenizer_padding_side, attention_mask_1d)
     else:
         via_length = torch.empty((1), dtype=torch.int64, device=torch.cuda.current_device())
         _broadcast(via_length)
@@ -80,7 +82,7 @@ def get_finetune_data_on_this_tp_rank(data_iterator, parallel_state, args):
         attention_mask_1d = torch.empty((micro_batch_size, via_length), dtype=torch.int64,
                                         device=torch.cuda.current_device())
         _broadcast(attention_mask_1d)
-        attention_mask = get_tune_attention_mask(args, attention_mask_1d)
+        attention_mask = get_tune_attention_mask(reset_attention_mask, tokenizer_padding_side, attention_mask_1d)
 
     return tokens, attention_mask
 

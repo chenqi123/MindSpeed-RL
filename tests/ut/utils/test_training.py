@@ -1,25 +1,24 @@
 # Copyright (c) 2025, HUAWEI CORPORATION. All rights reserved.
-import unittest
-from unittest.mock import Mock
-
+import pytest
 import torch
 
+from tests.test_tools.dist_test import DistributedTest
 
-class TestGetTuneAttentionMask(unittest.TestCase):
 
+class TestGetTuneAttentionMask(DistributedTest):
+    @pytest.fixture
     def setUp(self):
-        self.args = Mock()
+        self.reset_attention_mask = True
+        self.tokenizer_padding_side = "right"
         self.attention_mask_1d = torch.rand(5, 10)
 
-    def test_reset_attention_mask_true(self):
+    def test_reset_attention_mask_true(self, setUp):
         from mindspeed_rl.trainer.utils.training import get_tune_attention_mask
-        self.args.reset_attention_mask = True
-        self.args.tokenizer_padding_side = "right"
-        result = get_tune_attention_mask(self.args, self.attention_mask_1d)
-        self.assertEqual(result.size(0), 5)
+        result = get_tune_attention_mask(self.reset_attention_mask, self.tokenizer_padding_side, self.attention_mask_1d)
+        assert result.size(0) == 5
 
 
-class TestCheckDataTypes(unittest.TestCase):
+class TestCheckDataTypes(DistributedTest):
     def test_same_dtype(self):
         from mindspeed_rl.trainer.utils.training import _check_data_types
         import numpy as np
@@ -31,7 +30,3 @@ class TestCheckDataTypes(unittest.TestCase):
         keys = ['key1', 'key2', 'key3']
         target_dtype = np.int32
         _check_data_types(keys, data, target_dtype)
-
-
-if __name__ == '__main__':
-    unittest.main()
