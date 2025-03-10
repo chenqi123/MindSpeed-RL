@@ -5,7 +5,6 @@ import torch
 
 from mindspeed_rl.models.loss import BaseLossFunc
 from mindspeed_rl.models.loss.grpo_actor_loss_func import GRPOActorLossFunc
-from mindspeed_rl.trainer.utils.core_algos import AdaptiveKLController
 
 
 class TestGRPOActorLossFunc(unittest.TestCase):
@@ -37,10 +36,11 @@ class TestGRPOActorLossFunc(unittest.TestCase):
             torch.randn(10, 5), torch.randn(10, 5), torch.randn(10, 5)
 
         self.loss_func._get_policy_loss_input = MagicMock(return_value=(response_mask, old_log_prob, advantages, ref_log_prob))
-
+        self.loss_func.kl_ctrl = MagicMock()
+        self.loss_func.kl_ctrl.value = 0.1
         with patch.object(BaseLossFunc, "compute_log_probs", return_value=log_probs):
             meta_info = {'clip_ratio': 0.2,
-                        'kl_ctrl': AdaptiveKLController(init_kl_coef=0.01, target_kl=0.01, horizon=10)}
+                        'kl_ctrl': self.loss_func.kl_ctrl}
             self.loss_func.add_loss_meta_info(meta_info)
             result = self.loss_func.compute_loss(output, batch, forward_only=False)
             self.assertIsNotNone(result[0])
