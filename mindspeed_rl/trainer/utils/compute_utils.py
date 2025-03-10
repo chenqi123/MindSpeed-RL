@@ -2,10 +2,6 @@
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     http://www.apache.org/licenses/LICENSE-2.0
-#
 # Unless required by applicable law or agreed to in writing, software
 # distributed under the License is distributed on an "AS IS" BASIS,
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
@@ -31,7 +27,6 @@ from mindspeed_rl.utils.utils import generate_mask
 class AdaptiveKLController:
     """
     Adaptive KL trainer described in the paper:
-    https://arxiv.org/pdf/1909.08593.pdf
     """
 
     def __init__(self, init_kl_coef, target_kl, horizon):
@@ -64,7 +59,7 @@ def compute_gae_advantage_return(
     lam: torch.Tensor,
 ):
     """
-    Adapted from https://github.com/huggingface/trl/blob/main/trl/trainer/ppo_trainer.py
+    Compute advantage
 
     Args:
         token_level_rewards: `(torch.Tensor)`
@@ -76,7 +71,7 @@ def compute_gae_advantage_return(
         gamma: `(float)`
             discounted factor used in RL
         lam: `(float)`
-            lambda value when computing Generalized Advantage Estimation (https://arxiv.org/abs/1506.02438)
+            lambda value when computing Generalized Advantage Estimation
 
     Returns:
         advantages: `(torch.Tensor)`
@@ -104,6 +99,8 @@ def compute_gae_advantage_return(
 
 def compute_group_norm_advantage_return(token_level_rewards: torch.Tensor, eos_mask: torch.Tensor):
     """
+    Compute advantage
+
     Args:
         token_level_rewards: `(torch.Tensor)`
             shape: (bs, response_length)
@@ -116,7 +113,6 @@ def compute_group_norm_advantage_return(token_level_rewards: torch.Tensor, eos_m
         Returns: `(torch.Tensor)`
             shape: (bs, response_length)
     """
-
     new_token_level_rewards = token_level_rewards.repeat(1, eos_mask.shape[1])
     new_token_level_rewards = new_token_level_rewards * eos_mask
     advantages = deepcopy(new_token_level_rewards)
