@@ -1,14 +1,14 @@
 # Copyright (c) 2025, HUAWEI CORPORATION. All rights reserved.
 
 import os
-import pytest
 import ipaddress
-
-from tests.test_tools.dist_test import DistributedTest
-from unittest.mock import patch, MagicMock
+from unittest.mock import MagicMock
+import pytest
 
 import mindspeed_rl
 from mindspeed_rl.workers.scheduler.worker import RayBaseWorker
+from tests.test_tools.dist_test import DistributedTest
+
 
 def is_valid_ipv4_address(ip_str):
     try:
