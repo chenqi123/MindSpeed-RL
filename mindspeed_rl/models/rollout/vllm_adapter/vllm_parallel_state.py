@@ -5,11 +5,10 @@
 # Copyright (c) 2022, NVIDIA CORPORATION. All rights reserved.
 """Model and data parallel groups."""
 import os
-from typing import Optional
-
 import torch
 import torch.distributed
 import vllm.distributed.parallel_state as ps
+from typing import Optional
 from vllm.distributed.parallel_state import (
     get_pp_group,
     get_world_group,
@@ -96,7 +95,6 @@ def ensure_model_parallel_initialized(
         f"{pipeline_model_parallel_size=}")
 
 
-# TODO(sgm): deviate from the v0.5.4, not pp now
 def model_parallel_is_initialized():
     """Check if tensor and pipeline parallel groups are initialized."""
     return ps._TP is not None
@@ -124,38 +122,11 @@ def initialize_model_parallel_for_vllm(
 
     world_size: int = torch.distributed.get_world_size()
 
-    rank = torch.distributed.get_rank()
-
     backend = torch.distributed.get_backend()
 
     num_tensor_model_parallel_groups = world_size // tensor_model_parallel_size
 
-    # if num_tensor_model_parallel_groups_per_train_tp == 1:
-    #     # if tensor_model_parallel_size == train_tensor_parallel_size:
-    #     # using the same tp group as Megatron/vllm
-    #     assert _TP is None, "tensor model parallel group is already initialized"
-    #     group_ranks = []
-    #     for i in range(num_tensor_model_parallel_groups):
-    #         ranks = range(i * tensor_model_parallel_size, (i + 1) * tensor_model_parallel_size)
-    #         group_ranks.append(ranks)
-    #     _TP = init_model_parallel_group(
-    #         group_ranks=group_ranks,
-    #         local_rank=get_world_group().local_rank,
-    #         backend=backend,
-    #         use_custom_allreduce=False,  # TODO: check why True is not work in Ray trainer
-    #         use_message_queue_broadcaster=True,
-    #     )
-    #     ps._TP = _TP
-    #     # _MICRO_DATA_PARALLEL_GROUP is move to hybrid engine
-    # else:
-    # initialize a micro_dp group and a tp group
-    # assume training tp=4, infer tp=2, then, weight is partitioned as
-    # [1], [2], [3], [4] for training and [1,2], [1,2], [3,4], [3,4] for inference
-
-    # Build the inference tp groups
-    # train_tp = train_tensor_parallel_size
     train_tp = num_tensor_model_parallel_groups_per_train_tp * tensor_model_parallel_size
-    # num_tensor_model_parallel_groups_per_train_tp = train_tp // tensor_model_parallel_size
     assert _TP is None, "tensor model parallel group is already initialized"
     group_ranks = []
     for i in range(num_tensor_model_parallel_groups // num_tensor_model_parallel_groups_per_train_tp):
@@ -169,21 +140,9 @@ def initialize_model_parallel_for_vllm(
         group_ranks=group_ranks,
         local_rank=get_world_group().local_rank,
         backend=backend,
-        # use_custom_allreduce=False,  # TODO: check why True is not work in Ray trainer
         use_message_queue_broadcaster=True,
     )
     ps._TP = _TP
-
-    # Build the pipeline model-parallel groups.
-    # global _PIPELINE_MODEL_PARALLEL_GROUP
-    # global _PIPELINE_GLOBAL_RANKS
-    # assert ps._PIPELINE_MODEL_PARALLEL_GROUP is None, ("pipeline model parallel group is already initialized")
-
-    # ps._PIPELINE_MODEL_PARALLEL_GROUP = mpu.get_pipeline_model_parallel_group()
-    # ps._PIPELINE_GLOBAL_RANKS = mpu.get_pipeline_model_parallel_ranks()
-
-    # TODO: init using device mesh (not support hybrid engine now)
-    # Build the pipeline model-parallel groups.
     num_pipeline_model_parallel_groups: int = world_size // pipeline_model_parallel_size
     global _PP
     assert _PP is None, "pipeline model parallel group is already initialized"
@@ -194,7 +153,6 @@ def initialize_model_parallel_for_vllm(
     # pipeline parallel does not need custom allreduce
     _PP = init_model_parallel_group(
         group_ranks, get_world_group().local_rank, backend,
-        # use_custom_allreduce=False
     )
     ps._PP = _PP  # for verl
 
@@ -234,17 +192,9 @@ def initialize_model_parallel(
     world_size: int = torch.distributed.get_world_size()
     backend = backend or torch.distributed.get_backend(ps.get_world_group().device_group)
 
-    # NOTE(sgm) we don't assert world_size == tp * pp
-    # DP is not managed by vllm but by the VeRL WorkerGroup
-    # if (world_size !=
-    #         tensor_model_parallel_size * pipeline_model_parallel_size):
-    #     raise RuntimeError(
-    #         f"world_size ({world_size}) is not equal to "
-    #         f"tensor_model_parallel_size ({tensor_model_parallel_size}) x "
-    #         f"pipeline_model_parallel_size ({pipeline_model_parallel_size})")
+
 
     num_tensor_model_parallel_groups: int = world_size // tensor_model_parallel_size
-    rank = torch.distributed.get_rank()
     global _TP
     assert _TP is None, "tensor model parallel group is already initialized"
     group_ranks = []
@@ -257,12 +207,9 @@ def initialize_model_parallel(
         group_ranks,
         get_world_group().local_rank,
         backend,
-        # use_custom_allreduce=False,  # TODO: check why True is not work in Ray trainer
         use_message_queue_broadcaster=True,
     )
     ps._TP = _TP
-
-    # TODO: init using device mesh (not support hybrid engine now)
     # Build the pipeline model-parallel groups.
     num_pipeline_model_parallel_groups: int = world_size // pipeline_model_parallel_size
     global _PP
@@ -274,7 +221,6 @@ def initialize_model_parallel(
     # pipeline parallel does not need custom allreduce
     _PP = init_model_parallel_group(
         group_ranks, get_world_group().local_rank, backend,
-        # use_custom_allreduce=False
     )
 
     ps._PP = _PP  # for verl

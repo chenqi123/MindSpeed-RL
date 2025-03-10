@@ -25,22 +25,20 @@ When working with Megatron:
 - After inference, all the parameters that doesn't belong to this pp rank is freed.
 """
 import os
-from contextlib import contextmanager
+import ray
 import torch
 import torch.distributed
+from contextlib import contextmanager
 from torch.nn.utils.rnn import pad_sequence
 from transformers import AutoTokenizer
-
-from vllm import LLM
-
+from vllm import LLM, SamplingParams
 from mindspeed_rl.models.base.inference_engine_base import BaseInferEngine
 from mindspeed_rl.config_cls.megatron_config import MegatronConfig
 from mindspeed_rl.models.rollout.vllm_adapter.vllm_parallel_state import initialize_parallel_state
-from vllm import SamplingParams
-from mindspeed_rl.models.rollout.vllm_adapter.megatron_weight_loaders import load_megatron_weights, update_megatron_weight_loader
+from mindspeed_rl.models.rollout.vllm_adapter.megatron_weight_loaders import (load_megatron_weights,
+                                                                              update_megatron_weight_loader)
 from mindspeed_rl.models.rollout.vllm_adapter.vllm_model_loader import DummyMegatronModelLoader
-import os
-import ray
+
 
 
 class VLLMInferEngine(BaseInferEngine):
@@ -94,8 +92,7 @@ class VLLMInferEngine(BaseInferEngine):
             max_model_len=max_model_len,
             dtype=dtype,
             gpu_memory_utilization=gpu_memory_utilization,
-            trust_remote_code=trust_remote_code,
-            **kwargs
+            trust_remote_code=trust_remote_code
         )
         # Additional initialization logic for VLLMInferEngine
         print("Entering VLLMInferEngine::__init__")
@@ -181,7 +178,7 @@ class VLLMInferEngine(BaseInferEngine):
         self.llm.llm_engine.model_executor.driver_worker.worker.gpu_cache = None
 
     def offload_model_weights(self):
-        if self.cpu_model == None:
+        if not self.cpu_model:
             self.cpu_model = {}
             for name, params in self.llm.llm_engine.model_executor.driver_worker.worker.model_runner.model.named_parameters():
                 self.cpu_model[name] = torch.empty_like(params, device="cpu")

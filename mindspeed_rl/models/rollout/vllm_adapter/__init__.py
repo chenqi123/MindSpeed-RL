@@ -28,7 +28,6 @@ package_version = get_version(package_name)
 if package_version == '0.7.1+empty' or package_version == '0.7.3+empty' or package_version.startswith('0.1.dev'):
     vllm_version = '0.7.1+npu'
     from vllm import LLM, LLMEngine
-    #from . import parallel_state
 else:
     raise ValueError(
         f'vllm version {package_version} not supported. Currently supported versions are 0.3.1, 0.4.2, 0.5.4 and 0.6.3.'

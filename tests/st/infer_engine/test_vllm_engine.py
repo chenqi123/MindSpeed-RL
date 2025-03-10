@@ -1,12 +1,8 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 # Copyright (c) Huawei Technologies Co., Ltd.2023-2025. All rights reserved.
-from typing import Dict, List, Optional, Tuple, Type, Union
 import torch
-import torch_npu
-from torch_npu.contrib import transfer_to_npu
-
-from mindspeed_rl.models.rollout.vllm_engine import VLLMInferEngine
+from mindspeed_rl.models.rollout.vllm_engine import VLLMInferEngine, SamplingConfig
 from mindspeed_rl.config_cls.megatron_config import MegatronConfig
 
 tokenizer_name_or_path = "/data/for_dt/tokenizer/Llama-3.2-1B-Instruct/"
@@ -30,7 +26,6 @@ sampling_config = {
 
 def main():
     import os
-    import vllm.distributed.parallel_state as ps
     # from vllm_ascend import patch
     rank = int(os.getenv("RANK", "-1"))
     local_rank = int(os.getenv("LOCAL_RANK", "0"))
@@ -66,8 +61,8 @@ def main():
     for key in actor_weights:
         try:
             print(key, actor_weights[key].shape)
-        except:
-            pass
+        except Exception as e:
+            print(e)
 
     # 配置初始化所需的参数
 
@@ -104,25 +99,14 @@ def main():
     )
 
     print("model inited")
-    # x = input()
-
-    # print("=" * 80)
-    # outputs = inference_engine.chat(conversation)
-    # print_outputs(outputs)
-
     inference_engine.free_cache_engine()
     torch.cuda.empty_cache()
     print("free_cache")
-    # x = input()
 
     inference_engine.offload_model_weights()
     print("offload_model")
-    # x = input()
     torch.cuda.empty_cache()
     print("empty_cache")
-    # print("=" * 80)
-    # outputs = inference_engine.chat(conversation)
-    # print_outputs(outputs)
     inference_engine.sync_model_weights(actor_weights)
     print("sync_model_weights")
     inference_engine.init_cache_engine()

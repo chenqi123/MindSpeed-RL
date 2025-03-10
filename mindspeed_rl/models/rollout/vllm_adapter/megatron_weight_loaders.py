@@ -22,7 +22,8 @@ from vllm.model_executor.layers.vocab_parallel_embedding import ParallelLMHead, 
 from vllm.model_executor.models import ModelRegistry
 from mindspeed_rl.config_cls.megatron_config import MegatronConfig
 
-def parallel_weight_loader(self, param: torch.Tensor, loaded_weight: torch.Tensor) -> None:
+
+def parallel_weight_loader(param: torch.Tensor, loaded_weight: torch.Tensor) -> None:
     """Parallel Linear weight loader."""
     assert param.size() == loaded_weight.size(), (
         f"the parameter size is not align with the loaded weight size, param size: {param.size()}, "
@@ -33,6 +34,7 @@ def parallel_weight_loader(self, param: torch.Tensor, loaded_weight: torch.Tenso
     )
     param.data = loaded_weight.data
 
+
 # 默认权重加载器
 def default_weight_loader(param: torch.Tensor, loaded_weight: torch.Tensor) -> None:
     """Default weight loader."""
@@ -41,6 +43,7 @@ def default_weight_loader(param: torch.Tensor, loaded_weight: torch.Tensor) -> N
         "if we want to shared weights, the data type should also be the same"
     )
     param.data = loaded_weight.data
+
 
 # GPT-2 权重加载器
 def gpt2_weight_loader(actor_weights: Dict, vllm_model: nn.Module, megatron_config: MegatronConfig) -> nn.Module:
