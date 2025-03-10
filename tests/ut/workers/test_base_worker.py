@@ -3,9 +3,8 @@ import os
 import pytest
 import torch
 
-
-from tests.test_tools.dist_test import DistributedTest
 from unittest.mock import patch, MagicMock
+from tests.test_tools.dist_test import DistributedTest
 from mindspeed_rl.workers.base_worker import RayBaseWorker, BaseWorker
 
 
@@ -81,7 +80,7 @@ class TestBaseWorker(DistributedTest):
     @patch('os.environ')
     @patch('mindspeed_rl.workers.base_worker.set_parallel_state')
     @patch('mindspeed_rl.workers.base_worker.RayBaseWorker.__init__')
-    def test_init(self, mock_RayBaseWorker, mock_set_parallel_state, mock_os_environ,setUp):
+    def test_init(self, mock_RayBaseWorker, mock_set_parallel_state, mock_os_environ, setUp):
         mock_os_environ.__setitem__.side_effect = lambda k, v: None
         mock_os_environ.get.return_value = '0'
         
@@ -119,7 +118,7 @@ class TestBaseWorker(DistributedTest):
     def test_setup_distributed_rank(self, mock_os_getenv, 
                                     mock_get_runtime_context ,mock_logger, mock_RayBaseWorker, setUp):
         mock_os_getenv.return_value = 1
-        mock_get_runtime_context.return_value = MagicMock(return_value = MagicMock(return_value={'NPU': [1,2]}))
+        mock_get_runtime_context.return_value = MagicMock(return_value = MagicMock(return_value={'NPU': [1]}))
 
         worker = BaseWorker(
             megatron_config=self.megatron_config,
@@ -149,7 +148,7 @@ class TestBaseWorker(DistributedTest):
     @patch('mindspeed_rl.workers.base_worker.get_tensor_model_parallel_rank')
     @patch('torch.distributed.barrier')
     def test_dispatch_transfer_dock_data(self, mock_barrier, mock_get_tp,
-                                    mock_get_pp, mock_RayBaseWorker, mock_broadcast, mock_data_load, mock_cuda, setUp):
+                                         mock_get_pp, mock_RayBaseWorker, mock_broadcast, mock_data_load, mock_cuda, setUp):
         mock_get_tp.return_value = 1
         mock_get_pp.return_value = 1
         mock_data_load.return_value = 1
@@ -183,9 +182,9 @@ class TestBaseWorker(DistributedTest):
                                                             
         assert mock_barrier.call_count == 2
         assert mock_broadcast.call_count == 2
-        assert result_1  == 1
+        assert result_1 == 1
 
-    
+
     @patch('mindspeed_rl.workers.base_worker.RayBaseWorker.__init__')
     def test_truncate_rows(self, mock_RayBaseWorker, setUp):
         tensor = torch.tensor([[1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11, 12]])
