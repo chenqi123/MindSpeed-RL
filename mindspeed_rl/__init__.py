@@ -10,5 +10,4 @@ from .utils import (get_tokenizer, Metric, Loggers, WandbLogger,
 __all__ = ['MegatronConfig',
            'get_tokenizer', 'Metric', 'Loggers', 'WandbLogger',
            'DataLoader', 'InstructionDataset', 'build_train_valid_test_datasets',
-           'get_batch_metrices_mean', 'get_tune_attention_mask',
-           'num_floating_point_operations']
+           'get_batch_metrices_mean', 'num_floating_point_operations']
