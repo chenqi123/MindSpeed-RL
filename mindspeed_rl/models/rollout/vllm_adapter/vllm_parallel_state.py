@@ -1,14 +1,17 @@
-# Copyright 2024 Bytedance Ltd. and/or its affiliates
+# Copyright (c) 2025, HUAWEI CORPORATION. All rights reserved.
 # Copyright 2023 The vLLM team.
 # Adapted from
 # https://github.com/NVIDIA/Megatron-LM/blob/main/megatron/core/parallel_state.py
 # Copyright (c) 2022, NVIDIA CORPORATION. All rights reserved.
+
 """Model and data parallel groups."""
 import os
+from typing import Optional
+
 import torch
 import torch.distributed
 import vllm.distributed.parallel_state as ps
-from typing import Optional
+
 from vllm.distributed.parallel_state import (
     get_pp_group,
     get_world_group,
@@ -56,7 +59,8 @@ def initialize_parallel_state(
 
     # Use the world_size set by TORCHRUN
     world_size = int(os.getenv("WORLD_SIZE", "-1"))
-    assert world_size != -1, "The world_size is set to -1, not initialized by TORCHRUN"
+    if world_size == -1:
+        raise ValueError("The world_size is set to -1, not initialized by TORCHRUN")
     init_distributed_environment(world_size, rank, distributed_init_method, local_rank, backend)
     if torch.distributed.get_world_size() > 1:
         # NOTE: build a sepearate inference group with infer tp & micro dp
@@ -84,15 +88,20 @@ def ensure_model_parallel_initialized(
         initialize_model_parallel(tensor_model_parallel_size, pipeline_model_parallel_size, backend)
         return
 
-    assert get_tensor_model_parallel_world_size() == tensor_model_parallel_size, (
-        "tensor parallel group already initialized, but of unexpected size: "
-        f"{get_tensor_model_parallel_world_size()=} vs. "
-        f"{tensor_model_parallel_size=}")
+    current_tp_size = get_tensor_model_parallel_world_size()
+    if current_tp_size != tensor_model_parallel_size:
+        raise ValueError(
+            "tensor parallel group already initialized, but of unexpected size: "
+            f"{current_tp_size=} vs. "
+            f"{tensor_model_parallel_size=}"
+        )
     pp_world_size = get_pp_group().world_size
-    assert pp_world_size == pipeline_model_parallel_size, (
-        "pipeline parallel group already initialized, but of unexpected size: "
-        f"{pp_world_size=} vs. "
-        f"{pipeline_model_parallel_size=}")
+    if pp_world_size != pipeline_model_parallel_size:
+        raise ValueError(
+            "pipeline parallel group already initialized, but of unexpected size: "
+            f"{pp_world_size=} vs. "
+            f"{pipeline_model_parallel_size=}"
+        )
 
 
 def model_parallel_is_initialized():
@@ -108,15 +117,15 @@ def initialize_model_parallel_for_vllm(
 ) -> None:
 
     # Get world size and rank. Ensure some consistencies.
-    assert torch.distributed.is_initialized()
+    if not torch.distributed.is_initialized():
+        raise ValueError("torch.distributed is not initialized")
 
-    assert isinstance(tensor_model_parallel_size, int)
-
-    # assert num_tensor_model_parallel_groups_per_train_tp == 1 and not different_tp_group
-    # assert num_tensor_model_parallel_groups_per_train_tp > 1 and different_tp_group
+    if not isinstance(tensor_model_parallel_size, int):
+        raise TypeError("tensor_model_parallel_size must be an integer")
 
     # Build the tensor model-parallel groups.
-    assert ps._TP is None, "tensor model parallel group is already initialized"
+    if ps._TP is not None:
+        raise ValueError("tensor model parallel group is already initialized")
 
     global _TP
 
@@ -127,7 +136,8 @@ def initialize_model_parallel_for_vllm(
     num_tensor_model_parallel_groups = world_size // tensor_model_parallel_size
 
     train_tp = num_tensor_model_parallel_groups_per_train_tp * tensor_model_parallel_size
-    assert _TP is None, "tensor model parallel group is already initialized"
+    if _TP is not None:
+        raise ValueError("tensor model parallel group is already initialized")
     group_ranks = []
     for i in range(num_tensor_model_parallel_groups // num_tensor_model_parallel_groups_per_train_tp):
         start = train_tp * i
@@ -145,7 +155,8 @@ def initialize_model_parallel_for_vllm(
     ps._TP = _TP
     num_pipeline_model_parallel_groups: int = world_size // pipeline_model_parallel_size
     global _PP
-    assert _PP is None, "pipeline model parallel group is already initialized"
+    if _PP is not None:
+        raise ValueError("pipeline model parallel group is already initialized")
     group_ranks = []
     for i in range(num_pipeline_model_parallel_groups):
         ranks = list(range(i, world_size, num_pipeline_model_parallel_groups))
@@ -188,7 +199,8 @@ def initialize_model_parallel(
     ranks 8 to 15 belong to the second box.
     """
     # Get world size and rank. Ensure some consistencies.
-    assert torch.distributed.is_initialized()
+    if not torch.distributed.is_initialized():
+        raise ValueError("torch.distributed is not initialized")
     world_size: int = torch.distributed.get_world_size()
     backend = backend or torch.distributed.get_backend(ps.get_world_group().device_group)
 
@@ -196,7 +208,8 @@ def initialize_model_parallel(
 
     num_tensor_model_parallel_groups: int = world_size // tensor_model_parallel_size
     global _TP
-    assert _TP is None, "tensor model parallel group is already initialized"
+    if _TP is not None:
+        raise ValueError("tensor model parallel group is already initialized")
     group_ranks = []
     for i in range(num_tensor_model_parallel_groups):
         ranks = list(range(i * tensor_model_parallel_size, (i + 1) * tensor_model_parallel_size))
@@ -213,7 +226,8 @@ def initialize_model_parallel(
     # Build the pipeline model-parallel groups.
     num_pipeline_model_parallel_groups: int = world_size // pipeline_model_parallel_size
     global _PP
-    assert _PP is None, "pipeline model parallel group is already initialized"
+    if _PP is not None:
+        raise ValueError("pipeline model parallel group is already initialized")
     group_ranks = []
     for i in range(num_pipeline_model_parallel_groups):
         ranks = list(range(i, world_size, num_pipeline_model_parallel_groups))
@@ -232,7 +246,8 @@ Device mesh utilities
 
 
 def get_device_mesh():
-    assert _DEVICE_MESH is not None, "device mesh is not initialized"
+    if _DEVICE_MESH is None:
+        raise ValueError("device mesh is not initialized")
     return _DEVICE_MESH
 
 
@@ -243,7 +258,8 @@ Tensor model parallel utilities
 
 def get_tensor_model_parallel_group():
     """Get the tensor model parallel group the caller rank belongs to."""
-    assert _TP is not None, "tensor model parallel group is not initialized"
+    if _TP is None:
+        raise ValueError("tensor model parallel group is not initialized")
     return _TP.device_group
 
 

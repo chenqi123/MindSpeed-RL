@@ -1,3 +1,4 @@
+# Copyright (c) 2025, HUAWEI CORPORATION. All rights reserved.
 # Copyright 2024 Bytedance Ltd. and/or its affiliates
 # Copyright 2023 The vLLM team.
 # Licensed under the Apache License, Version 2.0 (the "License");
@@ -17,9 +18,11 @@
 from typing import Dict
 import torch
 import torch.nn as nn
+
 from vllm.model_executor.layers.linear import ColumnParallelLinear, MergedColumnParallelLinear, QKVParallelLinear, RowParallelLinear
 from vllm.model_executor.layers.vocab_parallel_embedding import ParallelLMHead, VocabParallelEmbedding
 from vllm.model_executor.models import ModelRegistry
+
 from mindspeed_rl.config_cls.megatron_config import MegatronConfig
 
 
