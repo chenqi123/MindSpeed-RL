@@ -37,6 +37,8 @@ class TestGRPOActorLossFunc(DistributedTest):
                 meta_info = {'clip_ratio': 0.2,
                              'kl_ctrl': MagicMock(return_value=kl_ctrl_value)}
                 grpo_loss_func.add_loss_meta_info(meta_info)
+                assert grpo_loss_func.clip_ratio == 0.2
+                assert grpo_loss_func.kl_ctrl() == kl_ctrl_value
                 result = grpo_loss_func.compute_loss(output, batch, forward_only=False)
                 assert result[0] is not None
                 grpo_loss_func.compute_log_probs.assert_called_once_with(output=output, batch=batch)
