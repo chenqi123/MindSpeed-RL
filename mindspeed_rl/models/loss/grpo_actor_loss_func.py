@@ -48,7 +48,7 @@ class GRPOActorLossFunc(BaseLossFunc):
         if forward_only:
             return log_probs
 
-        response_mask, old_log_prob, advantages, ref_log_prob = self._get_policy_loss_input(batch)
+        response_mask, old_log_prob, advantages, ref_log_prob = self._get_policy_loss_input(batch=batch)
         # compute policy loss
         pg_loss, pg_clipfrac, ppo_kl = self._compute_grpo_policy_loss(old_log_prob=old_log_prob,
                                                                       log_prob=log_probs,
