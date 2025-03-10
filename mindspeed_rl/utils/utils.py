@@ -56,7 +56,7 @@ def append_to_dict(data: Dict, new_data: Dict):
 def num_floating_point_operations(args, batch_size):
     """
     Calculate the number of floating-point operations for a given model configuration and batch size.
-
+    
     Args:
         args (object): An object containing various model configuration parameters, including:
             - kv_channels: The number of key-value channels in attention layers.
@@ -119,7 +119,7 @@ def get_batch_metrices_mean(metrics_list: List[Dict]) -> Dict[str, Tensor]:
         metrics_list: A list of dictionaries, where each dictionary contains metrics as key-value pairs.
 
     Returns:
-        metrics_mean: A dictionary where each key is a metric name and
+        metrics_mean: A dictionary where each key is a metric name and 
                       each value is the mean of that metric across all batches.
     """
     batch_metrics = {}
