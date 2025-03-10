@@ -9,7 +9,7 @@ _TRAIN_START_TIME = time.time()
 _MAX_DATA_DIM = 5
 
 
-def get_tune_attention_mask(reset_attention_mask, tokenizer_padding_side, attention_mask_1d):
+def get_tune_attention_mask(attention_mask_1d, reset_attention_mask=True, tokenizer_padding_side="right"):
     """
     Generate the final attention mask based on the input parameters and attention mask.
 
