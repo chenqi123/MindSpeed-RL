@@ -153,7 +153,7 @@ class BaseTrainingEngine(ABC):
                 for model_chunk in self.model:
                     model_chunk.zero_grad_buffer()
                 self.optimizer.zero_grad()
-                metric_micro_batch = self.forward_backward_batch(mini_batch)
+                metric_micro_batch = self._forward_backward_batch(mini_batch)
                 update_successful, grad_norm, num_zeros_in_grad = self.optimizer.step()
 
                 if update_successful:
