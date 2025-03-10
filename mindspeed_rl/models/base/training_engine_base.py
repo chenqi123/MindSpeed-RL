@@ -96,7 +96,7 @@ class BaseTrainingEngine(ABC):
         return {}
 
     @staticmethod
-    def _get_forward_batch_info(self, batch_iter):
+    def _get_forward_batch_info(batch_iter):
         batch = next(batch_iter)
         input_ids = batch['input_ids']
         attention_mask_1d = generate_mask(input_ids, batch['prompt_length'] + batch['response_length']).to(
