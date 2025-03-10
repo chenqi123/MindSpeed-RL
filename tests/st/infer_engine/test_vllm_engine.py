@@ -5,9 +5,8 @@ from typing import Dict, List, Optional, Tuple, Type, Union
 import torch
 import torch_npu
 from torch_npu.contrib import transfer_to_npu
-from torch.nn.utils.rnn import pad_sequence
-from transformers import AutoTokenizer, AutoConfig
-from mindspeed_rl.models.rollout.vllm_engine import VLLMInferEngine, SamplingConfig
+
+from mindspeed_rl.models.rollout.vllm_engine import VLLMInferEngine
 from mindspeed_rl.config_cls.megatron_config import MegatronConfig
 
 tokenizer_name_or_path = "/data/for_dt/tokenizer/Llama-3.2-1B-Instruct/"
@@ -17,6 +16,17 @@ megatron_dict = {"num_attention_heads": 32,
                  "num_query_groups": 8,
                  "group_query_attention": True}
 
+sampling_config = {
+            "num_completions": 1,  # 每个输入提示生成的独立完成项数量
+            "logprobs": 1,  # 返回的 top token 的对数概率数量
+            "max_tokens": 128,  # 生成输出的最大 token 数量
+            "best_of": 2,  # 内部生成候选完成项的数量，从中选择最佳的一个
+            "top_p": 1.0,  # 核采样的累积概率阈值
+            "top_k": 50,  # 采样时考虑的最高概率 token 的数量
+            "min_p": 0.0,  # token 选择的最小概率阈值
+            "temperature": 0.2,  # 控制预测随机性的温度参数
+            "detokenize": False  # 是否将生成的 token 转换回可读字符串
+        }
 
 def main():
     import os
@@ -47,10 +57,6 @@ def main():
         },
     ]
 
-    # tokenizer_name_or_path = "../llama-3.2-1b-instruct"
-    # tokenizer_name_or_path = "./Deepseek-V3-hf"
-
-    # megatron_st = torch.load("/data/l00522665/Deepseek-R1-LLM/mcore_weights/llama31-mcore_t1p1/iter_0000001/mp_rank_00/model_optim_rng.pt")
     megatron_st = torch.load(weights_path)
     for key in megatron_st:
         print(key)
@@ -85,7 +91,7 @@ def main():
     # 初始化 VLLMInferEngine 实例
     inference_engine = VLLMInferEngine(
         megatron_config=megatron_config,
-        sampling_config=SamplingConfig(),
+        sampling_config=sampling_config,
         train_expert_parallel_size=train_expert_parallel_size,
         infer_expert_parallel_size=infer_expert_parallel_size,
         tokenizer_name_or_path=tokenizer_name_or_path,
