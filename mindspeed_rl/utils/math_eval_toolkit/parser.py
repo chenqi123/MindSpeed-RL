@@ -327,7 +327,6 @@ def strip_string(string, skip_unit=False):
     return string
 
 
-
 direct_answer_trigger_for_fewshot = ("choice is", "answer is")
 
 
@@ -417,8 +416,6 @@ def clean_units(pred_str: str):
     pred_str = pred_str.replace(" C", "")
     pred_str = pred_str.replace("°", "")
     return pred_str
-
-
 
 
 def extract_answer(pred_str, data_name, use_last_number=True):
@@ -639,26 +636,3 @@ def parse_question(example, data_name):
         if gt_lower in ["yes", "no"]:
             question += " (Yes or No)"
     return question.strip()
-
-
-
-def _test_extract_answer():
-    text = """
-This is still not equal to $0$, so we must have made another mistake.
-
-When we subtracted $7$ from $\frac{386}{64}$, we should have subtracted $7 \cdot 64$ from $386$, not the other way around. Let's correct that:
-
-\[\frac{386}{64} - 7 = \frac{386}{64} - \frac{7 \cdot 64}{1 \cdot 64} = \frac{386 - 448}{64} = \frac{-62}{64}.\]
-
-This is still not equal to $0$, so we must have made another mistake.
-
-When we subtracted $7$ from $\frac{386}{64}$, we should have subtracted $7 \cdot 64$ from $386$, not the other way around. Let's correct that:
-
-\[\frac{386}{64}
-"""
-    ret = extract_answer(text, "math-oai", use_last_number=False)
-
-
-
-if __name__ == "__main__":
-    _test_extract_answer()
