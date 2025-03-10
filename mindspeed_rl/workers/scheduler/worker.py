@@ -5,7 +5,7 @@ import socket
 import ray
 
 
-class Worker:
+class RayBaseWorker:
     def __init__(self):
         self._world_size = os.environ.get("WORLD_SIZE", 1)
         self._rank = os.environ.get("RANK", 0)

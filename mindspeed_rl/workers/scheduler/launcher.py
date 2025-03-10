@@ -38,7 +38,7 @@ class RayActorGroup:
     def __init__(
             self,
             worker: Type[BaseWorker],
-            pg: PlacementGroup,
+            placement_group: PlacementGroup,
             megatron_config: MegatronConfig,
             rl_config: RLConfig,
             model_provider: Callable,
@@ -57,6 +57,31 @@ class RayActorGroup:
             num_resources_per_node: int = None,
             **kwargs
     ):
+        """
+        description:
+        ray actor group, all same work type deploy in one group
+
+        parameters:
+        worker              : worker class, such as ReferenceWorker
+        placement_group     : ray placement group
+        megatron_config     : megatron config data
+        rl_config           : reinforcement learning config data
+        model_provider      : model provider function
+        initialize_func     : model initialization function
+        parallel_state      : parallel state of actor
+        get_model           : model getter
+        get_megatron_optimizer          : model megatron optimizer
+        get_optimizer_param_scheduler   : model optimizer
+        load_checkpoint     : model checkpoint load function
+        save_checkpoint     : model checkpoint save function
+        get_args            : model args getter
+        get_tokenizer       : model tokenizer getter
+        get_forward_backward_func       : model forward backward function
+        generate_config     : vllm config data
+        resources           : user defined ray resource
+        num_resources_per_node  : number of resources per node
+        kwargs              : keyword arguments
+        """
         self.worker = worker
         self.megatron_config = megatron_config
         self.rl_config = rl_config
@@ -78,26 +103,26 @@ class RayActorGroup:
         self.num_resources_per_node = num_resources_per_node
         self.actor_handlers = []
         self.temp_actor_ref_objs = []
-        self.initialize_actor_handlers(pg)
+        self.initialize_actor_handlers(placement_group)
 
-    def initialize_actor_handlers(self, pg):
+    def initialize_actor_handlers(self, placement_group):
         world_size = self.num_npus
-        pg = self.get_placement_group(pg=pg)
+        placement_group = self.get_placement_group(placement_group=placement_group)
 
-        master_actor = self.build_master_actor(pg, world_size)
+        master_actor = self.build_master_actor(placement_group, world_size)
         if world_size > 1:
-            self.build_worker_actor(master_actor, pg, world_size)
+            self.build_worker_actor(master_actor, placement_group, world_size)
 
-    def get_placement_group(self, pg: PlacementGroup = None) -> PlacementGroup:
-        if pg is not None:
-            return pg
+    def get_placement_group(self, placement_group: PlacementGroup = None) -> PlacementGroup:
+        if placement_group is not None:
+            return placement_group
 
         bundles = [{"NPU": 1, "CPU": 1} for _ in range(self.num_npus)]
-        pg = ray.util.placement_group(bundles, strategy="PACK")
-        ray.get(pg.ready())
-        return pg
+        placement_group = ray.util.placement_group(bundles, strategy="PACK")
+        ray.get(placement_group.ready())
+        return placement_group
 
-    def create_actor_handlers(self, pg, world_size, rank_index, master_addr, master_port) \
+    def create_actor_handlers(self, placement_group, world_size, rank_index, master_addr, master_port) \
             -> ray.actor.ActorHandle:
         runtime_env = {
             "env_vars": {
@@ -109,7 +134,7 @@ class RayActorGroup:
         }
         return self.worker.options(
             scheduling_strategy=PlacementGroupSchedulingStrategy(
-                placement_group=pg,
+                placement_group=placement_group,
                 placement_group_bundle_index=rank_index
             ),
             runtime_env=runtime_env
@@ -131,17 +156,17 @@ class RayActorGroup:
             **self.kwargs
         )
 
-    def build_master_actor(self, pg, world_size) -> ray.actor.ActorHandle:
+    def build_master_actor(self, placement_group, world_size) -> ray.actor.ActorHandle:
         actor_handle = self.create_actor_handlers(
-            pg, world_size, 0, None, None)
+            placement_group, world_size, 0, None, None)
         self.actor_handlers.append(actor_handle)
         return actor_handle
 
-    def build_worker_actor(self, master_handler, pg, world_size) -> None:
+    def build_worker_actor(self, master_handler, placement_group, world_size) -> None:
         master_addr, master_port = ray.get(master_handler.get_master_addr_port.remote())
         for rank in range(1, world_size):
             self.actor_handlers.append(self.create_actor_handlers(
-                pg, world_size, rank, master_addr, master_port))
+                placement_group, world_size, rank, master_addr, master_port))
 
     def execute_async_command(self, method_name: str, *args, **kwargs):
         ray_objs = []
