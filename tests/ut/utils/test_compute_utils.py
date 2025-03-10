@@ -18,21 +18,17 @@ class TestAdaptiveKLController(DistributedTest):
         self.controller.update(0.05, 50)
         assert self.controller.value == 0.9
 
+
 class TestFixedKLController(DistributedTest):
     @pytest.fixture
     def setUp(self):
         from mindspeed_rl.trainer.utils.compute_utils import FixedKLController
         self.controller = FixedKLController(kl_coef=0.5)
-    # def setUp(self):
-    #     from mindspeed_rl.trainer.utils.compute_utils import FixedKLController
-    #     self.controller = FixedKLController(kl_coef=0.5)
 
     def test_update_with_valid_input(self, setUp):
         current_kl = 10
         n_steps = 20
-        result = self.controller.update(current_kl, n_steps)
-        assert result is None
-
+        assert self.controller.update(current_kl, n_steps)
 
 
 class TestComputeGaeAdvantageReturn(DistributedTest):

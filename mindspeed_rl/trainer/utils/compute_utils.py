@@ -23,6 +23,7 @@ import mindspeed_rl.utils.torch_functional as F
 from mindspeed_rl.utils.utils import generate_mask
 from mindspeed_rl.utils import get_tokenizer
 
+
 class AdaptiveKLController:
     """
     Adaptive KL trainer described in the paper:
