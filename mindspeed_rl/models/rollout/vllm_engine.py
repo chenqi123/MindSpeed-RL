@@ -167,19 +167,22 @@ class VLLMInferEngine(BaseInferEngine):
     def free_cache_engine(self):
         ctx = self.llm.llm_engine.model_executor.driver_worker.worker.compilation_config.static_forward_context
         from vllm.attention import AttentionType
-        layer_need_kv_cache = [
-            layer_name for layer_name in ctx
-            if ctx[layer_name].attn_type in (AttentionType.DECODER,
-                                             AttentionType.ENCODER_DECODER)
-        ]
+
+        layer_need_kv_cache = []
+        for layer_name in ctx:
+            if ctx[layer_name].attn_type in (AttentionType.DECODER, AttentionType.ENCODER_DECODER):
+                layer_need_kv_cache.append(layer_name)
+
+        pipeline_parallel_size = self.llm.llm_engine.vllm_config.parallel_config.pipeline_parallel_size
         for layer_name in layer_need_kv_cache:
-            ctx[layer_name].kv_cache = [
-                torch.tensor([]) for _ in range(
-                    self.llm.llm_engine.vllm_config.parallel_config.pipeline_parallel_size)
-            ]
+            kv_cache = []
+            for _ in range(pipeline_parallel_size):
+                kv_cache.append(torch.tensor([]))
+            ctx[layer_name].kv_cache = kv_cache
 
         self.llm.llm_engine.model_executor.driver_worker.worker.cache_engine = None
         self.llm.llm_engine.model_executor.driver_worker.worker.gpu_cache = None
+
 
     def offload_model_weights(self):
         if not self.cpu_model:
