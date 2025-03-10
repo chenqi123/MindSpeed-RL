@@ -1,5 +1,5 @@
 # Copyright (c) 2025, HUAWEI CORPORATION.  All rights reserved.
-import unittest
+
 from unittest.mock import MagicMock, patch
 import torch
 
