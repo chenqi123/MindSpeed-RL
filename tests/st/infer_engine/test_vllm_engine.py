@@ -1,8 +1,10 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 # Copyright (c) Huawei Technologies Co., Ltd.2023-2025. All rights reserved.
+import os
 import torch
-from mindspeed_rl.models.rollout.vllm_engine import VLLMInferEngine, SamplingConfig
+
+from mindspeed_rl.models.rollout.vllm_engine import VLLMInferEngine
 from mindspeed_rl.config_cls.megatron_config import MegatronConfig
 
 tokenizer_name_or_path = "/data/for_dt/tokenizer/Llama-3.2-1B-Instruct/"
@@ -11,7 +13,6 @@ megatron_dict = {"num_attention_heads": 32,
                  "tensor_model_parallel_size": 1,
                  "num_query_groups": 8,
                  "group_query_attention": True}
-
 sampling_config = {
             "num_completions": 1,  # 每个输入提示生成的独立完成项数量
             "logprobs": 1,  # 返回的 top token 的对数概率数量
@@ -24,9 +25,9 @@ sampling_config = {
             "detokenize": False  # 是否将生成的 token 转换回可读字符串
         }
 
+
 def main():
-    import os
-    # from vllm_ascend import patch
+
     rank = int(os.getenv("RANK", "-1"))
     local_rank = int(os.getenv("LOCAL_RANK", "0"))
     world_size = int(os.getenv("WORLD_SIZE", "-1"))
@@ -115,7 +116,6 @@ def main():
     outputs = inference_engine.chat(conversation)
     print(outputs)
 
-    # inference_engine.free_cache_engine()
     idx_list = []
     idx_list_per_step = []
     for i in range(2):

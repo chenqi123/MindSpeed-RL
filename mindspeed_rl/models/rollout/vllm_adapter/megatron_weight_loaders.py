@@ -5,15 +5,14 @@
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
 #
-#     http://www.apache.org/licenses/LICENSE-2.0
+#     https://www.apache.org/licenses/LICENSE-2.0
 #
 # Unless required by applicable law or agreed to in writing, software
 # distributed under the License is distributed on an "AS IS" BASIS,
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-# Adapted from https://github.com/vllm-project/vllm/tree/main/vllm/model_executor/model_loader
-
+# Code adapted from https://github.com/vllm-project/vllm/tree/main/vllm/model_executor/model_loader
 
 from typing import Dict
 import torch
@@ -28,23 +27,24 @@ from mindspeed_rl.config_cls.megatron_config import MegatronConfig
 
 def parallel_weight_loader(param: torch.Tensor, loaded_weight: torch.Tensor) -> None:
     """Parallel Linear weight loader."""
-    assert param.size() == loaded_weight.size(), (
-        f"the parameter size is not align with the loaded weight size, param size: {param.size()}, "
-        f"loaded_weight size: {loaded_weight.size()}"
-    )
-    assert param.data.dtype == loaded_weight.data.dtype, (
-        "if we want to shared weights, the data type should also be the same"
-    )
+    if param.size() != loaded_weight.size():
+        error_msg = (
+            f"the parameter size is not align with the loaded weight size, param size: {param.size()}, "
+            f"loaded_weight size: {loaded_weight.size()}"
+        )
+        raise ValueError(error_msg)
+    if param.data.dtype != loaded_weight.data.dtype:
+        raise ValueError("if we want to shared weights, the data type should also be the same")
     param.data = loaded_weight.data
 
 
 # 默认权重加载器
 def default_weight_loader(param: torch.Tensor, loaded_weight: torch.Tensor) -> None:
     """Default weight loader."""
-    assert param.size() == loaded_weight.size()
-    assert param.data.dtype == loaded_weight.data.dtype, (
-        "if we want to shared weights, the data type should also be the same"
-    )
+    if param.size() != loaded_weight.size():
+        raise ValueError("The parameter size does not match the loaded weight size.")
+    if param.data.dtype != loaded_weight.data.dtype:
+        raise ValueError("if we want to shared weights, the data type should also be the same")
     param.data = loaded_weight.data
 
 
@@ -70,11 +70,11 @@ def gpt2_weight_loader(actor_weights: Dict, vllm_model: nn.Module, megatron_conf
                 continue
             if not name.endswith(".weight"):
                 continue
-            # TODO: check megatron
             loaded_weight = loaded_weight.t()
         weight_loader = getattr(param, "weight_loader", default_weight_loader)
         weight_loader(param, loaded_weight)
     return vllm_model
+
 
 # Llama Megatron 权重加载器
 def llama_megatron_weight_loader(actor_weights: Dict, 
@@ -88,6 +88,7 @@ def llama_megatron_weight_loader(actor_weights: Dict,
         weight_loader = getattr(param, "weight_loader", default_weight_loader)
         weight_loader(param, loaded_weight)
     return vllm_model    
+
 
 # Llama Megatron Core TE 权重加载器
 def llama_megatron_core_te_weight_loader(actor_weights: Dict, vllm_model: nn.Module, megatron_config: MegatronConfig) -> nn.Module:
@@ -118,6 +119,7 @@ def llama_megatron_core_te_weight_loader(actor_weights: Dict, vllm_model: nn.Mod
         weight_loader(param, loaded_weight)
     return vllm_model
 
+
 # QKV 权重分割函数
 def qkv_split_weight(query_key_value, megatron_config: MegatronConfig):
     nh = megatron_config.num_attention_heads // megatron_config.tensor_model_parallel_size
@@ -135,6 +137,7 @@ def qkv_split_weight(query_key_value, megatron_config: MegatronConfig):
     vw = qkv_weight[:, repeats + 1:, ...].reshape(-1, hidden_size)
     return qw, kw, vw
 
+
 # QKV 偏置分割函数
 def qkv_split_bias(query_key_value, megatron_config: MegatronConfig):
     nh = megatron_config.num_attention_heads // megatron_config.tensor_model_parallel_size
@@ -149,6 +152,7 @@ def qkv_split_bias(query_key_value, megatron_config: MegatronConfig):
     kw = bias_weight[:, repeats: repeats + 1, ...].reshape(-1)
     vw = bias_weight[:, repeats + 1:, ...].reshape(-1)
     return qw, kw, vw
+
 
 # Llama Megatron Core 权重加载器
 def llama_megatron_core_weight_loader(actor_weights: Dict, vllm_model: nn.Module, megatron_config: MegatronConfig) -> nn.Module:
@@ -183,6 +187,7 @@ def llama_megatron_core_weight_loader(actor_weights: Dict, vllm_model: nn.Module
         weight_loader(param, loaded_weight)
     return vllm_model
 
+
 # Qwen Megatron 权重加载器
 def qwen_megatron_weight_loader(actor_weights: Dict, vllm_model: nn.Module, megatron_config: MegatronConfig) -> nn.Module:
     params_mapping = [
@@ -214,6 +219,7 @@ def qwen_megatron_weight_loader(actor_weights: Dict, vllm_model: nn.Module, mega
         weight_loader(param, loaded_weight)
     return vllm_model
 
+
 # 替换名称函数
 def _replace_name(megatron_name, name_mapping):
     for m_name, v_name in name_mapping:
@@ -237,8 +243,8 @@ def _replace_name(megatron_name, name_mapping):
             param_name = megatron_name.replace(m_name, v_name)
             return param_name
 
+
 def mistral_megatron_weight_loader(actor_weights: Dict, vllm_model: nn.Module) -> nn.Module:
-    # TODO: need to implement a general way to deal with prefix
     params_dict = dict(vllm_model.named_parameters())
     for name, loaded_weight in actor_weights.items():
         if "rotary_emb.inv_freq" in name:
@@ -248,26 +254,28 @@ def mistral_megatron_weight_loader(actor_weights: Dict, vllm_model: nn.Module) -
         weight_loader(param, loaded_weight)
     return vllm_model
 
+
 # 层权重加载器注册表
-__LAYER_WEIGHT_MEGATRON_LOADER_REGISTRY__ = {
+LAYER_WEIGHT_MEGATRON_LOADER_REGISTRY = {
     ColumnParallelLinear: parallel_weight_loader,
     MergedColumnParallelLinear: parallel_weight_loader,
     QKVParallelLinear: parallel_weight_loader,
     RowParallelLinear: parallel_weight_loader,
     VocabParallelEmbedding: parallel_weight_loader,
     ParallelLMHead: parallel_weight_loader,
-    # "ScaledActivation.weight_loader": ScaledActivation, # TODO(shengguangming): latest commit in vllm fix awq for this function and add load_weights
     # "default_weight_loader": default_weight_loader
 }
 
+
 # 模型权重加载器注册表
-__MODEL_MEGATRON_WEIGHT_LOADER_REGISTRY__ = {
+MODEL_MEGATRON_WEIGHT_LOADER_REGISTRY = {
     "GPT2LMHeadModel": gpt2_weight_loader,
     "LlamaForCausalLM": llama_megatron_core_weight_loader,  # use te backend for open-source megatron
     "LLaMAForCausalLM": llama_megatron_core_weight_loader,
     "MistralForCausalLM": mistral_megatron_weight_loader,
     "Qwen2ForCausalLM": qwen_megatron_weight_loader,
 }
+
 
 # 加载 Megatron 权重
 def load_megatron_weights(actor_weights: Dict, vllm_model: nn.Module, megatron_config: MegatronConfig):
@@ -278,14 +286,16 @@ def load_megatron_weights(actor_weights: Dict, vllm_model: nn.Module, megatron_c
     vllm_model = vllm_model.cuda()
     return vllm_model
 
+
 # 获取模型权重加载器
 def _get_model_weight_loader(arch: str):
-    if arch in __MODEL_MEGATRON_WEIGHT_LOADER_REGISTRY__:
-        return __MODEL_MEGATRON_WEIGHT_LOADER_REGISTRY__[arch]
+    if arch in MODEL_MEGATRON_WEIGHT_LOADER_REGISTRY:
+        return MODEL_MEGATRON_WEIGHT_LOADER_REGISTRY[arch]
     raise ValueError(f"Model architectures {arch} are not supported for now. "
                      f"Supported architectures: {ModelRegistry.get_supported_archs()}")
 
+
 # 更新 Megatron 权重加载器
 def update_megatron_weight_loader():
-    for layer_class, weight_loader in __LAYER_WEIGHT_MEGATRON_LOADER_REGISTRY__.items():
+    for layer_class, weight_loader in LAYER_WEIGHT_MEGATRON_LOADER_REGISTRY.items():
         layer_class.weight_loader = weight_loader

@@ -1,5 +1,4 @@
-# Copyright 2024 Bytedance Ltd. and/or its affiliates
-#
+# Copyright (c) 2025, HUAWEI CORPORATION. All rights reserved.
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
@@ -11,6 +10,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+
 """
 The vllm_rollout that can be applied in different backend
 When working with FSDP:
@@ -25,18 +25,22 @@ When working with Megatron:
 - After inference, all the parameters that doesn't belong to this pp rank is freed.
 """
 import os
+from contextlib import contextmanager
+
 import ray
 import torch
 import torch.distributed
-from contextlib import contextmanager
 from torch.nn.utils.rnn import pad_sequence
 from transformers import AutoTokenizer
 from vllm import LLM, SamplingParams
+
 from mindspeed_rl.models.base.inference_engine_base import BaseInferEngine
 from mindspeed_rl.config_cls.megatron_config import MegatronConfig
 from mindspeed_rl.models.rollout.vllm_adapter.vllm_parallel_state import initialize_parallel_state
-from mindspeed_rl.models.rollout.vllm_adapter.megatron_weight_loaders import (load_megatron_weights,
-                                                                              update_megatron_weight_loader)
+from mindspeed_rl.models.rollout.vllm_adapter.megatron_weight_loaders import (
+    load_megatron_weights,
+    update_megatron_weight_loader
+)
 from mindspeed_rl.models.rollout.vllm_adapter.vllm_model_loader import DummyMegatronModelLoader
 
 
@@ -214,12 +218,13 @@ class VLLMInferEngine(BaseInferEngine):
             for output in outputs:  # List[CompletionOutput], usually len == 1
                 output_token_ids.append(torch.tensor(output.token_ids))
                 logprobs_dicts = output.logprobs
-                if logprobs_dicts is not None:
-                    logprob = []
-                    for logprobs_dict, id in zip(logprobs_dicts,
-                                                 output.token_ids):
-                        logprob.append(logprobs_dict[id].logprob)
-                    logprobs.append(torch.tensor(logprob))
+                if logprobs_dicts is None:
+                    continue
+
+                logprob = []
+                for logprobs_dict, token_id in zip(logprobs_dicts, output.token_ids):
+                    logprob.append(logprobs_dict[token_id].logprob)
+                logprobs.append(torch.tensor(logprob))
 
         pad_token_id = (
             self.tokenizer.pad_token_id if self.tokenizer.pad_token_id is not None
