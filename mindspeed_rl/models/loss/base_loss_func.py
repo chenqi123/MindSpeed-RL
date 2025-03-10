@@ -4,7 +4,8 @@ from typing import Dict, Tuple
 
 import torch
 
-from mindspeed_rl.utils.utils import compute_log_probs, truncate_middle_and_pad
+from mindspeed_rl.utils.compute import compute_log_probs
+from mindspeed_rl.utils.pad_process import truncate_middle_and_pad
 
 
 class BaseLossFunc(ABC):
