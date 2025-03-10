@@ -73,7 +73,7 @@ def get_finetune_data_on_this_tp_rank(data_iterator, parallel_state, reset_atten
         _broadcast(tokens)
         attention_mask_1d = ds.get('attention_mask').long().cuda(non_blocking=True)
         _broadcast(attention_mask_1d)
-        attention_mask = get_tune_attention_mask(reset_attention_mask, tokenizer_padding_side, attention_mask_1d)
+        attention_mask = get_tune_attention_mask(attention_mask_1d, reset_attention_mask, tokenizer_padding_side)
     else:
         via_length = torch.empty((1), dtype=torch.int64, device=torch.cuda.current_device())
         _broadcast(via_length)
@@ -82,7 +82,7 @@ def get_finetune_data_on_this_tp_rank(data_iterator, parallel_state, reset_atten
         attention_mask_1d = torch.empty((micro_batch_size, via_length), dtype=torch.int64,
                                         device=torch.cuda.current_device())
         _broadcast(attention_mask_1d)
-        attention_mask = get_tune_attention_mask(reset_attention_mask, tokenizer_padding_side, attention_mask_1d)
+        attention_mask = get_tune_attention_mask(attention_mask_1d, reset_attention_mask, tokenizer_padding_side)
 
     return tokens, attention_mask
 
