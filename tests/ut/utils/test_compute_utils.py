@@ -28,7 +28,7 @@ class TestFixedKLController(DistributedTest):
     def test_update_with_valid_input(self, setUp):
         current_kl = 10
         n_steps = 20
-        assert self.controller.update(current_kl, n_steps)
+        assert self.controller.update(current_kl, n_steps) is None
 
 
 class TestComputeGaeAdvantageReturn(DistributedTest):
