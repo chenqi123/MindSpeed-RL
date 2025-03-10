@@ -160,10 +160,14 @@ class ActorHybridWorker(BaseWorker):
                     for _ in range(self.rl_config.n_samples_per_prompt):
                         prompts.append(copy.deepcopy(prompt))
 
-                input_ids_list = [torch.cat((prompt, response), dim=0) for prompt, response in
-                                  zip(prompts, responses)]
-                outputs = {'responses': responses, 'input_ids': input_ids_list,
+                input_ids_list = []
+                for prompt, response in zip(prompts, responses):
+                    input_ids_list.append(torch.cat((prompt, response), dim=0))
+
+                outputs = {'responses': responses, 
+                           'input_ids': input_ids_list,
                            'response_length': responses_length}
+                           
                 self.collect_replay_buffer_data(outputs, index, self.rl_config.n_samples_per_prompt, use_vllm=True)
         self.sharding_manager.reshard_to_train_mode()
         self.empty_cache()
