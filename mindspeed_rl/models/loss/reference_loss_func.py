@@ -12,9 +12,6 @@ class ReferenceLossFunc(BaseLossFunc):
         self.clip_ratio = 0.2
         super(ReferenceLossFunc, self).__init__()
 
-    def add_loss_meta_info(self, meta_info: Dict):
-        super().add_loss_meta_info(meta_info)
-
     def compute_loss(self, output: torch.Tensor,
                      batch: Dict[str, torch.Tensor],
                      forward_only=False, non_loss_data=True) -> Tuple[torch.Tensor, Dict]:

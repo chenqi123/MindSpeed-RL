@@ -13,7 +13,6 @@ class BaseLossFunc(ABC):
     def __init__(self):
         pass
 
-    @abstractmethod
     def add_loss_meta_info(self, meta_info: Dict):
         """
         添加计算loss所需要的超参信息，子类必须实现
