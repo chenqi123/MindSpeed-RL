@@ -151,7 +151,7 @@ class BaseWorker(RayBaseWorker, ABC):
         worker需要设置td（数据队列）后才可以使用，这里添加判断
         """
         if self._td is None:
-            raise ValueError("Transfer Dock is not initialize")
+            raise ValueError("Transfer Dock is not initialized")
         return self._td
 
     @td.setter
