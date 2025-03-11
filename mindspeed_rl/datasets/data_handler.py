@@ -4,11 +4,11 @@
 import time
 import torch
 import numpy as np
+from collections import defaultdict
 
 from mindspeed_rl.datasets import indexed_dataset
 from mindspeed_rl.datasets.utils import greedy_knapsack
 from mindspeed_rl.utils.loggers import Loggers
-
 
 logger = Loggers(name="data_handler")
 
@@ -66,7 +66,6 @@ class BaseDatasetHandler(object):
         valid_num = 0
         key_data_dict = {key: [] for key in self.args.json_keys}
         lengths = []
-        from collections import defaultdict
         length2indexes = defaultdict(list)
         for _, doc in enumerate(iter(self.tokenized_dataset), start=1):
             batch = doc["input_ids"]

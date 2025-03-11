@@ -173,34 +173,34 @@ def _build_shuffle_idx(nb_documents: int, start_index, np_rng):
     return result
 
 
-def get_dataset_list(data_args) -> List["InstructionDatasetAttr"]:
+def get_dataset_list(input, dataset_dir, interleave_probs) -> List["InstructionDatasetAttr"]:
     """
     Map multiple dataset attributes to List["InstructionDatasetAttr"]
     through parameters and the data.json mapping file.
     """
-    if data_args.input is not None:
-        dataset_names = [ds.split("/")[-1].strip() for ds in data_args.input.split(",")]
+    if input is not None:
+        dataset_names = [ds.split("/")[-1].strip() for ds in input.split(",")]
     else:
         dataset_names = []
 
     try:
-        with open(os.path.join(data_args.dataset_dir, DATA_CONFIG), "r") as f:
+        with open(os.path.join(dataset_dir, DATA_CONFIG), "r") as f:
             dataset_info = json.load(f)
     except Exception as err:
         if len(dataset_names) != 0:
             raise ValueError(
-                "Cannot open {} due to {}.".format(os.path.join(data_args.dataset_dir, DATA_CONFIG), str(err))
+                "Cannot open {} due to {}.".format(os.path.join(dataset_dir, DATA_CONFIG), str(err))
             ) from err
         dataset_info = None
 
     if dataset_info is None:
         raise ValueError(
-            "Cannot load {}.".format(os.path.join(data_args.dataset_dir, DATA_CONFIG))
+            "Cannot load {}.".format(os.path.join(dataset_dir, DATA_CONFIG))
         )
 
     # Multiple Dataset Interleaving Probability
-    if data_args.interleave_probs is not None:
-        data_args.interleave_probs = [float(prob.strip()) for prob in data_args.interleave_probs.split(",")]
+    if interleave_probs is not None:
+        interleave_probs = [float(prob.strip()) for prob in interleave_probs.split(",")]
 
     dataset_list: List[InstructionDatasetAttr] = []
     for name in dataset_names:
@@ -226,19 +226,6 @@ def get_dataset_list(data_args) -> List["InstructionDatasetAttr"]:
 
             for column_name in column_names:
                 dataset_attr.set_attr(column_name, dataset_info[name]["columns"])
-
-        if dataset_attr.formatting == "sharegpt" and "tags" in dataset_info[name]:
-            tag_names = (
-                "role_tag",
-                "content_tag",
-                "user_tag",
-                "assistant_tag",
-                "observation_tag",
-                "function_tag",
-                "system_tag",
-            )
-            for tag in tag_names:
-                dataset_attr.set_attr(tag, dataset_info[name]["tags"])
 
         dataset_list.append(dataset_attr)
 
@@ -287,39 +274,33 @@ def greedy_knapsack(numbers: List[int], capacity: int) -> List[List[int]]:
     return knapsacks
 
 
-def check_dataset_info_map(data_args, column_names, raw_datasets, tag_names=None):
-    if len(data_args.map_keys.keys()) > len(column_names):
+def check_dataset_info_map(map_keys, handler_name, column_names, raw_datasets):
+    if len(map_keys.keys()) > len(column_names):
         raise ValueError("Please check map_keys")
 
-    for key in data_args.map_keys.keys():
+    for key in map_keys.keys():
         if key not in column_names:
             raise ValueError(f' {key} is unvalid, Please check map_keys')
 
-    if "AlpacaStyle" in data_args.handler_name:
-        for value in data_args.map_keys.values():
+    if "AlpacaStyle" in handler_name:
+        for value in map_keys.values():
             if value and value not in raw_datasets.format['columns']:
                 raise ValueError(f' {value} is unvalid, Please check map_keys')
 
-    if "SharegptStyle" in data_args.handler_name:
-        if "tags" in data_args.map_keys.keys():
-            for tag_name in data_args.map_keys["tags"].keys():
-                if tag_name not in tag_names:
-                    raise ValueError(f'tag_name {tag_name} is unvalid, Please check map_keys')
 
+def get_handler_dataset_attr(handler_name, dataset_additional_keys, map_keys, raw_datasets):
+    dataset_attr = InstructionDatasetAttr("file", dataset_name=handler_name)
+    dataset_attr.dataset_additional_keys = dataset_additional_keys
 
-def get_handler_dataset_attr(data_args, raw_datasets):
-    dataset_attr = InstructionDatasetAttr("file", dataset_name=data_args.handler_name)
-    dataset_attr.dataset_additional_keys = data_args.dataset_additional_keys
-
-    if "Pairwise" in data_args.handler_name:
+    if "Pairwise" in handler_name:
         setattr(dataset_attr, "ranking", True)
 
-    if "AlpacaStyle" in data_args.handler_name:
+    if "AlpacaStyle" in handler_name:
         dataset_attr.formatting = "alpaca"
         column_names = ["prompt", "query", "response", "history", "system", "chosen", "rejected"]
-        if data_args.map_keys is not None:
-            check_dataset_info_map(data_args, column_names, raw_datasets, None)
-            for column_name, target_name in data_args.map_keys.items():
+        if map_keys is not None:
+            check_dataset_info_map(map_keys, handler_name, column_names, raw_datasets)
+            for column_name, target_name in map_keys.items():
                 setattr(dataset_attr, column_name, target_name)
 
     return dataset_attr
