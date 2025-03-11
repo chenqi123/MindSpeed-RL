@@ -199,13 +199,13 @@ class RayActorGroup:
     def execute_sync_command(self, method_name: str, *args, **kwargs):
         return ray.get(self.execute_async_command(method_name, *args, **kwargs))
 
-    def async_init_transfer_dock(self, td):
+    def async_init_transfer_dock(self, transfer_dock):
         for actor in self.actor_handlers:
-            self.temp_actor_ref_objs.append(actor.init_transfer_dock.remote(td))
+            self.temp_actor_ref_objs.append(actor.init_transfer_dock.remote(transfer_dock))
 
-    def sync_init_transfer_dock(self, td):
+    def sync_init_transfer_dock(self, transfer_dock):
         for actor in self.actor_handlers:
-            ray.get(actor.init_transfer_dock.remote(td))
+            ray.get(actor.init_transfer_dock.remote(transfer_dock))
 
     def wait_all_ref_objs_run_over(self):
         for ref_obj in self.temp_actor_ref_objs:
