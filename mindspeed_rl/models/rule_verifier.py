@@ -245,11 +245,10 @@ def validate_response_structure(processed_str: str) -> bool:
 
         if count != expected_count:
             validation_passed = False
-    print (positions)
+
     misplace_think = positions.get('think_start') > positions.get('think_end') or positions.get('think_end') > positions.get('answer_start')
     misplace_answer = positions.get('answer_start') > positions.get('boxed_start') or positions.get('boxed_start') > positions.get('answer_end')
     missing_format = not processed_str.startswith('<think>') or not processed_str.endswith('</answer>')
-    print (misplace_answer,misplace_think,missing_format)
     if (misplace_think
             or misplace_answer or missing_format):
         validation_passed = False
