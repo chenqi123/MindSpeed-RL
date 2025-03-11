@@ -173,13 +173,13 @@ def _build_shuffle_idx(nb_documents: int, start_index, np_rng):
     return result
 
 
-def get_dataset_list(input, dataset_dir, interleave_probs) -> List["InstructionDatasetAttr"]:
+def get_dataset_list(data_input, dataset_dir, interleave_probs) -> List["InstructionDatasetAttr"]:
     """
     Map multiple dataset attributes to List["InstructionDatasetAttr"]
     through parameters and the data.json mapping file.
     """
-    if input is not None:
-        dataset_names = [ds.split("/")[-1].strip() for ds in input.split(",")]
+    if data_input is not None:
+        dataset_names = [ds.split("/")[-1].strip() for ds in data_input.split(",")]
     else:
         dataset_names = []
 

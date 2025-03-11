@@ -2,9 +2,10 @@
 # Copyright (c) 2025, HUAWEI CORPORATION. All rights reserved.
 
 import time
+from collections import defaultdict
+
 import torch
 import numpy as np
-from collections import defaultdict
 
 from mindspeed_rl.datasets import indexed_dataset
 from mindspeed_rl.datasets.utils import greedy_knapsack

@@ -47,10 +47,10 @@ class IndexedDataset(torch.utils.data.Dataset):
     """
 
     def __init__(
-        self,
-        path_prefix: str,
-        multimodal: bool = False,
-        mmap: bool = True,
+            self,
+            path_prefix: str,
+            multimodal: bool = False,
+            mmap: bool = True,
     ) -> None:
         super().__init__()
         self.path_prefix = None
@@ -63,7 +63,7 @@ class IndexedDataset(torch.utils.data.Dataset):
         self.initialize(path_prefix, multimodal, mmap)
 
     def initialize(
-        self, path_prefix: str, multimodal: bool, mmap: bool
+            self, path_prefix: str, multimodal: bool, mmap: bool
     ) -> None:
         """Initialize the dataset
 
@@ -126,7 +126,7 @@ class IndexedDataset(torch.utils.data.Dataset):
         return len(self.index)
 
     def __getitem__(
-        self, idx: Union[int, numpy.integer, slice]
+            self, idx: Union[int, numpy.integer, slice]
     ) -> Union[numpy.ndarray, Tuple[numpy.ndarray, numpy.ndarray]]:
         """Return from the dataset
 
@@ -519,9 +519,9 @@ class _IndexReader(object):
                 dtype=numpy.int8,
                 count=self.sequence_count,
                 offset=offset
-                + self.sequence_lengths.nbytes
-                + self.sequence_pointers.nbytes
-                + self.document_indices.nbytes,
+                       + self.sequence_lengths.nbytes
+                       + self.sequence_pointers.nbytes
+                       + self.document_indices.nbytes,
             )
 
         if self.sequence_lengths.shape[0] != len(self) or self.sequence_lengths.shape[0] != self.sequence_count \
@@ -557,6 +557,7 @@ class _IndexReader(object):
             self.sequence_lengths[idx],
             self.sequence_modes[idx] if self.sequence_modes is not None else None,
         )
+
 
 class IndexedDatasetBuilder(object):
     """Builder class for the IndexedDataset class
@@ -625,7 +626,8 @@ class IndexedDatasetBuilder(object):
         """
         # Concatenate index
         index = _IndexReader(get_idx_path(path_prefix), multimodal=self.multimodal)
-        assert index.dtype == self.dtype
+        if index.dtype != self.dtype:
+            raise ValueError("index.dtype shoule be equal with dtype.")
 
         offset = len(self.sequence_lengths)
         self.sequence_lengths.extend(index.sequence_lengths)
