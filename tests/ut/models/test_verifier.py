@@ -1,5 +1,5 @@
 # Copyright (c) 2025, HUAWEI CORPORATION.  All rights reserved.
-from mindspeed_rl.models.rule_verifier import qwen_math_equal_subprocess, format_reward, strict_format_reward, reasoning_steps_reward
+from mindspeed_rl.models.rule_verifier import format_reward, strict_format_reward, reasoning_steps_reward
 from tests.test_tools.dist_test import DistributedTest
 
 
