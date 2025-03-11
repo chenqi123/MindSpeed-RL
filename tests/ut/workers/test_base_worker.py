@@ -1,12 +1,13 @@
 # Copyright (c) 2025, HUAWEI CORPORATION. All rights reserved.
+from unittest.mock import patch, MagicMock
+
 import os
 import pytest
 import torch
 
-from unittest.mock import patch, MagicMock
+from mindspeed_rl.workers.base_worker import BaseRayWorker, BaseWorker
 
 from tests.test_tools.dist_test import DistributedTest
-from mindspeed_rl.workers.base_worker import BaseRayWorker, BaseWorker
 
 
 class TestBaseRayWorker(DistributedTest):
