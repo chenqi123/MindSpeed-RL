@@ -35,7 +35,7 @@ from mindspeed_rl.datasets.dict_dataset import trans_batch_to_data_loader
 logger = logging.getLogger(__name__)
 
 
-class RayBaseWorker:
+class BaseRayWorker:
     def __init__(self):
         self._world_size = os.environ.get("WORLD_SIZE", 1)
         self._rank = os.environ.get("RANK", 0)
@@ -75,7 +75,7 @@ class RayBaseWorker:
         return self._master_addr, self._master_port
 
 
-class BaseWorker(RayBaseWorker, ABC):
+class BaseWorker(BaseRayWorker, ABC):
     """基类，封装通用逻辑但保留子类接口和装饰器"""
 
     def __init__(

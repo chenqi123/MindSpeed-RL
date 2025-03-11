@@ -6,10 +6,10 @@ import torch
 from unittest.mock import patch, MagicMock
 
 from tests.test_tools.dist_test import DistributedTest
-from mindspeed_rl.workers.base_worker import RayBaseWorker, BaseWorker
+from mindspeed_rl.workers.base_worker import BaseRayWorker, BaseWorker
 
 
-class TestRayBaseWorker(DistributedTest):
+class TestBaseRayWorker(DistributedTest):
     world_size = 1 
 
     @pytest.fixture(autouse=True)
@@ -31,7 +31,7 @@ class TestRayBaseWorker(DistributedTest):
     @patch("ray.get_runtime_context")
     def test_init_without_localhost(self, mock_get_runtime_context, mock_ray_context):
         mock_get_runtime_context.return_value = mock_ray_context
-        worker = RayBaseWorker()
+        worker = BaseRayWorker()
 
         assert os.environ["MASTER_ADDR"] == "1234"
         assert os.environ["MASTER_PORT"] == "1234"
@@ -40,20 +40,20 @@ class TestRayBaseWorker(DistributedTest):
     @patch("ray.get_runtime_context")
     def test_world_size(self, mock_get_runtime_context, mock_ray_context):
         mock_get_runtime_context.return_value = mock_ray_context
-        worker = RayBaseWorker()
+        worker = BaseRayWorker()
         assert worker.world_size == worker._world_size
 
     @patch("ray.get_runtime_context")
     def test_rank(self, mock_get_runtime_context, mock_ray_context):
         mock_get_runtime_context.return_value = mock_ray_context
-        worker = RayBaseWorker()
+        worker = BaseRayWorker()
         assert worker.rank == worker._rank
 
 
     @patch("ray.get_runtime_context")
     def test_get_master_addr_port(self, mock_get_runtime_context, mock_ray_context):
         mock_get_runtime_context.return_value = mock_ray_context
-        worker = RayBaseWorker()
+        worker = BaseRayWorker()
         addr, port = worker.get_master_addr_port()
         assert addr == worker._master_addr
         assert port == worker._master_port
@@ -82,8 +82,8 @@ class TestBaseWorker(DistributedTest):
 
     @patch('os.environ')
     @patch('mindspeed_rl.workers.base_worker.set_parallel_state')
-    @patch('mindspeed_rl.workers.base_worker.RayBaseWorker.__init__')
-    def test_init(self, mock_RayBaseWorker, mock_set_parallel_state, mock_os_environ, setUp):
+    @patch('mindspeed_rl.workers.base_worker.BaseRayWorker.__init__')
+    def test_init(self, mock_BaseRayWorker, mock_set_parallel_state, mock_os_environ, setUp):
         mock_os_environ.__setitem__.side_effect = lambda k, v: None
         mock_os_environ.get.return_value = '0'
         
@@ -106,7 +106,7 @@ class TestBaseWorker(DistributedTest):
 
         mock_os_environ.__setitem__.assert_called_once_with('CUDA_DEVICE_MAX_CONNECTIONS', '1')
 
-        mock_RayBaseWorker.assert_called_once()
+        mock_BaseRayWorker.assert_called_once()
         mock_set_parallel_state.assert_called_once()
 
         assert worker.parallel_state == self.parallel_state
@@ -114,12 +114,12 @@ class TestBaseWorker(DistributedTest):
         assert worker.get_model == self.get_model
 
 
-    @patch('mindspeed_rl.workers.base_worker.RayBaseWorker.__init__')
+    @patch('mindspeed_rl.workers.base_worker.BaseRayWorker.__init__')
     @patch('mindspeed_rl.workers.base_worker.logger.info')
     @patch('mindspeed_rl.workers.base_worker.ray.get_runtime_context')
     @patch('os.getenv')
     def test_setup_distributed_rank(self, mock_os_getenv, mock_get_runtime_context,
-                                    mock_logger, mock_RayBaseWorker, setUp):
+                                    mock_logger, mock_BaseRayWorker, setUp):
         mock_os_getenv.return_value = 1
         mock_get_runtime_context.return_value = MagicMock(return_value=MagicMock(return_value={'NPU': [1]}))
 
@@ -146,11 +146,11 @@ class TestBaseWorker(DistributedTest):
     @patch('torch.cuda.current_device')
     @patch('mindspeed_rl.workers.base_worker.trans_batch_to_data_loader')
     @patch('torch.distributed.broadcast')
-    @patch('mindspeed_rl.workers.base_worker.RayBaseWorker.__init__')
+    @patch('mindspeed_rl.workers.base_worker.BaseRayWorker.__init__')
     @patch('mindspeed_rl.workers.base_worker.get_pipeline_model_parallel_rank')
     @patch('mindspeed_rl.workers.base_worker.get_tensor_model_parallel_rank')
     @patch('torch.distributed.barrier')
-    def test_dispatch_transfer_dock_data(self, mock_barrier, mock_get_tp, mock_get_pp, mock_RayBaseWorker,
+    def test_dispatch_transfer_dock_data(self, mock_barrier, mock_get_tp, mock_get_pp, mock_BaseRayWorker,
                                          mock_broadcast, mock_data_load, mock_cuda, setUp):
         mock_get_tp.return_value = 1
         mock_get_pp.return_value = 1
@@ -188,8 +188,8 @@ class TestBaseWorker(DistributedTest):
         assert result_1 == 1
 
 
-    @patch('mindspeed_rl.workers.base_worker.RayBaseWorker.__init__')
-    def test_truncate_rows(self, mock_RayBaseWorker, setUp):
+    @patch('mindspeed_rl.workers.base_worker.BaseRayWorker.__init__')
+    def test_truncate_rows(self, mock_BaseRayWorker, setUp):
         tensor = torch.tensor([[1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11, 12]])
         index_tensor = torch.tensor([[2], [3], [1]])
         expected_output = [torch.tensor([1, 2]), torch.tensor([5, 6, 7]), torch.tensor([9])]
