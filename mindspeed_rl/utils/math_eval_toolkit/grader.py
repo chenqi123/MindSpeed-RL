@@ -287,8 +287,8 @@ def symbolic_equal(a, b):
             _b = b.applyfunc(lambda x: round(x, 3))
             if _a.equals(_b):
                 return True
-    except:
-        pass
+    except Exception as e:
+        print(f"Unexpected error while comparing shape of {a} and {b}: {e}")
     return False
 
 
