@@ -10,6 +10,8 @@ from mindspeed_rl.datasets.templates import TEMPLATES_DIR
 class MegatronConfig(BaseConfig):
     '''
     Model configuration class.
+    Initialize model configuration from the provided config dictionary.
+    All instance attributes are initialized using the dictionary keys.
 
     models_parameters:
     use_mcore_models: Whether to use MCore models (default: False)
@@ -33,6 +35,7 @@ class MegatronConfig(BaseConfig):
     num_query_groups: Number of query groups (default: 1)
     make_vocab_size_divisible_by: Divisibility constraint for vocab size (default: 128)
     padded_vocab_size: Padded vocabulary size (default: None)
+    add_qkv_bias: Enable bias only in the QKV linear layers (default: False)
     disable_bias_linear: Whether to disable bias in the linear layer (default: False)
     attention_dropout: Dropout rate for attention (default: 0.1)
     init_method_std: Standard deviation for initialization (default: 0.02)
@@ -72,6 +75,7 @@ class MegatronConfig(BaseConfig):
     micro_batch_size: Micro batch size for actor rollout (default: 1)
     tensor_model_parallel_size: Size of tensor model parallelism (default: 1)
     pipeline_model_parallel_size: Size of pipeline model parallelism (default: 1)
+    expert_model_parallel_size: Degree of expert model parallelism (default: 1)
     lr: Learning rate (default: None)
     lr_decay_style: Learning rate decay style (default: 'linear')
     min_lr: Minimum learning rate (default: 0.0)
@@ -108,6 +112,16 @@ class MegatronConfig(BaseConfig):
         Make sure EP and CP aren't used with this option enabled with this option enabled (default: False)
     log_interval: Report loss and timing interval (default: 100)
     load_checkpoint_loosely: Enable loading checkpoint not strictly (default: False)
+    ddp_bucket_size: Bucket size for data-parallel communication (default: None)
+    no_check_for_nan_in_loss_and_grad: no check for NaNs in loss and grad (default: False)
+    overlap_grad_reduce: If set, overlap DDP grad reduce (default: False)
+    accumulate_allreduce_grads_in_fp32: Gradient accumulation and all-reduce in fp32 (default: False)
+    pretrained_checkpoint: Directory containing a pretrained model checkp oint for finetuning (default: None)
+    moe_router_topk: Number of experts to route to for each token (default: 2)
+    num_experts: Number of Experts in MoE (None means no MoE) (default: None)
+    kv_channels: Projection weights dimension in multi-head attention. This is set to args.hidden_size //
+         args.num_attention_heads if not provided (default: None)
+    num_layer_list: a list of number of layers, seperated by comma; e.g., 4,4,4,4 (default: None)
     dataset_additional_keys: Additional keys need to be add from dataset (default: [])
 
     inference_parameters:
@@ -116,10 +130,7 @@ class MegatronConfig(BaseConfig):
 
     def __init__(self, training_config: Dict, model_config: Dict):
         '''
-        Initialize model configuration from the provided config dictionary.
-        All instance attributes are initialized using the dictionary keys.
-
-        :param config_dict: Dictionary containing the configuration parameters
+        param config_dict: Dictionary containing the configuration parameters
         '''
         # Default values can still be defined if no config is provided
         self.use_mcore_models = False
@@ -145,6 +156,7 @@ class MegatronConfig(BaseConfig):
 
         self.make_vocab_size_divisible_by = 128
         self.padded_vocab_size = None
+        self.add_qkv_bias = False
         self.disable_bias_linear = False
         self.attention_dropout = 0.1
         self.init_method_std = 0.02
@@ -179,6 +191,7 @@ class MegatronConfig(BaseConfig):
         self.micro_batch_size = None
         self.tensor_model_parallel_size = 1
         self.pipeline_model_parallel_size = 1
+        self.expert_model_parallel_size = 1
         self.lr = None
         self.lr_decay_style = 'linear'
         self.min_lr = 0.0
@@ -187,7 +200,7 @@ class MegatronConfig(BaseConfig):
         self.clip_grad = 1.0
         self.adam_beta1 = 0.9
         self.adam_beta2 = 0.999
-        self.initial_loss_scale = 2**32
+        self.initial_loss_scale = 2 ** 32
         self.finetune = False
         self.load = None
         self.save = None
@@ -216,7 +229,17 @@ class MegatronConfig(BaseConfig):
         self.seed = 1234
         self.vocab_extra_ids = 0
         self.algorithm = None
-        self.n_samples_per_prompt = 1
+        self.add_qkv_bias = False
+        self.ddp_bucket_size = None
+        self.no_check_for_nan_in_loss_and_grad = False
+        self.overlap_grad_reduce = False
+        self.accumulate_allreduce_grads_in_fp32 = False
+        self.pretrained_checkpoint = None
+
+        self.moe_router_topk = 2
+        self.num_experts = None
+        self.kv_channels = None
+        self.num_layer_list = None
         self.dataset_additional_keys = []
 
         self.update(training_config, model_config)
