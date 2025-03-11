@@ -60,6 +60,8 @@ class TestRayBaseWorker(DistributedTest):
 
 
 class TestBaseWorker(DistributedTest):
+    world_size = 1 
+    
     @pytest.fixture
     def setUp(self):
         self.megatron_config = MagicMock()
