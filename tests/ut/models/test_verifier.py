@@ -3,9 +3,9 @@ from mindspeed_rl.models.rule_verifier import format_reward, strict_format_rewar
 from tests.test_tools.dist_test import DistributedTest
 
 
-class TestLogger(DistributedTest):
+class TestVerifier(DistributedTest):
 
-    def test_log_format(self):
+    def test_verifier(self):
         """测试日志格式"""
         text = ["""<think>\nFirst, we use the property of a parallelogram that opposite sides are equal in length. 
         Therefore, we have:\n\\[AB = CD \\quad \\text{and} \\quad BC = AD\\]\n\nFrom the given measurements:\n\\
