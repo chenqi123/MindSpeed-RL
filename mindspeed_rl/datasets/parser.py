@@ -27,20 +27,10 @@ class InstructionDatasetAttr:
     query: Optional[str] = "input"
     response: Optional[str] = "output"
     history: Optional[str] = None
-    """ columns for the sharegpt format """
-    messages: Optional[str] = "conversations"
-    tools: Optional[str] = None
+
     """ columns for the pairwise dataset """
     chosen: Optional[str] = "chosen"
     rejected: Optional[str] = "rejected"
-    """ tags for the sharegpt format """
-    role_tag: Optional[str] = "from"
-    content_tag: Optional[str] = "value"
-    user_tag: Optional[str] = "human"
-    assistant_tag: Optional[str] = "gpt"
-    observation_tag: Optional[str] = "observation"
-    function_tag: Optional[str] = "function_call"
-    system_tag: Optional[str] = "system"
 
     def set_attr(self, key: str, obj: Dict[str, Any], default: Optional[Any] = None) -> None:
         setattr(self, key, obj.get(key, default))
