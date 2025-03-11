@@ -27,13 +27,13 @@ class TestRayBaseWorker(DistributedTest):
         return mock_context
 
 
-    @patch.dict(os.environ, {"MASTER_ADDR": "192.168.1.1", "MASTER_PORT": "1234"})
+    @patch.dict(os.environ, {"MASTER_ADDR": "1234", "MASTER_PORT": "1234"})
     @patch("ray.get_runtime_context")
     def test_init_without_localhost(self, mock_get_runtime_context, mock_ray_context):
         mock_get_runtime_context.return_value = mock_ray_context
         worker = RayBaseWorker()
 
-        assert os.environ["MASTER_ADDR"] == "192.168.1.1"
+        assert os.environ["MASTER_ADDR"] == "1234"
         assert os.environ["MASTER_PORT"] == "1234"
 
 
