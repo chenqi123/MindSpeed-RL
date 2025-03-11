@@ -1,5 +1,5 @@
 # Copyright (c) 2025, HUAWEI CORPORATION.  All rights reserved.
-from mindspeed_rl.models.rule_verifier import format_reward, strict_format_reward, reasoning_steps_reward
+from mindspeed_rl.models.rule_verifier import qwen_math_equal_subprocess, format_reward, strict_format_reward, reasoning_steps_reward
 from tests.test_tools.dist_test import DistributedTest
 
 
@@ -17,7 +17,9 @@ class TestLogger(DistributedTest):
         17 \\times 2 = 34\\]\n\nTherefore, the product of \\(x\\) and \\(y\\) is \\(\\boxed{34}\\).</answer>"""]
 
         label = ['34']
+        model_output = ['34']
 
+        assert qwen_math_equal_subprocess(model_output[0],label[0]), 'qwen_math_equal_subprocess failed'
         assert format_reward(text) == [1.0], "format_reward failed"
         assert strict_format_reward(text) == [1.0], "strict_format_verifier failed"
         assert reasoning_steps_reward(text) == [1.0], "strict_format_verifier failed"
