@@ -45,11 +45,14 @@ def get_rl_resource_by_worker_type(rl_config: RLConfig, worker: Type[BaseWorker]
           ReferenceWorker.__ray_actor_class__.__name__):
         return rl_config.reference_resource
     else:
-        assert False
+        return None
 
 
 def get_npu_deployment(rl_config: RLConfig, worker: Type[BaseWorker]):
-    return get_rl_resource_by_worker_type(rl_config, worker).num_npus
+    resource = get_rl_resource_by_worker_type(rl_config, worker)
+    if resource is None:
+        return 1
+    return resource.num_npus
 
 
 class RayActorGroup:
