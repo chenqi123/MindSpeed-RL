@@ -1,10 +1,10 @@
 # Copyright (c) 2025, HUAWEI CORPORATION.  All rights reserved.
 import re
-import regex
 import multiprocessing
 from math import isclose
 from typing import Union
 
+import regex
 from sympy import simplify, N
 from sympy.parsing.sympy_parser import parse_expr
 from sympy.parsing.latex import parse_latex
@@ -29,15 +29,17 @@ def parse_digits(num):
     num = regex.sub(",", "", str(num))
     try:
         return float(num)
-    except:
+    except ValueError as e:
+        print(f"ValueError: {e}")
         if num.endswith("%"):
             num = num[:-1]
             if num.endswith("\\"):
                 num = num[:-1]
             try:
                 return float(num) / 100
-            except:
-                pass
+            except Exception as e:
+                print(f"Unexpected error: {e}")
+                return None
     return None
 
 
@@ -53,7 +55,7 @@ def str_to_pmatrix(input_str):
 
     for m in matrix_str:
         m = m.strip("{}")
-        pmatrix = r"\begin{pmatrix}" + m.replace(",", "\\") + r"\end{pmatrix}"
+        pmatrix = "".join([r"\begin{pmatrix}", m.replace(",", "\\"), r"\end{pmatrix}"])
         pmatrix_list.append(pmatrix)
 
     return ", ".join(pmatrix_list)
@@ -98,11 +100,12 @@ def math_equal(
                     else:
                         if item == prediction:
                             return True
-                except Exception:
+                except Exception as e:
+                    print(f"Unexpected error: {e}")
                     continue
             return False
-    except:
-        pass
+    except Exception as e:
+        print(f"Unexpected error: {e}")
 
     if not prediction and prediction not in [0, False]:
         return False
@@ -114,15 +117,9 @@ def math_equal(
         reference = str_to_pmatrix(reference)
 
     pred_str, ref_str = prediction, reference
-    if (
-        prediction.startswith("[")
-        and prediction.endswith("]")
-        and not reference.startswith("(")
-    ) or (
-        prediction.startswith("(")
-        and prediction.endswith(")")
-        and not reference.startswith("[")
-    ):
+    pred_start_with_enclose1 = prediction.startswith("[") and prediction.endswith("]") and not reference.startswith("(")
+    pred_start_with_enclose2 = prediction.startswith("(") and prediction.endswith(")")  and not reference.startswith("[")
+    if pred_start_with_enclose1 or pred_start_with_enclose2:
         pred_str = pred_str.strip("[]()")
         ref_str = ref_str.strip("[]()")
     for s in ["{", "}", "(", ")"]:
@@ -147,22 +144,19 @@ def math_equal(
                 ]
             ):
                 return True
-    if (
-        (
-            prediction.startswith("\\begin{pmatrix}")
-            or prediction.startswith("\\begin{bmatrix}")
-        )
-        and (
+    check_pred_format = (prediction.startswith("\\begin{pmatrix}")
+            or prediction.startswith("\\begin{bmatrix}")) and (
             prediction.endswith("\\end{pmatrix}")
             or prediction.endswith("\\end{bmatrix}")
         )
-        and (
-            reference.startswith("\\begin{pmatrix}")
+    check_ref_format = (reference.startswith("\\begin{pmatrix}")
             or reference.startswith("\\begin{bmatrix}")
-        )
-        and (
+        ) and (
             reference.endswith("\\end{pmatrix}") or reference.endswith("\\end{bmatrix}")
         )
+    if (
+        check_pred_format
+        and check_ref_format
     ):
         pred_lines = [
             line.strip()

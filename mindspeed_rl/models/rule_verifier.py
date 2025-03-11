@@ -246,13 +246,11 @@ def validate_response_structure(processed_str: str) -> bool:
         if count != expected_count:
             validation_passed = False
 
-    if (positions['think_start'] > positions['think_end'] or
-            positions['think_end'] > positions['answer_start'] or
-            positions['answer_start'] > positions['boxed_start'] or
-            positions['boxed_start'] > positions['answer_end'] or
-            not processed_str.startswith('<think>') or
-            not processed_str.endswith('</answer>')
-    ):
+    misplace_think = positions['think_start'] > positions['think_end'] or positions['think_end'] > positions['answer_start']
+    misplace_answer = positions['answer_start'] > positions['answer_end'] or positions['answer_end'] > positions['think_end']
+    missing_format = not processed_str.startswith('<think>') or not processed_str.endswith('</answer>')
+    if (misplace_think
+            or misplace_answer or missing_format):
         validation_passed = False
     else:
         pass
@@ -312,7 +310,7 @@ def _test_rule_verifier():
     17 \\times 2 = 34\\]\n\nTherefore, the product of \\(x\\) and \\(y\\) is \\(\\boxed{34}\\).</answer>"""]
 
     label = ['34']
-    #print('reward_verifier=', preprocess_box_response_for_qwen_prompt(text, label))
+    print('reward_verifier=', preprocess_box_response_for_qwen_prompt(text, label))
     print('format_verifier=', format_reward(text))
     print('strict_format_verifier=', strict_format_reward(text))
     print('step_verifier=', reasoning_steps_reward(text))
