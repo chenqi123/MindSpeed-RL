@@ -37,8 +37,8 @@ def parse_digits(num):
                 num = num[:-1]
             try:
                 return float(num) / 100
-            except Exception as e:
-                print(f"Unexpected error: {e}")
+            except Exception as exc:
+                print(f"Unexpected error: {exc}")
                 return None
     return None
 
@@ -118,7 +118,7 @@ def math_equal(
 
     pred_str, ref_str = prediction, reference
     pred_start_with_enclose1 = prediction.startswith("[") and prediction.endswith("]") and not reference.startswith("(")
-    pred_start_with_enclose2 = prediction.startswith("(") and prediction.endswith(")")  and not reference.startswith("[")
+    pred_start_with_enclose2 = prediction.startswith("(") and prediction.endswith(")") and not reference.startswith("[")
     if pred_start_with_enclose1 or pred_start_with_enclose2:
         pred_str = pred_str.strip("[]()")
         ref_str = ref_str.strip("[]()")
@@ -160,16 +160,12 @@ def math_equal(
     ):
         pred_lines = [
             line.strip()
-            for line in prediction[
-                len("\\begin{pmatrix}") : -len("\\end{pmatrix}")
-            ].split("\\\\")
+            for line in prediction[len("\\begin{pmatrix}"): -len("\\end{pmatrix}")].split("\\\\")
             if line.strip()
         ]
         ref_lines = [
             line.strip()
-            for line in reference[
-                len("\\begin{pmatrix}") : -len("\\end{pmatrix}")
-            ].split("\\\\")
+            for line in reference[len("\\begin{pmatrix}"): -len("\\end{pmatrix}")].split("\\\\")
             if line.strip()
         ]
         matched = True
@@ -249,10 +245,12 @@ def symbolic_equal(a, b):
         for f in [parse_latex, parse_expr, latex2sympy]:
             try:
                 return f(s.replace("\\\\", "\\"))
-            except:
+            except Exception as e:
+                print(f"Unexpected error while evaluating {s} {e}")
                 try:
                     return f(s)
-                except:
+                except Exception as e1:
+                    print(f"Unexpected error while returning {s} {e1}")
                     pass
         return s
 
@@ -262,25 +260,25 @@ def symbolic_equal(a, b):
     try:
         if str(a) == str(b) or a == b:
             return True
-    except:
-        pass
+    except Exception as e:
+        print(f"Unexpected error: {e}")
 
     try:
         if a.equals(b) or simplify(a - b) == 0:
             return True
-    except:
-        pass
+    except ValueError as e:
+        print(f"ValueError: {e}")
 
     try:
         if (abs(a.lhs - a.rhs)).equals(abs(b.lhs - b.rhs)):
             return True
-    except:
-        pass
-
+    except Exception as e:
+        print(f"Unexpected error while comparing {a} and {b}: {e}")
     try:
         if numeric_equal(float(N(a)), float(N(b))):
             return True
-    except:
+    except ValueError as e:
+        print(f"ValueError: {e}")
         pass
 
     try:

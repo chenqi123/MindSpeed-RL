@@ -88,7 +88,6 @@ def verifier(responses, data, config, infos=None):
         if fun_verifier not in rule_verifier_function:
             continue
         score = rule_verifier_function[fun_verifier](sequences=responses, answers=labels)
-        # metrics[f"grpo/{fun_verifier}_rewards/mean"] = sum(score) / max(len(score), 1)
         scores = [all_score + tmp_score * verifier_weight[idx]
                   for all_score, tmp_score in zip(scores, score)]
 
@@ -246,8 +245,8 @@ def validate_response_structure(processed_str: str) -> bool:
         if count != expected_count:
             validation_passed = False
 
-    misplace_think = positions['think_start'] > positions['think_end'] or positions['think_end'] > positions['answer_start']
-    misplace_answer = positions['answer_start'] > positions['answer_end'] or positions['answer_end'] > positions['think_end']
+    misplace_think = positions.get('think_start') > positions.get('think_end') or positions.get('think_end') > positions.get('answer_start')
+    misplace_answer = positions.get('answer_start') > positions.get('answer_end') or positions.get('answer_end') > positions.get('think_end')
     missing_format = not processed_str.startswith('<think>') or not processed_str.endswith('</answer>')
     if (misplace_think
             or misplace_answer or missing_format):
