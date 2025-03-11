@@ -151,7 +151,7 @@ class BaseWorker(RayBaseWorker, ABC):
         worker需要设置td（数据队列）后才可以使用，这里添加判断
         """
         if self._td is None:
-            raise ValueError("Transfer Dock is none,initialize first")
+            raise ValueError("Transfer Dock is not initialize")
         return self._td
 
     @td.setter
@@ -159,7 +159,7 @@ class BaseWorker(RayBaseWorker, ABC):
         self._td = value
 
     def empty_cache(self):
-        """GPU 缓存清理（可被子类重写）"""
+        """Clear GPU cache (can be overridden by subclasses)"""
         torch.cuda.empty_cache()
 
     def dispatch_transfer_dock_data(self, experience_consumer_stage,

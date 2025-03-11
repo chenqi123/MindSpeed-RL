@@ -4,6 +4,7 @@ import pytest
 import torch
 
 from unittest.mock import patch, MagicMock
+
 from tests.test_tools.dist_test import DistributedTest
 from mindspeed_rl.workers.base_worker import RayBaseWorker, BaseWorker
 
@@ -12,7 +13,7 @@ class TestRayBaseWorker(DistributedTest):
     world_size = 1 
 
     @pytest.fixture(autouse=True)
-    def setup_env(self):
+    def setup_environment(self):
         os.environ.pop("WORLD_SIZE", None)
         os.environ.pop("RANK", None)
         os.environ.pop("MASTER_ADDR", None)
@@ -26,7 +27,7 @@ class TestRayBaseWorker(DistributedTest):
         return mock_context
 
 
-    @patch.dict("os.environ", {"MASTER_ADDR": "192.168.1.1", "MASTER_PORT": "1234"})
+    @patch.dict(os.environ, {"MASTER_ADDR": "192.168.1.1", "MASTER_PORT": "1234"})
     @patch("ray.get_runtime_context")
     def test_init_without_localhost(self, mock_get_runtime_context, mock_ray_context):
         mock_get_runtime_context.return_value = mock_ray_context
@@ -115,10 +116,10 @@ class TestBaseWorker(DistributedTest):
     @patch('mindspeed_rl.workers.base_worker.logger.info')
     @patch('mindspeed_rl.workers.base_worker.ray.get_runtime_context')
     @patch('os.getenv')
-    def test_setup_distributed_rank(self, mock_os_getenv, 
-                                    mock_get_runtime_context ,mock_logger, mock_RayBaseWorker, setUp):
+    def test_setup_distributed_rank(self, mock_os_getenv, mock_get_runtime_context,
+                                    mock_logger, mock_RayBaseWorker, setUp):
         mock_os_getenv.return_value = 1
-        mock_get_runtime_context.return_value = MagicMock(return_value = MagicMock(return_value={'NPU': [1]}))
+        mock_get_runtime_context.return_value = MagicMock(return_value=MagicMock(return_value={'NPU': [1]}))
 
         worker = BaseWorker(
             megatron_config=self.megatron_config,
@@ -147,8 +148,8 @@ class TestBaseWorker(DistributedTest):
     @patch('mindspeed_rl.workers.base_worker.get_pipeline_model_parallel_rank')
     @patch('mindspeed_rl.workers.base_worker.get_tensor_model_parallel_rank')
     @patch('torch.distributed.barrier')
-    def test_dispatch_transfer_dock_data(self, mock_barrier, mock_get_tp,
-                                         mock_get_pp, mock_RayBaseWorker, mock_broadcast, mock_data_load, mock_cuda, setUp):
+    def test_dispatch_transfer_dock_data(self, mock_barrier, mock_get_tp, mock_get_pp, mock_RayBaseWorker,
+                                         mock_broadcast, mock_data_load, mock_cuda, setUp):
         mock_get_tp.return_value = 1
         mock_get_pp.return_value = 1
         mock_data_load.return_value = 1
