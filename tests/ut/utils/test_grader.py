@@ -12,3 +12,8 @@ class TestGrader(DistributedTest):
         pred = "x+1"
         res = math_equal(pred, gt, timeout=True)
         assert res is False, "math equal failed"
+        assert math_equal("x+1", "x+1", timeout=True) is True
+        assert math_equal("x+1", "x+2", timeout=True) is False
+        assert math_equal("1", "1.0", timeout=True) is True
+        assert math_equal("1", "1.0001", timeout=True) is True
+        assert math_equal("1", "1.1", timeout=True) is False

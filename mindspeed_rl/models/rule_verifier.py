@@ -11,6 +11,16 @@ from mindspeed_rl.utils.math_eval_toolkit.parser import extract_answer
 logger = Loggers()
 
 
+def _math_worker(q, prediction, reference):
+    result = math_equal(prediction=prediction, reference=reference, timeout=False)
+    q.put(result)
+
+
+def _extract_worker(q, model_output):
+    result = extract_answer(pred_str=model_output, data_name="math")
+    q.put(result)
+
+
 def compute_verifier_score(batch, config, n_samples_per_prompt):
     tokenizer = AutoTokenizer.from_pretrained(config.tokenizer_name_or_path, trust_remote_code=True)
     tokenizer.eos_token = tokenizer.decode(tokenizer.eos_token_id, skip_special_tokens=True)
@@ -96,12 +106,10 @@ def verifier(responses, data, config, infos=None):
 
 
 def qwen_math_equal_subprocess(prediction, reference, timeout_seconds=10):
-    def worker(q, prediction, reference):
-        result = math_equal(prediction=prediction, reference=reference, timeout=False)
-        q.put(result)
+
 
     q = Queue()
-    p = Process(target=worker, args=(q, prediction, reference))
+    p = Process(target=_math_worker, args=(q, prediction, reference))
     p.start()
 
     p.join(timeout=timeout_seconds)
@@ -118,12 +126,9 @@ def qwen_math_equal_subprocess(prediction, reference, timeout_seconds=10):
 
 
 def extract_answer_subprocess(model_output, timeout_seconds=10):
-    def worker(q, model_output):
-        result = extract_answer(pred_str=model_output, data_name="math")
-        q.put(result)
 
     q = Queue()
-    p = Process(target=worker, args=(q, model_output))
+    p = Process(target=_extract_worker, args=(q, model_output))
     p.start()
 
     p.join(timeout=timeout_seconds)

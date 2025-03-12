@@ -11,7 +11,7 @@ from sympy.parsing.latex import parse_latex
 from latex2sympy2 import latex2sympy
 
 
-def choice_answer_clean(pred: str):
+def choice_answer_clean_grader(pred: str):
     pred = pred.strip("\n").rstrip(".").rstrip("/").strip(" ").lstrip(":")
 
     tmp = re.findall(r"\b(A|B|C|D|E)\b", pred.upper())
@@ -79,7 +79,7 @@ def math_equal(
         return True
     if (
         reference in ["A", "B", "C", "D", "E"]
-        and choice_answer_clean(prediction) == reference
+        and choice_answer_clean_grader(prediction) == reference
     ):
         return True
 
@@ -100,8 +100,8 @@ def math_equal(
                     else:
                         if item == prediction:
                             return True
-                except Exception as e:
-                    print(f"Unexpected error: {e}")
+                except Exception as ex1:
+                    print(f"Unexpected error: {ex1}")
                     continue
             return False
     except Exception as e:
@@ -242,7 +242,7 @@ def numeric_equal(prediction: float, reference: float):
 
 def symbolic_equal(a, b):
     def _parse(s):
-        for f in [parse_latex, parse_expr, latex2sympy]:
+        for f in [parse_expr, parse_latex, latex2sympy]:
             try:
                 return f(s.replace("\\\\", "\\"))
             except Exception as e:
@@ -267,7 +267,7 @@ def symbolic_equal(a, b):
         if a.equals(b) or simplify(a - b) == 0:
             return True
     except ValueError as e:
-        print(f"ValueError: {e}")
+        print(f"ValueError: equal {e}")
 
     try:
         if (abs(a.lhs - a.rhs)).equals(abs(b.lhs - b.rhs)):
@@ -277,9 +277,8 @@ def symbolic_equal(a, b):
     try:
         if numeric_equal(float(N(a)), float(N(b))):
             return True
-    except ValueError as e:
-        print(f"ValueError: {e}")
-        pass
+    except Exception as e:
+        print(f"Unexpected error {e}")
 
     try:
         if a.shape == b.shape:
@@ -310,3 +309,5 @@ def call_with_timeout(func, *args, timeout=1, **kwargs):
         return False
 
     return output_queue.get()
+
+
