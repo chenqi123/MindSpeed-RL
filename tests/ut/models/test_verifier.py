@@ -19,7 +19,7 @@ class TestVerifier(DistributedTest):
         label = ['34']
         model_output = ['34']
 
-        assert qwen_math_equal_subprocess(model_output[0],label[0]), "qwen_math_equal_subprocess failed"
+        assert qwen_math_equal_subprocess(model_output[0], label[0]), "qwen_math_equal_subprocess failed"
         assert format_reward(text) == [1.0], "format_reward failed"
         assert strict_format_reward(text) == [1.0], "strict_format_verifier failed"
         assert reasoning_steps_reward(text) == [1.0], "strict_format_verifier failed"
