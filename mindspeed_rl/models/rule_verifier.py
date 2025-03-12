@@ -91,9 +91,9 @@ def verifier(responses, data, config, infos=None):
 
     #
     verifier_function = config.verifier_function if hasattr(
-        config.verifier_function, "verifier_function") else ["acc"]
+        config, "verifier_function") else ["acc"]
     verifier_weight = config.verifier_weight if hasattr(
-        config.verifier_weight, "verifier_weight") else [1.0]
+        config, "verifier_weight") else [1.0]
 
     for idx, fun_verifier in enumerate(verifier_function):
         if fun_verifier not in rule_verifier_function:
