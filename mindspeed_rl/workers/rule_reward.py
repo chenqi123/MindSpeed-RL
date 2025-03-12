@@ -8,7 +8,7 @@ from mindspeed_rl.models.rule_verifier import compute_verifier_score
 from mindspeed_rl.utils.loggers import Loggers
 from mindspeed_rl.config_cls.megatron_config import MegatronConfig
 
-logger = Loggers("RuleReward")
+logger = Loggers("rule_reward")
 
 
 @ray.remote(num_cpus=0.1)
