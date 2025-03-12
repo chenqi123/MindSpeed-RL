@@ -1,11 +1,12 @@
 # coding=utf-8
 # Copyright (c) 2025, HUAWEI CORPORATION. All rights reserved.
+from typing import Optional, Any, Callable, List
 
 import os
 import random
 import torch
 import numpy as np
-
+from datasets import interleave_datasets, load_dataset, load_from_disk
 
 def cyclic_iter(iter):
     while True:
@@ -100,7 +101,7 @@ def _build_index_mappings(
         nb_documents,
         num_samples: int,
         seed,
-        full_shuffle_instruction_dataset,
+        full_shuffle_dataset,
         parallel_state
 ):
     """
@@ -131,7 +132,7 @@ def _build_index_mappings(
                 shuffle_idx.extend(new_document_ids.tolist())
                 epoch += 1
 
-            if full_shuffle_instruction_dataset:
+            if full_shuffle_dataset:
                 random.shuffle(shuffle_idx)
 
             np.save(shuffle_idx_filename, shuffle_idx, allow_pickle=True)
