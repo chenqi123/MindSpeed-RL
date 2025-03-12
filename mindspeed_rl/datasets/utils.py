@@ -6,7 +6,6 @@ import os
 import random
 import torch
 import numpy as np
-from datasets import interleave_datasets, load_dataset, load_from_disk
 
 def cyclic_iter(iter):
     while True:
