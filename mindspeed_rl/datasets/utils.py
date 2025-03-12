@@ -172,6 +172,7 @@ def _build_shuffle_idx(nb_documents: int, start_index, np_rng):
     np_rng.shuffle(result)
     return result
 
+
 @dataclass
 class InstructionDatasetAttr:
     r"""
@@ -201,6 +202,7 @@ class InstructionDatasetAttr:
 
     def set_attr(self, key: str, obj: Dict[str, Any], default: Optional[Any] = None) -> None:
         setattr(self, key, obj.get(key, default))
+
 
 def get_dataset_list(data_input, dataset_dir, interleave_probs) -> List["InstructionDatasetAttr"]:
     """
