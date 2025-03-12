@@ -3,7 +3,8 @@
 
 import numpy as np
 
-from mindspeed_rl.datasets.prompt_dataset import PromptDataset, build_prompt_data_loader
+from mindspeed_rl.datasets.prompt_dataset import PromptDataset
+from mindspeed_rl.datasets.dataloader import PromptDataLoader
 from mindspeed_rl.utils.tokenizer import get_tokenizer
 
 from tests.test_tools.dist_test import DistributedTest
@@ -22,7 +23,6 @@ class TestPromptDataset(DistributedTest):
         dummy_config.full_shuffle_instruction_dataset = False
         dummy_config.no_shuffle = True
         dummy_config.global_batch_size = 1
-
         documents = np.arange(start=0, stop=52002, step=1, dtype=np.int32)
         dataset = PromptDataset(
             data_prefix=packed_data_prefix,
@@ -33,7 +33,7 @@ class TestPromptDataset(DistributedTest):
             documents=documents,
             args=dummy_config,
         )
-        dataloader = build_prompt_data_loader(dummy_config, dataset, 100)
+        dataloader = PromptDataLoader(dummy_config, dataset, 100)
 
         for item in dataloader:
             assert item['prompts'][0][0] == 151644
