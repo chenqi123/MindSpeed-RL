@@ -62,17 +62,12 @@ class PromptDataset(BaseDataset):
         super().__init__(self.res_dataset, dataset_type)
 
     def __getitem__(self, index):
-        if self.is_packed_data:
-            doc_idx = self.shuffle_index[index]
-            if self.args.no_shuffle:
-                doc_idx = index % len(self.res_dataset)
+        doc_idx = self.shuffle_index[index]
+        if self.args.no_shuffle:
+            doc_idx = index % len(self.res_dataset)
 
-            item = self.res_dataset[doc_idx]
-            return self._cut_instruction_token(item, np.int64)
-
-        else:
-            item = super().__getitem__(index)
-            print(f"normal_data[{index}]: {item}")
+        item = self.res_dataset[doc_idx]
+        return self._cut_instruction_token(item, np.int64)
 
     def _cut_instruction_token(self, item, dtype):
         IGNORE_INDEX = -100
