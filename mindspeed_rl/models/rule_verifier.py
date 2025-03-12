@@ -79,7 +79,7 @@ def verifier(responses, data, config, infos=None):
         scores(List[`float`]): Final scores.
     """
     rule_verifier_function = {
-        "acc": preprocess_box_response_for_qwen_prompt,
+        "acc": preprocess_box_response_for_prompt,
         "format": format_reward,
         "step": reasoning_steps_reward,
         "strict_format": strict_format_reward,
@@ -105,7 +105,7 @@ def verifier(responses, data, config, infos=None):
     return scores
 
 
-def qwen_math_equal_subprocess(prediction, reference, timeout_seconds=10):
+def math_equal_subprocess(prediction, reference, timeout_seconds=10):
 
 
     q = Queue()
@@ -144,7 +144,7 @@ def extract_answer_subprocess(model_output, timeout_seconds=10):
         return ""
 
 
-def preprocess_box_response_for_qwen_prompt(sequences, answers, **kwargs):
+def preprocess_box_response_for_prompt(sequences, answers, **kwargs):
     scores = []
 
     for sequence, answer in zip(sequences, answers):
@@ -156,7 +156,7 @@ def preprocess_box_response_for_qwen_prompt(sequences, answers, **kwargs):
                 model_output = model_output.split(stop_word)[0].strip()
         ext_answer = extract_answer_subprocess(model_output=model_output)
 
-        if qwen_math_equal_subprocess(prediction=ext_answer, reference=answer):
+        if math_equal_subprocess(prediction=ext_answer, reference=answer):
             box_match = 1.0
         else:
             box_match = -0.5
@@ -175,7 +175,7 @@ def base_model_accuracy_reward(sequences, answers, **kwargs):
     for sequence, answer in zip(sequences, answers):
         ext_answer = extract_answer_subprocess(model_output=sequence)
 
-        if qwen_math_equal_subprocess(prediction=ext_answer, reference=answer):
+        if math_equal_subprocess(prediction=ext_answer, reference=answer):
             box_match = 1.0
         else:
             box_match = 0.0
