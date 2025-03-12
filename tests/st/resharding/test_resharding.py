@@ -1,11 +1,11 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 # Copyright (c) Huawei Technologies Co., Ltd.2023-2025. All rights reserved.
+from unittest.mock import MagicMock
+
 import torch
 import torch.nn as nn
 from transformers import AutoTokenizer
-
-from unittest.mock import MagicMock
 
 from mindspeed_llm import megatron_adaptor
 from megatron.core import parallel_state
