@@ -20,12 +20,10 @@ from mindspeed_rl.datasets.data_samplers import PromptSampler
 class PromptDataset(BaseDataset):
     def __init__(
             self,
-            datasetbase_param: Dict[str, str] = None,
             data_prefix: str = "",
             is_packed_data: bool = False,
             tokenizer: Callable = None,
             token_param: Optional[Dict] = None,
-            splitter: Optional[Callable] = None,
             seq_length: int = 128,
             preprocess_template: Optional[str] = None,
             pad_token: int = 0,
