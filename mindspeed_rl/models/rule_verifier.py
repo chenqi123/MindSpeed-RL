@@ -31,21 +31,21 @@ def compute_verifier_score(batch, config, n_samples_per_prompt):
 
     reward_index = batch["response_length"]
 
-    logger.logger.info("=" * 50)
-    logger.logger.info(">>>>>>>>>> User:\n")
-    logger.logger.info(str_question[0])
-    logger.logger.info(">>>>>>>>>> Assistant:\n")
-    logger.logger.info(str_responses[0])
+    logger.info("=" * 50)
+    logger.info(">>>>>>>>>> User:\n")
+    logger.info(str_question[0])
+    logger.info(">>>>>>>>>> Assistant:\n")
+    logger.info(str_responses[0])
 
     extra_data = {}
 
     if hasattr(config, "dataset_additional_keys"):
         for k in config.dataset_additional_keys:
             extra_data[k] = tokenizer.batch_decode(batch[k], skip_special_tokens=True)
-            logger.logger.info(f">>>>>>>>>> {k}")
-            logger.logger.info(extra_data[k][0])
+            logger.info(f">>>>>>>>>> {k}")
+            logger.info(extra_data[k][0])
 
-    logger.logger.info("=" * 50)
+    logger.info("=" * 50)
 
     scores = verifier(str_responses, extra_data, config, infos=None)
 
