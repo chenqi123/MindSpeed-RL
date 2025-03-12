@@ -18,8 +18,7 @@ class InferParallelConfig:
         self.infer_expert_parallel_size = infer_expert_parallel_size
 
 
-# 加载 Megatron 权重（高层函数，对外提供加载权重的主要接口）
-def load_megatron_weights(actor_weights: Dict, vllm_model: nn.Module, 
+def load_megatron_weights(actor_weights: Dict, vllm_model: nn.Module,
         infer_paralle_config: InferParallelConfig,
         megatron_config: MegatronConfig):
     model_weight_loader = _get_model_weight_loader(vllm_model.__class__.__name__)
@@ -30,7 +29,6 @@ def load_megatron_weights(actor_weights: Dict, vllm_model: nn.Module,
     return vllm_model
 
 
-# Llama Megatron Core 权重加载器（针对 LlamaForCausalLM 模型的权重加载逻辑）
 def llama_megatron_core_weight_loader(actor_weights: Dict, vllm_model: nn.Module, 
         infer_paralle_config: InferParallelConfig,
         megatron_config: MegatronConfig
@@ -54,8 +52,7 @@ def llama_megatron_core_weight_loader(actor_weights: Dict, vllm_model: nn.Module
     return vllm_model
 
 
-# Qwen Megatron 权重加载器（针对 Qwen2ForCausalLM 模型的权重加载逻辑）
-def qwen_megatron_weight_loader(actor_weights: Dict, vllm_model: nn.Module, 
+def qwen_megatron_weight_loader(actor_weights: Dict, vllm_model: nn.Module,
         infer_paralle_config: InferParallelConfig, megatron_config: MegatronConfig
 ) -> nn.Module:
     params_dict = dict(vllm_model.named_parameters())
@@ -75,7 +72,6 @@ def qwen_megatron_weight_loader(actor_weights: Dict, vllm_model: nn.Module,
     return vllm_model
 
 
-# 获取模型权重加载器（辅助高层函数，根据模型名称获取对应的加载器）
 def _get_model_weight_loader(arch: str):
     if arch in MODEL_MEGATRON_WEIGHT_LOADER_REGISTRY:
         return MODEL_MEGATRON_WEIGHT_LOADER_REGISTRY[arch]
@@ -83,8 +79,7 @@ def _get_model_weight_loader(arch: str):
                      f"Supported architectures: {ModelRegistry.get_supported_archs()}")
 
 
-# QKV 权重分割函数（底层函数，用于分割 QKV 的权重）
-def qkv_split_weight(query_key_value, 
+def qkv_split_weight(query_key_value,
         infer_paralle_config: InferParallelConfig,
         megatron_config: MegatronConfig
 ):
@@ -105,7 +100,6 @@ def qkv_split_weight(query_key_value,
     return qw, kw, vw
 
 
-# QKV 偏置分割函数（底层函数，用于分割 QKV 的偏置）
 def qkv_split_bias(query_key_value, infer_paralle_config: InferParallelConfig, megatron_config: MegatronConfig):
     infer_tensor_parallel_size = infer_paralle_config.infer_pipeline_parallel_size
     nh = megatron_config.num_attention_heads // infer_tensor_parallel_size
@@ -122,13 +116,11 @@ def qkv_split_bias(query_key_value, infer_paralle_config: InferParallelConfig, m
     return qw, kw, vw
 
 
-# 更新 Megatron 权重加载器（用于更新层的权重加载器配置）
 def update_megatron_weight_loader():
     for layer_class, weight_loader in LAYER_WEIGHT_MEGATRON_LOADER_REGISTRY.items():
         layer_class.weight_loader = weight_loader
 
 
-# 默认权重加载器（底层函数，提供默认的权重加载逻辑）
 def default_weight_loader(param: torch.Tensor, loaded_weight: torch.Tensor) -> None:
     """Default weight loader."""
     if param.size() != loaded_weight.size():
@@ -138,7 +130,6 @@ def default_weight_loader(param: torch.Tensor, loaded_weight: torch.Tensor) -> N
     param.data = loaded_weight.data
 
 
-# Parallel Linear weight loader（底层函数，提供并行线性层的权重加载逻辑）
 def parallel_weight_loader(self, param: torch.Tensor, loaded_weight: torch.Tensor) -> None:
     """Parallel Linear weight loader."""
     if param.size() != loaded_weight.size():
@@ -152,20 +143,17 @@ def parallel_weight_loader(self, param: torch.Tensor, loaded_weight: torch.Tenso
     param.data = loaded_weight.data
 
 
-# 模型权重加载器注册表
 MODEL_MEGATRON_WEIGHT_LOADER_REGISTRY = {
     "LlamaForCausalLM": llama_megatron_core_weight_loader,
     "Qwen2ForCausalLM": qwen_megatron_weight_loader,
 }
 
 
-# 层权重加载器注册表
 LAYER_WEIGHT_MEGATRON_LOADER_REGISTRY = {
     ColumnParallelLinear: parallel_weight_loader,
     MergedColumnParallelLinear: parallel_weight_loader,
     QKVParallelLinear: parallel_weight_loader,
     RowParallelLinear: parallel_weight_loader,
     VocabParallelEmbedding: parallel_weight_loader,
-    ParallelLMHead: parallel_weight_loader,
-    # "default_weight_loader": default_weight_loader
+    ParallelLMHead: parallel_weight_loader
 }
