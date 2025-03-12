@@ -90,9 +90,9 @@ class PromptDataLoader(torch.utils.data.DataLoader):
             return features_dict
 
         super().__init__(dataset,
-                        batch_sampler = batch_sampler,
-                        num_workers = args.num_workers,
-                        generator = torch.Generator().manual_seed(args.seed),
-                        collat_fn = collator,
-                        pin_memory = True
+                        batch_sampler=batch_sampler,
+                        num_workers=args.num_workers,
+                        generator=torch.Generator().manual_seed(args.seed),
+                        collat_fn=collator,
+                        pin_memory=True
                          )

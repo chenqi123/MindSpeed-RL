@@ -73,6 +73,7 @@ class PretrainingSampler:
             start_idx, end_idx = self.get_start_end_idx()
             yield batch[start_idx:end_idx]
 
+
 class PromptSampler:
     def __init__(self, total_samples, consumed_samples, batch_size, drop_last=True
                  ):
