@@ -4,14 +4,14 @@ import bisect
 import json
 import os
 import random
+from dataclasses import dataclass
 from functools import partial
-from typing import List, Sequence, Dict, Any
+from typing import List, Sequence, Dict, Any, Literal, Optional
 
 import torch
 import numpy as np
 from datasets import load_dataset, concatenate_datasets, interleave_datasets
 
-from mindspeed_rl.datasets.parser import InstructionDatasetAttr
 from mindspeed_rl.utils.loggers import Loggers
 from mindspeed_rl.datasets.convert import convert_alpaca_to_intermediate
 
@@ -172,6 +172,35 @@ def _build_shuffle_idx(nb_documents: int, start_index, np_rng):
     np_rng.shuffle(result)
     return result
 
+@dataclass
+class InstructionDatasetAttr:
+    r"""
+    Dataset attributes.
+    """
+
+    """ basic configs """
+    load_from: Literal["file"]
+    dataset_name: str
+    """ extra configs """
+    subset: Optional[str] = None
+    folder: Optional[str] = None
+    ranking: bool = False
+    formatting: Literal["alpaca", "sharegpt"] = "alpaca"
+    """ columns """
+    system: Optional[str] = None
+    images: Optional[str] = None
+    """ columns for the alpaca format """
+    prompt: Optional[str] = "instruction"
+    query: Optional[str] = "input"
+    response: Optional[str] = "output"
+    history: Optional[str] = None
+
+    """ columns for the pairwise dataset """
+    chosen: Optional[str] = "chosen"
+    rejected: Optional[str] = "rejected"
+
+    def set_attr(self, key: str, obj: Dict[str, Any], default: Optional[Any] = None) -> None:
+        setattr(self, key, obj.get(key, default))
 
 def get_dataset_list(data_input, dataset_dir, interleave_probs) -> List["InstructionDatasetAttr"]:
     """
