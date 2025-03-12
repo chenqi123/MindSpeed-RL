@@ -2,8 +2,9 @@
 # -*- coding: utf-8 -*-
 # Copyright (c) Huawei Technologies Co., Ltd.2023-2025. All rights reserved.
 import os
-import torch
 import logging
+
+import torch
 from torch_npu.contrib import transfer_to_npu
 
 from mindspeed_rl.models.rollout.vllm_engine import VLLMInferEngine
