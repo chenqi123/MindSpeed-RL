@@ -9,4 +9,11 @@ for script in $test_scripts; do
     echo "正在执行脚本: $script"    
     # 执行脚本
     sh $script
+    exit_status=$?
+    if [ $exit_status -eq 0 ]; then
+        echo "$script pass."
+    else
+        echo "$script failed! exit status: $exit_status"
+        exit $exit_status
+    fi
 done
