@@ -183,13 +183,6 @@ class Template:
 
 
 @dataclass
-class AlpacaTemplate:
-    system_token = ""
-    user_token = "### Instruction:"
-    assistant_token = "### Response:"
-
-
-@dataclass
 class Llama2Template(Template):
     def _encode(
             self,

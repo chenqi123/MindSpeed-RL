@@ -8,7 +8,7 @@ import torch
 import numpy as np
 
 from mindspeed_rl.datasets import indexed_dataset
-from mindspeed_rl.datasets.utils import greedy_knapsack
+from mindspeed_rl.datasets.handler_utils import greedy_knapsack
 from mindspeed_rl.utils.loggers import Loggers
 
 logger = Loggers(name="data_handler")
