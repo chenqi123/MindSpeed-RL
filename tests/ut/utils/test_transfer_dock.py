@@ -6,11 +6,11 @@ import pytest
 import ray
 import torch
 
-from mindspeed_rl.utils import TransferDock, GRPOTransferDock
+from mindspeed_rl.trainer.utils import TransferDock, GRPOTransferDock
 from tests.test_tools.dist_test import DistributedTest
 
 
-@pytest.fixture
+@pytest.fixture(scope="function")
 def setup_teardown_transfer_dock(request):
     self = request.instance
     self.max_len = 16
@@ -20,13 +20,22 @@ def setup_teardown_transfer_dock(request):
     del self.td
 
 
-@pytest.fixture
-def setup_teardown_grpo_transfer_dock(request):
+@pytest.fixture(scope="function")
+def setup_teardown_grpo_transfer_dock_function(request):
     self = request.instance
     self.max_len = 16
     self.td = GRPOTransferDock.remote(max_len=self.max_len)
     yield
     ray.get(self.td.clear.remote())
+
+
+@pytest.fixture(scope="class")
+def setup_teardown_grpo_transfer_dock_class(request):
+    if ray.is_initialized():
+        ray.shutdown()
+    ray.init()
+    yield
+    ray.shutdown()
 
 
 @pytest.mark.usefixtures("setup_teardown_transfer_dock")
@@ -129,7 +138,8 @@ class TestTransferDock(DistributedTest):
                 )
 
 
-@pytest.mark.usefixtures("setup_teardown_grpo_transfer_dock")
+@pytest.mark.usefixtures("setup_teardown_grpo_transfer_dock_class")
+@pytest.mark.usefixtures("setup_teardown_grpo_transfer_dock_function")
 class TestGRPOTransferDock(DistributedTest):
     def test_init(self):
         experience_consumer_status = ray.get(self.td.get_consumer_status.remote())
