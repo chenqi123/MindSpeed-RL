@@ -1,25 +1,26 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 # Copyright (c) Huawei Technologies Co., Ltd.2023-2025. All rights reserved.
-import os
 import torch
 import torch.nn as nn
+from transformers import AutoTokenizer
+
 from unittest.mock import MagicMock
 
-from transformers import AutoTokenizer
 from mindspeed_llm import megatron_adaptor
-from mindspeed_rl.models.rollout.vllm_engine import VLLMInferEngine
 from megatron.core import parallel_state
 from megatron.core.optimizer import get_megatron_optimizer, OptimizerConfig
 from megatron.training.training import get_model
 from megatron.training.checkpointing import load_checkpoint
+
+from mindspeed_rl.models.rollout.vllm_engine import VLLMInferEngine
 from mindspeed_rl.workers import MegatronShardingManager
 from cli.megatron_model_initialize import gpt_model_provider, initialize_megatron
 from mindspeed_rl.config_cls import MegatronConfig
 
-MODEL_PATH = "/data/for_dt/weights/Qwen2.5-Math-7B-mg"
+MODEL_PATH = "/data/for_dt/weights/Qwen2.5-7B-mg"
 TOKENIZER_TYPE = "PretrainedFromHF"
-TOKENIZER_PATH = "/data/for_dt/weights/Qwen2.5-Math-7B"
+TOKENIZER_PATH = "/data/for_dt/weights/Qwen2.5-7B"
 TRAIN_TP = 4
 TRAIN_PP = 1
 TRAIN_EP = 1
@@ -112,10 +113,10 @@ class TestActor():
         )
         torch.cuda.empty_cache()
 
-    def generate_sequence(self, prompt_list):
+    def generate_sequence(self, prompts):
         # encode tokens
         tokenizer = AutoTokenizer.from_pretrained(TOKENIZER_PATH)
-        input_ids = tokenizer(prompt_list, padding=True, truncation=True, return_tensors="pt")[
+        input_ids = tokenizer(prompts, padding=True, truncation=True, return_tensors="pt")[
             "input_ids"].tolist()
 
         # sharding and generate
@@ -124,7 +125,6 @@ class TestActor():
             0]
         self.sharding_manager.reshard_to_train_mode()
 
-        # print output in text
         for output in outputs:
             text = tokenizer.decode(
                 output,
