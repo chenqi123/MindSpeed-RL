@@ -60,10 +60,30 @@ sampling_config = {
 }
 
 megatron_config = MegatronConfig(
-    training_config={'model': 'qwen25-7b', 'use_fused_rmsnorm': True, 'use_mcore_models': True, 'sequence_parallel': True, 'use_flash_attn': True, 'use_mc2': True, 'no_masked_softmax_fusion': True, 'attention_softmax_in_fp32': True, 'no_gradient_accumulation_fusion': True, 'use_fused_swiglu': True, 'use_fused_rotary_pos_emb': True, 'bf16': True, 'use_distributed_optimizer': True, 'tokenizer_type': TOKENIZER_TYPE, 'tokenizer_name_or_path': TOKENIZER_PATH, 'global_batch_size': 2, 'seq_length': 512, 'save_interval': 10000,
-                     'train_iters': 1000, 'distributed_backend': 'nccl', 'no_shared_storage': True, 'variable_seq_lengths': True, 'micro_batch_size': 1, 'tensor_model_parallel_size': TRAIN_TP, 'pipeline_model_parallel_size': TRAIN_PP, 'lr': '1e-7', 'lr_decay_style': 'constant', 'min_lr': 0.0, 'weight_decay': 0.0, 'lr_warmup_fraction': 0.0, 'clip_grad': 10000.0, 'adam_beta1': 0.9, 'adam_beta2': 0.999, 'initial_loss_scale': 4096, 'finetune': True, 'load': MODEL_PATH, 'save': './ckpt', 'no_load_optim': True, 'no_load_rng': True},
-    model_config={'qwen25-7b': {'use_mcore_models': True, 'num_layers': 28, 'hidden_size': 3584, 'ffn_hidden_size': 18944, 'num_attention_heads': 28, 'rotary_base': 1000000, 'max_position_embeddings': 32768, 'make_vocab_size_divisible_by': 1, 'padded_vocab_size': 152064, 'untie_embeddings_and_output_weights': True, 'add_qkv_bias': True, 'disable_bias_linear': True, 'group_query_attention': True, 'num_query_groups': 4, 'attention_dropout': 0.0,
-                                'init_method_std': '0.01', 'hidden_dropout': 0.0, 'adam_beta1': 0.9, 'adam_beta2': 0.95, 'position_embedding_type': 'rope', 'normalization': 'RMSNorm', 'use_fused_rmsnorm': True, 'swiglu': True, 'use_flash_attn': True, 'use_mc2': True, 'no_masked_softmax_fusion': True, 'attention_softmax_in_fp32': True, 'no_gradient_accumulation_fusion': True, 'use_fused_swiglu': True, 'use_fused_rotary_pos_emb': True, 'bf16': True}}
+    training_config={'model': 'qwen25-7b', 'use_fused_rmsnorm': True, 'use_mcore_models': True,
+                     'sequence_parallel': True, 'use_flash_attn': True, 'use_mc2': True,
+                     'no_masked_softmax_fusion': True, 'attention_softmax_in_fp32': True,
+                     'no_gradient_accumulation_fusion': True, 'use_fused_swiglu': True,
+                     'use_fused_rotary_pos_emb': True, 'bf16': True, 'use_distributed_optimizer': True,
+                     'tokenizer_type': TOKENIZER_TYPE, 'tokenizer_name_or_path': TOKENIZER_PATH, 'global_batch_size': 2,
+                     'seq_length': 512, 'save_interval': 10000,
+                     'train_iters': 1000, 'distributed_backend': 'nccl', 'no_shared_storage': True,
+                     'variable_seq_lengths': True, 'micro_batch_size': 1, 'tensor_model_parallel_size': TRAIN_TP,
+                     'pipeline_model_parallel_size': TRAIN_PP, 'lr': '1e-7', 'lr_decay_style': 'constant',
+                     'min_lr': 0.0, 'weight_decay': 0.0, 'lr_warmup_fraction': 0.0, 'clip_grad': 10000.0,
+                     'adam_beta1': 0.9, 'adam_beta2': 0.999, 'initial_loss_scale': 4096, 'finetune': True,
+                     'load': MODEL_PATH, 'save': './ckpt', 'no_load_optim': True, 'no_load_rng': True},
+    model_config={
+        'qwen25-7b': {'use_mcore_models': True, 'num_layers': 28, 'hidden_size': 3584, 'ffn_hidden_size': 18944,
+                      'num_attention_heads': 28, 'rotary_base': 1000000, 'max_position_embeddings': 32768,
+                      'make_vocab_size_divisible_by': 1, 'padded_vocab_size': 152064,
+                      'untie_embeddings_and_output_weights': True, 'add_qkv_bias': True, 'disable_bias_linear': True,
+                      'group_query_attention': True, 'num_query_groups': 4, 'attention_dropout': 0.0,
+                      'init_method_std': '0.01', 'hidden_dropout': 0.0, 'adam_beta1': 0.9, 'adam_beta2': 0.95,
+                      'position_embedding_type': 'rope', 'normalization': 'RMSNorm', 'use_fused_rmsnorm': True,
+                      'swiglu': True, 'use_flash_attn': True, 'use_mc2': True, 'no_masked_softmax_fusion': True,
+                      'attention_softmax_in_fp32': True, 'no_gradient_accumulation_fusion': True,
+                      'use_fused_swiglu': True, 'use_fused_rotary_pos_emb': True, 'bf16': True}}
 )
 
 optimizer_config = OptimizerConfig()
@@ -82,6 +102,7 @@ prompt_list = [
     "What are the three primary colors?",
     "Describe the structure of an atom."
 ]
+
 
 def gpt_model_provider(pre_process, post_process):
     """
@@ -126,9 +147,10 @@ def gpt_model_provider(pre_process, post_process):
 
     return model
 
+
 def initialize_megatron(
         extra_args_provider=None,
-        args_defaults={},
+        args_defaults=None,
         ignore_unknown_args=False,
         allow_no_cuda=False,
         skip_mpu_initialization=False,
@@ -142,6 +164,9 @@ def initialize_megatron(
     Returns a function to finalize distributed env initialization
     (optionally, only when args.lazy_mpu_init == True)
     """
+    if args_defaults is None:
+        args_defaults = {}
+
     if not allow_no_cuda:
         if not torch.cuda.is_available():
             raise ValueError("Megatron requires CUDA.")
@@ -206,6 +231,7 @@ def initialize_megatron(
         # No continuation function
         return None
 
+
 def _initialize_distributed():
     """Initialize torch.distributed and core model parallel."""
     args = get_args()
@@ -263,6 +289,7 @@ def _initialize_distributed():
                     f"{mpu.get_pipeline_model_parallel_world_size()}"
                 )
 
+
 class TestActor():
     def __init__(self):
         initialize_megatron(config=megatron_config)
@@ -310,10 +337,10 @@ class TestActor():
         )
         torch.cuda.empty_cache()
 
-    def generate_sequence(self, prompt_list):
+    def generate_sequence(self, prompts):
         # encode tokens
         tokenizer = AutoTokenizer.from_pretrained(TOKENIZER_PATH)
-        input_ids = tokenizer(prompt_list, padding=True, truncation=True, return_tensors="pt")[
+        input_ids = tokenizer(prompts, padding=True, truncation=True, return_tensors="pt")[
             "input_ids"].tolist()
 
         # sharding and generate
@@ -321,8 +348,8 @@ class TestActor():
         outputs = self.inference_engine.generate_sequences(idx_list=input_ids)[
             0]
         self.sharding_manager.reshard_to_train_mode()
-        rank=torch.distributed.get_rank()
-        # print output in text
+        rank = torch.distributed.get_rank()
+
         for output in outputs:
             text = tokenizer.decode(
                 output,
