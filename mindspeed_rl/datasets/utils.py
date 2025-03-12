@@ -7,15 +7,6 @@ import random
 import torch
 import numpy as np
 
-FILEEXT2TYPE = {
-    "arrow": "arrow",
-    "csv": "csv",
-    "json": "json",
-    "jsonl": "json",
-    "parquet": "parquet",
-    "txt": "text",
-}
-
 
 def cyclic_iter(iter):
     while True:
