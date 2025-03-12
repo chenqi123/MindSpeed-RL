@@ -93,6 +93,6 @@ class PromptDataLoader(torch.utils.data.DataLoader):
                         batch_sampler=batch_sampler,
                         num_workers=args.num_workers,
                         generator=torch.Generator().manual_seed(args.seed),
-                        collat_fn=collator,
+                        collate_fn=collator,
                         pin_memory=True
                          )
