@@ -1,28 +1,12 @@
-# Copyright (c) 2025, NVIDIA CORPORATION. All rights reserved.
 # Copyright (c) 2025, HUAWEI CORPORATION. All rights reserved.
-from typing import Dict, List, Tuple, Union
+import os
+import random
+from typing import Dict, List
 
+import numpy as np
 import torch
+import torch_npu
 from torch import Tensor
-
-
-def get_tune_attention_mask(attention_mask_1d: torch.Tensor) -> torch.Tensor:
-    """
-    Creates a lower triangular attention mask and applies the original 1D attention mask to it.
-
-    Args:
-        attention_mask_1d (torch.Tensor): A 1D binary tensor where 1 indicates valid positions and 0 indicates positions to be masked out.
-
-    Returns:
-        torch.Tensor: A 4D boolean tensor representing the combined attention mask.
-    """
-    micro_batch_size, seq_length = attention_mask_1d.size()
-    attention_mask = torch.tril(torch.ones(
-        (micro_batch_size, seq_length, seq_length), device=attention_mask_1d.device)).view(
-        micro_batch_size, 1, seq_length, seq_length)
-    attention_mask = attention_mask.masked_fill((attention_mask_1d < 0.5).view(-1, 1, 1, seq_length), value=0)
-    attention_mask = (attention_mask < 0.5)
-    return attention_mask
 
 
 def generate_position_ids(input_ids: Tensor):
@@ -128,3 +112,14 @@ def get_batch_metrices_mean(metrics_list: List[Dict]) -> Dict[str, Tensor]:
             append_to_dict(batch_metrics, metrics)
     metrics_mean = {key: torch.tensor(value).mean() for key, value in batch_metrics.items()}
     return metrics_mean
+
+
+def seed_all(seed=1234):
+    random.seed(seed)
+    os.environ['PYTHONHASHSEED'] = str(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    torch.use_deterministic_algorithms(True)
+
+    torch_npu.npu.manual_seed_all(seed)
+    torch_npu.npu.manual_seed(seed)
