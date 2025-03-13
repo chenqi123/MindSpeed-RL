@@ -1,5 +1,6 @@
 # coding=utf-8
 # Copyright (c) 2025, HUAWEI CORPORATION. All rights reserved.
+# Copyright (c) 2022, NVIDIA CORPORATION. All rights reserved.
 from datetime import timedelta
 from typing import Dict
 
@@ -266,6 +267,24 @@ def train(config):
         }
     }
 
+    megatron_module = {
+        'get_model': get_model,
+        'model_provider': gpt_model_provider,
+        'initialize_func': initialize_megatron,
+        'parallel_state': parallel_state,
+        'get_megatron_optimizer': get_megatron_optimizer,
+        'get_optimizer_param_scheduler': get_optimizer_param_scheduler,
+        'load_checkpoint': load_checkpoint,
+        'save_checkpoint': save_checkpoint,
+        'get_args': get_args,
+        'get_tokenizer': get_tokenizer,
+        'get_forward_backward_func': get_forward_backward_func,
+        'float16_module': Float16Module,
+        'unwrap_model': unwrap_model,
+        'local_ddp': LocalDDP,
+        'distributed_data_parallel_config': DistributedDataParallelConfig,
+    }
+
     actor_worker = ActorHybridWorker.options(
         scheduling_strategy=PlacementGroupSchedulingStrategy(
             placement_group=pg,
@@ -276,21 +295,7 @@ def train(config):
         actor_config,
         rl_config,
         generate_config,
-        model_provider=gpt_model_provider,
-        initialize_func=initialize_megatron,
-        parallel_state=parallel_state,
-        get_model=get_model,
-        get_megatron_optimizer=get_megatron_optimizer,
-        get_optimizer_param_scheduler=get_optimizer_param_scheduler,
-        load_checkpoint=load_checkpoint,
-        save_checkpoint=save_checkpoint,
-        get_args=get_args,
-        get_tokenizer=get_tokenizer,
-        get_forward_backward_func=get_forward_backward_func,
-        float16_module=Float16Module,
-        unwrap_model=unwrap_model,
-        local_ddp=LocalDDP,
-        distributed_data_parallel_config=DistributedDataParallelConfig,
+        **megatron_module
     )
 
     ray.get(actor_worker.initialize.remote())
