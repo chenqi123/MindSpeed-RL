@@ -410,6 +410,7 @@ class MegatronStyleVllmWeightContainer:
         return_param = param_list[shuffle_tp_rank]
 
         return return_param
+        
     def allgather_tp_param(self, param, name):
         if self._tp_size <= self._infer_tp_size:
             return param
