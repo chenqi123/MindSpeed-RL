@@ -87,6 +87,9 @@ megatron_config = MegatronConfig(
                       'use_fused_swiglu': True, 'use_fused_rotary_pos_emb': True, 'bf16': True}}
 )
 
+model_config_mock = MagicMock()
+model_config_mock.num_hidden_layers = 28
+
 optimizer_config = OptimizerConfig()
 optimizer_config.lr = 1e-7
 optimizer_config.lr_decay_style = "constant"
@@ -102,6 +105,48 @@ prompt_list = [
     "Give three tips for staying healthy.",
     "What are the three primary colors?",
     "Describe the structure of an atom."
+]
+
+baseline_results = [
+    torch.tensor([220, 16, 13, 44514, 264, 23831, 9968, 25, 362, 9314,
+                  9968, 374, 7565, 369, 20337, 1661, 2820, 13, 1084, 374,
+                  2989, 311, 24057, 264, 8045, 315, 15298, 504, 678, 279,
+                  3607, 5203, 11, 2670, 25322, 11, 23880, 11, 4361, 40836,
+                  11, 15651, 27796, 11, 323, 9314, 49027, 13, 1096, 686,
+                  3410, 697, 2487, 448, 279, 5871, 36393, 323, 4802, 311,
+                  729, 10277, 382, 17, 13, 32818, 15502, 25, 28800, 6961,
+                  5702, 374, 2989, 369, 20337, 1661, 2820, 13, 1084, 646,
+                  1492, 311, 7269, 40613, 2820, 11, 19681, 23648, 323, 24854,
+                  11, 323, 7949, 279, 5214, 315, 20601, 18808, 1741, 438,
+                  19754, 323, 31948, 13, 70615, 369, 518, 3245, 220, 18,
+                  15, 4420, 315, 23193, 20052, 7968, 10158, 1429, 2849, 315,
+                  279, 2003, 382, 18, 13, 2126, 3322, 6084]),
+    torch.tensor([576, 2326, 6028, 7987, 525, 2518, 11, 6303, 11, 323,
+                  13753, 13, 4220, 7987, 525, 6509, 6028, 1576, 807, 4157,
+                  387, 3465, 553, 26792, 1008, 7987, 3786, 13, 12090, 11,
+                  807, 525, 279, 16266, 369, 6825, 678, 1008, 7987, 1526,
+                  264, 1882, 2598, 1894, 26792, 13, 758, 32256, 533, 1894,
+                  26792, 11, 892, 374, 1483, 304, 18484, 323, 18824, 11,
+                  279, 6028, 7987, 525, 57888, 11, 4878, 16576, 11, 323,
+                  13753, 13, 4354, 11, 304, 63238, 1894, 26792, 11, 892,
+                  374, 1483, 304, 7377, 18689, 323, 3100, 11, 279, 6028,
+                  7987, 525, 2518, 11, 6176, 11, 323, 6303, 13, 43740,
+                  315, 279, 943, 315, 1894, 26792, 11, 2518, 11, 6303,
+                  11, 323, 13753, 525, 2058, 6509, 279, 6028, 7987, 13,
+                  4710, 2132, 594, 5802, 26305, 429, 279, 6028]),
+    torch.tensor([1527, 19124, 374, 279, 6770, 4982, 315, 4925, 323, 279,
+                  24632, 4982, 315, 458, 2392, 429, 51844, 1181, 11483, 5888,
+                  13, 576, 5944, 315, 458, 19124, 17167, 315, 2326, 1887,
+                  6813, 25, 462, 34411, 11, 25793, 25610, 11, 323, 56578,
+                  382, 16, 13, 1298, 34411, 25, 1298, 34411, 525, 39546,
+                  11430, 18730, 1730, 304, 279, 61507, 320, 3057, 8, 315,
+                  458, 19124, 13, 576, 1372, 315, 462, 34411, 304, 458,
+                  19124, 26569, 279, 2392, 432, 374, 13, 1752, 3110, 11,
+                  678, 32199, 448, 825, 81486, 525, 34684, 32199, 11, 678,
+                  32199, 448, 1378, 462, 34411, 525, 96507, 32199, 11, 323,
+                  773, 389, 382, 17, 13, 4182, 332, 25610, 25, 4182,
+                  332, 25610, 525, 20628, 18730, 1730, 304, 279, 61507, 315,
+                  458, 19124, 13, 2379, 614, 902, 6757, 323]),
 ]
 
 
@@ -129,7 +174,8 @@ def gpt_model_provider(pre_process, post_process):
     if args.spec is not None:
         transformer_layer_spec = import_module(args.spec)
     else:
-        transformer_layer_spec = get_gpt_layer_local_spec(args.num_experts, args.moe_grouped_gemm)
+        transformer_layer_spec = get_gpt_layer_local_spec(
+            args.num_experts, args.moe_grouped_gemm)
 
     model = GPTModel(
         config=config,
@@ -181,7 +227,8 @@ def initialize_megatron(
 
     if args.use_checkpoint_args or args_defaults.get("use_checkpoint_args", False):
         if args.load is None:
-            raise ValueError("--use-checkpoints-args requires --load argument.")
+            raise ValueError(
+                "--use-checkpoints-args requires --load argument.")
         load_args_from_checkpoint(args)
 
     validate_args(args, args_defaults)
@@ -211,7 +258,8 @@ def initialize_megatron(
         args.use_cpu_initialization = True
         # delayed initialization of DDP-related stuff
         # We only set basic DDP globals
-        mpu.set_tensor_model_parallel_world_size(args.tensor_model_parallel_size)
+        mpu.set_tensor_model_parallel_world_size(
+            args.tensor_model_parallel_size)
         # and return function for external DDP manager
         # to call when it has DDP initialized
         mpu.set_tensor_model_parallel_rank(args.rank)
@@ -240,7 +288,8 @@ def _initialize_distributed():
     device_count = torch.cuda.device_count()
     if torch.distributed.is_initialized():
         if args.rank == 0:
-            logger.info("torch distributed is already initialized, skipping initialization...")
+            logger.info(
+                "torch distributed is already initialized, skipping initialization...")
         args.rank = torch.distributed.get_rank()
         args.world_size = torch.distributed.get_world_size()
     else:
@@ -251,7 +300,8 @@ def _initialize_distributed():
             device = args.rank % device_count
             if args.local_rank is not None:
                 if args.local_rank != device:
-                    raise ValueError("expected local-rank to be the same as rank % device-count.")
+                    raise ValueError(
+                        "expected local-rank to be the same as rank % device-count.")
             else:
                 args.local_rank = device
             torch.cuda.set_device(device)
@@ -301,8 +351,8 @@ class TestActor():
         self.optimizer = get_megatron_optimizer(optimizer_config, self.model, None,
                                                 None, 1.0)
         load_checkpoint(actor_module, self.optimizer, None)
-        model_config_mock = MagicMock()
-        model_config_mock.num_hidden_layers = 28
+
+        self.tokenizer = AutoTokenizer.from_pretrained(TOKENIZER_PATH)
 
         self.inference_engine = VLLMInferEngine(
             tokenizer_name_or_path=TOKENIZER_PATH,
@@ -340,8 +390,7 @@ class TestActor():
 
     def generate_sequence(self, prompts):
         # encode tokens
-        tokenizer = AutoTokenizer.from_pretrained(TOKENIZER_PATH)
-        input_ids = tokenizer(prompts, padding=True, truncation=True, return_tensors="pt")[
+        input_ids = self.tokenizer(prompts, padding=True, truncation=True, return_tensors="pt")[
             "input_ids"].tolist()
 
         # sharding and generate
@@ -349,17 +398,26 @@ class TestActor():
         outputs = self.inference_engine.generate_sequences(idx_list=input_ids)[
             0]
         self.sharding_manager.reshard_to_train_mode()
-        rank = torch.distributed.get_rank()
+        return outputs
 
-        for output in outputs:
-            text = tokenizer.decode(
+    def validate_results(self, outputs, baselines):
+        rank = torch.distributed.get_rank()
+        match_result = 0
+        for output, baseline in zip(outputs, baselines):
+            if torch.all(torch.eq(output, baseline)):
+                match_result += 1
+            text = self.tokenizer.decode(
                 output,
                 skip_special_tokens=True,  # 去除填充符等特殊token
                 clean_up_tokenization_spaces=True
             )
             print(f"Rank:{rank},>>>response>>>:{text}")
 
+        if match_result != len(outputs):
+            raise ValueError(f"{match_result}/{len(outputs)} responses match baseline at Rank: {rank}")
+
 
 if __name__ == "__main__":
     test_actor = TestActor()
-    test_actor.generate_sequence(prompt_list)
+    outputs = test_actor.generate_sequence(prompt_list)
+    test_actor.validate_results(outputs, baseline_results)
