@@ -1,32 +1,108 @@
-# Copyright (c) 2025, HUAWEI CORPORATION.  All rights reserved.
+#!/usr/bin/env python
+# -*- coding: utf-8 -*-
+# Copyright (c) Huawei Technologies Co., Ltd.2023-2025. All rights reserved.
 # Copyright (c) 2025, NVIDIA CORPORATION. All rights reversed.
-
 import sys
+from unittest.mock import MagicMock
 from datetime import timedelta
 
-import ray
 import torch
+import torch.nn as nn
+from transformers import AutoTokenizer
 
+from mindspeed_llm import megatron_adaptor
 import megatron
 from megatron.core import mpu
+from megatron.core.optimizer import get_megatron_optimizer, OptimizerConfig
+from megatron.core.models.gpt import GPTModel
+from megatron.training.training import get_model
+from megatron.training.checkpointing import load_checkpoint
 from megatron.training.arguments import validate_args
 from megatron.training.checkpointing import load_args_from_checkpoint
 from megatron.training.global_vars import set_global_variables
 from megatron.training.initialize import _set_random_seed, _init_autoresume, _initialize_tp_communicators
-from megatron.core.models.gpt import GPTModel
 from megatron.core.models.gpt.gpt_layer_specs import get_gpt_layer_local_spec
 from megatron.core.transformer.spec_utils import import_module
 from megatron.training import get_args
 from megatron.training.arguments import core_transformer_config_from_args
-from mindspeed_llm.tasks.posttrain.orm.orm_model import GPTRewardModel
 from mindspeed_llm.training.arguments import parse_args_decorator
 from mindspeed_llm.training.initialize import _compile_dependencies
 
+from mindspeed_rl.models.rollout.vllm_engine import VLLMInferEngine
+from mindspeed_rl.workers import MegatronShardingManager
+from mindspeed_rl.config_cls import MegatronConfig
+from mindspeed_rl.utils.loggers import Loggers
 from mindspeed_rl.utils import parse_args_from_config
 from mindspeed_rl.utils.utils import seed_all
-from mindspeed_rl.utils.loggers import Loggers
 
 logger = Loggers().logger
+
+MODEL_PATH = "/data/for_dt/weights/Qwen2.5-7B-mg"
+TOKENIZER_TYPE = "PretrainedFromHF"
+TOKENIZER_PATH = "/data/for_dt/weights/Qwen2.5-7B"
+TRAIN_TP = 4
+TRAIN_PP = 2
+TRAIN_EP = 1
+INFER_TP = 2
+INFER_PP = 1
+INFER_EP = 1
+
+sampling_config = {
+    "num_completions": 1,
+    "logprobs": 1,
+    "max_tokens": 128,
+    "best_of": 1,
+    "top_p": 1.0,
+    "top_k": 1,
+    "min_p": 0.01,
+    "temperature": 0.0,
+    "detokenize": False,
+    "num_beams": 1,
+}
+
+megatron_config = MegatronConfig(
+    training_config={'model': 'qwen25-7b', 'use_fused_rmsnorm': True, 'use_mcore_models': True,
+                     'sequence_parallel': True, 'use_flash_attn': True, 'use_mc2': True,
+                     'no_masked_softmax_fusion': True, 'attention_softmax_in_fp32': True,
+                     'no_gradient_accumulation_fusion': True, 'use_fused_swiglu': True,
+                     'use_fused_rotary_pos_emb': True, 'bf16': True, 'use_distributed_optimizer': True,
+                     'tokenizer_type': TOKENIZER_TYPE, 'tokenizer_name_or_path': TOKENIZER_PATH, 'global_batch_size': 2,
+                     'seq_length': 512, 'save_interval': 10000,
+                     'train_iters': 1000, 'distributed_backend': 'nccl', 'no_shared_storage': True,
+                     'variable_seq_lengths': True, 'micro_batch_size': 1, 'tensor_model_parallel_size': TRAIN_TP,
+                     'pipeline_model_parallel_size': TRAIN_PP, 'lr': '1e-7', 'lr_decay_style': 'constant',
+                     'min_lr': 0.0, 'weight_decay': 0.0, 'lr_warmup_fraction': 0.0, 'clip_grad': 10000.0,
+                     'adam_beta1': 0.9, 'adam_beta2': 0.999, 'initial_loss_scale': 4096, 'finetune': True,
+                     'load': MODEL_PATH, 'save': './ckpt', 'no_load_optim': True, 'no_load_rng': True},
+    model_config={
+        'qwen25-7b': {'use_mcore_models': True, 'num_layers': 28, 'hidden_size': 3584, 'ffn_hidden_size': 18944,
+                      'num_attention_heads': 28, 'rotary_base': 1000000, 'max_position_embeddings': 32768,
+                      'make_vocab_size_divisible_by': 1, 'padded_vocab_size': 152064,
+                      'untie_embeddings_and_output_weights': True, 'add_qkv_bias': True, 'disable_bias_linear': True,
+                      'group_query_attention': True, 'num_query_groups': 4, 'attention_dropout': 0.0,
+                      'init_method_std': '0.01', 'hidden_dropout': 0.0, 'adam_beta1': 0.9, 'adam_beta2': 0.95,
+                      'position_embedding_type': 'rope', 'normalization': 'RMSNorm', 'use_fused_rmsnorm': True,
+                      'swiglu': True, 'use_flash_attn': True, 'use_mc2': True, 'no_masked_softmax_fusion': True,
+                      'attention_softmax_in_fp32': True, 'no_gradient_accumulation_fusion': True,
+                      'use_fused_swiglu': True, 'use_fused_rotary_pos_emb': True, 'bf16': True}}
+)
+
+optimizer_config = OptimizerConfig()
+optimizer_config.lr = 1e-7
+optimizer_config.lr_decay_style = "constant"
+optimizer_config.min_lr = 0.0
+optimizer_config.weight_decay = 0.0
+optimizer_config.lr_warmup_fraction = 0.0
+optimizer_config.clip_grad = 10000.0
+optimizer_config.adam_beta1 = 0.9
+optimizer_config.adam_beta2 = 0.999
+optimizer_config.initial_loss_scale = 4096
+
+prompt_list = [
+    "Give three tips for staying healthy.",
+    "What are the three primary colors?",
+    "Describe the structure of an atom."
+]
 
 
 def gpt_model_provider(pre_process, post_process):
@@ -73,56 +149,9 @@ def gpt_model_provider(pre_process, post_process):
     return model
 
 
-def rm_model_provider(pre_process, post_process):
-    """
-    Builds the model.
-
-    Args:
-        pre_process (bool, optional): Set to true if you need to compute embedings. Defaults to True.
-        post_process (bool, optional): Set to true if you need to want to compute output logits/loss.
-        Defaults to True.
-
-    Returns:
-        GPTRewardModel: The returned model
-    """
-    args = get_args()
-    logger.info('building GPT model ...')
-    # Experimental loading arguments from configs
-    config = core_transformer_config_from_args(args)
-
-    if args.spec is not None:
-        transformer_layer_spec = import_module(args.spec)
-    else:
-        transformer_layer_spec = get_gpt_layer_local_spec(args.num_experts, args.moe_grouped_gemm)
-
-    if (not args.untie_embeddings_and_output_weights) and (args.pipeline_model_parallel_size > 1):
-        args.untie_embeddings_and_output_weights = True
-        logger.warning(
-            "untie_embeddings_and_output_weights is set to True, "
-            "since output_layer is not used in Outcome Reward model training."
-        )
-
-    model = GPTRewardModel(
-        config=config,
-        transformer_layer_spec=transformer_layer_spec,
-        vocab_size=args.padded_vocab_size,
-        max_sequence_length=args.max_position_embeddings,
-        pre_process=pre_process,
-        post_process=post_process,
-        post_layer_norm=not args.no_post_layer_norm,
-        fp16_lm_cross_entropy=args.fp16_lm_cross_entropy,
-        parallel_output=True,
-        share_embeddings_and_output_weights=not args.untie_embeddings_and_output_weights,
-        position_embedding_type=args.position_embedding_type,
-        rotary_percent=args.rotary_percent,
-    )
-
-    return model
-
-
 def initialize_megatron(
         extra_args_provider=None,
-        args_defaults={},
+        args_defaults=None,
         ignore_unknown_args=False,
         allow_no_cuda=False,
         skip_mpu_initialization=False,
@@ -136,6 +165,9 @@ def initialize_megatron(
     Returns a function to finalize distributed env initialization
     (optionally, only when args.lazy_mpu_init == True)
     """
+    if args_defaults is None:
+        args_defaults = {}
+
     if not allow_no_cuda:
         if not torch.cuda.is_available():
             raise ValueError("Megatron requires CUDA.")
@@ -216,17 +248,13 @@ def _initialize_distributed():
             logger.info("> initializing torch distributed...")
         # Manually set the device ids.
         if device_count > 0:
-            if args.stage in ["ray_ppo", "ray_online_dpo", "ray_grpo"]:
-                allocated_device = int(ray.get_runtime_context().get_accelerator_ids()["NPU"][0])
-                torch.cuda.set_device(allocated_device)
+            device = args.rank % device_count
+            if args.local_rank is not None:
+                if args.local_rank != device:
+                    raise ValueError("expected local-rank to be the same as rank % device-count.")
             else:
-                device = args.rank % device_count
-                if args.local_rank is not None:
-                    if args.local_rank != device:
-                        raise ValueError("expected local-rank to be the same as rank % device-count.")
-                else:
-                    args.local_rank = device
-                torch.cuda.set_device(device)
+                args.local_rank = device
+            torch.cuda.set_device(device)
         # Call the init process
         torch.distributed.init_process_group(
             backend=args.distributed_backend,
@@ -261,3 +289,77 @@ def _initialize_distributed():
                     f"> initialized pipeline model parallel with size "
                     f"{mpu.get_pipeline_model_parallel_world_size()}"
                 )
+
+
+class TestActor():
+    def __init__(self):
+        initialize_megatron(config=megatron_config)
+        actor_module = get_model(gpt_model_provider, None)
+        if isinstance(actor_module, nn.ModuleList):
+            actor_module = [actor_module[0]]
+        self.model = actor_module
+        self.optimizer = get_megatron_optimizer(optimizer_config, self.model, None,
+                                                None, 1.0)
+        load_checkpoint(actor_module, self.optimizer, None)
+        model_config_mock = MagicMock()
+        model_config_mock.num_hidden_layers = 28
+
+        self.inference_engine = VLLMInferEngine(
+            tokenizer_name_or_path=TOKENIZER_PATH,
+            train_tensor_parallel_size=TRAIN_TP,
+            train_pipeline_parallel_size=TRAIN_PP,
+            train_expert_parallel_size=TRAIN_EP,
+            infer_tensor_parallel_size=INFER_TP,
+            infer_pipeline_parallel_size=INFER_PP,
+            infer_expert_parallel_size=INFER_EP,
+            sampling_config=sampling_config,
+            max_num_seqs=16,
+            max_model_len=4096,
+            dtype="bfloat16",
+            gpu_memory_utilization=0.6,
+            trust_remote_code=True,
+            megatron_config=megatron_config
+        )
+
+        self.sharding_manager = MegatronShardingManager(
+            megatron_model=self.model,
+            model_config=model_config_mock,
+            infer_tensor_parallel_size=INFER_TP,
+            infer_pipeline_parallel_size=INFER_PP,
+            infer_expert_parallel_size=INFER_EP,
+            num_layer_list=None,
+            tp_split_expert=False,
+            parallel_state=mpu,
+            inference_engine=self.inference_engine,
+            optimizer=self.optimizer,
+            optimizer_offload=True,
+            grad_offload=False,
+            enable_validate=False
+        )
+        torch.cuda.empty_cache()
+
+    def generate_sequence(self, prompts):
+        # encode tokens
+        tokenizer = AutoTokenizer.from_pretrained(TOKENIZER_PATH)
+        input_ids = tokenizer(prompts, padding=True, truncation=True, return_tensors="pt")[
+            "input_ids"].tolist()
+
+        # sharding and generate
+        self.sharding_manager.reshard_to_infer_mode()
+        outputs = self.inference_engine.generate_sequences(idx_list=input_ids)[
+            0]
+        self.sharding_manager.reshard_to_train_mode()
+        rank = torch.distributed.get_rank()
+
+        for output in outputs:
+            text = tokenizer.decode(
+                output,
+                skip_special_tokens=True,  # 去除填充符等特殊token
+                clean_up_tokenization_spaces=True
+            )
+            print(f"Rank:{rank},>>>response>>>:{text}")
+
+
+if __name__ == "__main__":
+    test_actor = TestActor()
+    test_actor.generate_sequence(prompt_list)

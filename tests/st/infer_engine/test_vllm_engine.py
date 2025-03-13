@@ -2,10 +2,14 @@
 # -*- coding: utf-8 -*-
 # Copyright (c) Huawei Technologies Co., Ltd.2023-2025. All rights reserved.
 import os
+import logging
+
 import torch
+from torch_npu.contrib import transfer_to_npu
 
 from mindspeed_rl.models.rollout.vllm_engine import VLLMInferEngine
 from mindspeed_rl.config_cls.megatron_config import MegatronConfig
+from mindspeed_rl.utils.loggers import Loggers
 
 tokenizer_name_or_path = "/data/for_dt/tokenizer/Llama-3.2-1B-Instruct/"
 weights_path = "/data/for_dt/weights/Llama-3.2-1B-tp1pp1/iter_0000001/mp_rank_00/model_optim_rng.pt"
@@ -14,25 +18,23 @@ megatron_dict = {"num_attention_heads": 32,
                  "num_query_groups": 8,
                  "group_query_attention": True}
 sampling_config = {
-            "num_completions": 1,  # 每个输入提示生成的独立完成项数量
-            "logprobs": 1,  # 返回的 top token 的对数概率数量
-            "max_tokens": 128,  # 生成输出的最大 token 数量
-            "best_of": 2,  # 内部生成候选完成项的数量，从中选择最佳的一个
-            "top_p": 1.0,  # 核采样的累积概率阈值
-            "top_k": 50,  # 采样时考虑的最高概率 token 的数量
-            "min_p": 0.0,  # token 选择的最小概率阈值
-            "temperature": 0.2,  # 控制预测随机性的温度参数
-            "detokenize": False  # 是否将生成的 token 转换回可读字符串
-        }
+    "num_completions": 1,  # 每个输入提示生成的独立完成项数量
+    "logprobs": 1,  # 返回的 top token 的对数概率数量
+    "max_tokens": 128,  # 生成输出的最大 token 数量
+    "best_of": 2,  # 内部生成候选完成项的数量，从中选择最佳的一个
+    "top_p": 1.0,  # 核采样的累积概率阈值
+    "top_k": 50,  # 采样时考虑的最高概率 token 的数量
+    "min_p": 0.0,  # token 选择的最小概率阈值
+    "temperature": 0.2,  # 控制预测随机性的温度参数
+    "detokenize": False  # 是否将生成的 token 转换回可读字符串
+}
 
 
 def main():
-
-    rank = int(os.getenv("RANK", "-1"))
-    local_rank = int(os.getenv("LOCAL_RANK", "0"))
-    world_size = int(os.getenv("WORLD_SIZE", "-1"))
-
-    print("rank,local_rank,world_size", rank, local_rank, world_size)
+    logger = Loggers(
+        name="TestLogger",
+    )
+    logger.info("start test_vllm_engine")
 
     conversation = [
         {
@@ -53,17 +55,9 @@ def main():
         },
     ]
 
+    logger.info("load megatron weight")
     megatron_st = torch.load(weights_path)
-    for key in megatron_st:
-        print(key)
-
     actor_weights = megatron_st['model']
-    print(actor_weights)
-    for key in actor_weights:
-        try:
-            print(key, actor_weights[key].shape)
-        except Exception as e:
-            print(e)
 
     # 配置初始化所需的参数
 
@@ -76,7 +70,7 @@ def main():
     max_num_seqs = 256
     trust_remote_code = True
 
-    print("enter vllmInferEngine")
+    logger.info("enter vllmInferEngine")
 
     megatron_config = MegatronConfig(megatron_dict, {})
     megatron_config.num_attention_heads = 32
@@ -99,22 +93,26 @@ def main():
         trust_remote_code=trust_remote_code
     )
 
-    print("model inited")
+    logger.info("model inited")
     inference_engine.free_cache_engine()
     torch.cuda.empty_cache()
-    print("free_cache")
+    logger.info("free_cache")
 
     inference_engine.offload_model_weights()
-    print("offload_model")
+    logger.info("offload_model")
     torch.cuda.empty_cache()
-    print("empty_cache")
+    logger.info("empty_cache")
+
+    logger.info("enter sync_model_weights")
     inference_engine.sync_model_weights(actor_weights)
-    print("sync_model_weights")
+
+    logger.info("enter  init_cache_engine")
     inference_engine.init_cache_engine()
-    print("init_cache")
-    print("=" * 80)
+
+    logger.info("=" * 80)
+    logger.info("start chat")
     outputs = inference_engine.chat(conversation)
-    print(outputs)
+    logger.info("chat result is ", outputs)
 
     idx_list = []
     idx_list_per_step = []
@@ -124,17 +122,18 @@ def main():
             idx_list_per_step.append(tokens.view(-1).cpu().numpy().tolist())
         idx_list.extend(idx_list_per_step)
         idx_list_per_step = []
-    print(len(idx_list), [len(i) for i in idx_list])
+    logger.info(len(idx_list), [len(i) for i in idx_list])
 
-    outputs = inference_engine.generate(
-        prompt_token_ids=idx_list,
+    logger.info("start test generate_sequences ")
+    outputs = inference_engine.generate_sequences(
+        idx_list=idx_list,
     )
-    print("output")
-    print(outputs[0])
-    print(outputs[0].shape)
+    logger.info("generate_sequences output is:")
+    logger.info(outputs[0])
+    logger.info(outputs[0].shape)
 
-    print("input")
-    print(idx_list[0])
+    logger.info("input")
+    logger.info(idx_list[0])
 
 
 if __name__ == "__main__":
