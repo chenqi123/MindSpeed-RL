@@ -73,8 +73,8 @@ class WandbLogger(Loggers):
     def _import_wandb(self):
         try:
             import wandb
-        except ImportError:
-            raise ImportError('Please run "pip install wandb" to install wandb')
+        except ImportError as e:
+            raise ImportError('Please run "pip install wandb" to install wandb') from e
         self.wandb = wandb
 
     def _init_wandb(self, kwargs):
