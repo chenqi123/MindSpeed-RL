@@ -16,6 +16,7 @@
 This file contains a Megatron style Hybrid Model that shares the weights of the actor with the inference engine.
 """
 
+import hashlib
 import re
 from functools import partial
 
@@ -36,7 +37,8 @@ class MegatronStyleVllmWeightContainer:
 
     def __init__(self, megatron_model, vllm_model, model_config, infer_tensor_parallel_size,
                  infer_pipeline_parallel_size,
-                 infer_expert_parallel_size, num_layer_list, tp_split_expert=False, parallel_state=None) -> None:
+                 infer_expert_parallel_size, num_layer_list, tp_split_expert=False, parallel_state=None,
+                 enable_validate=False) -> None:
         """ Megatron style vllm weight container.
 
         Arguments:
@@ -49,6 +51,7 @@ class MegatronStyleVllmWeightContainer:
             num_layer_list (str): a list of number of layers, seperated by comma; e.g., 4,4,4,4.
             tp_split_expert (bool): Controls whether expert model parameters are split across multiple GPUs.
             parallel_state (ModuleType): Megatron parallel state of the model.
+            enable_validate (bool): Whether to enable communication data validate.
         """
 
         self.vllm_model = vllm_model
@@ -81,6 +84,7 @@ class MegatronStyleVllmWeightContainer:
         # validate parallel configs
         self._validate_parallel_config()
 
+        self.enable_validate = enable_validate
         self._world_size = dist.get_world_size()
         self._rank = dist.get_rank()
         self.tp_split_expert = tp_split_expert
@@ -215,10 +219,10 @@ class MegatronStyleVllmWeightContainer:
         Here, we only update the current training pp_rank's buffer.
         """
 
-        def _transfer_from_megatron_division(megatron_param, name):
+        def _transfer_from_megatron_division(megatron_param, name, origin_params_for_md5, infer_params_for_md5):
             """
             """
-            infer_param = self.allgather_tp_param(megatron_param, name)
+            infer_param = self.allgather_tp_param(megatron_param, name, origin_params_for_md5, infer_params_for_md5)
             return infer_param
 
         def _global2local_layer(name, num_layer_list):
@@ -254,10 +258,16 @@ class MegatronStyleVllmWeightContainer:
         normal_layer_func = partial(_global2local_layer, num_layer_list=self._num_layer_list)
         name_pairs = sorted(list(set([(name, _replace_name_v2m(normal_layer_func(name), self.params_mapping))
                                       for name in weight_buffer.weight_names])))
+        origin_params_for_md5 = hashlib.md5()
+        infer_params_for_md5 = [hashlib.md5() for _ in range(get_tp_allgather_world_size())]
         for hf_name, megatron_name in name_pairs:
             megatron_param = dict(true_megatron_model.named_parameters())[megatron_name]
-            param = _transfer_from_megatron_division(megatron_param, megatron_name)
+            param = _transfer_from_megatron_division(megatron_param, megatron_name, origin_params_for_md5,
+                                                     infer_params_for_md5)
             weight_buffer[hf_name].copy_(param)
+        # tp md5 validate
+        if self.enable_validate:
+            tp_md5_validate(infer_params_for_md5, origin_params_for_md5, f"rank[{self._rank}] tp params allgather")
 
     def _update_weight_buffers_inter_pp(self):
         """
@@ -268,6 +278,14 @@ class MegatronStyleVllmWeightContainer:
             global_src = dist.get_global_rank(group=self._pp_group, group_rank=cur_pp_rank)
             for memory_buffer in self.weight_buffers[cur_pp_rank].memory_buffers.values():
                 dist.broadcast(tensor=memory_buffer.data, src=global_src, group=self._pp_group, async_op=False)
+            if self.enable_validate:
+                md5_tensor = compute_md5(self.weight_buffers[cur_pp_rank])
+                if self._rank == global_src:
+                    dist.broadcast(md5_tensor, group=self._pp_group, src=global_src, async_op=False)
+                else:
+                    md5_tensor_src = torch.zeros_like(md5_tensor, dtype=torch.int64, device=torch.cuda.current_device())
+                    dist.broadcast(md5_tensor_src, group=self._pp_group, src=global_src, async_op=False)
+                    validate_md5(md5_tensor_src, md5_tensor, f"rank[{self._rank}] pp resharding params")
 
     def _get_all_params(self):
         """Get all the parameters of the models in all pp ranks
@@ -367,7 +385,7 @@ class MegatronStyleVllmWeightContainer:
 
         return infer_params
 
-    def allgather_tp_param(self, param, name):
+    def allgather_tp_param(self, param, name, origin_params_for_md5, infer_params_for_md5):
         if self._tp_size <= self._infer_tp_size:
             return param
         tp_allgather_size = get_tp_allgather_world_size()
@@ -381,6 +399,8 @@ class MegatronStyleVllmWeightContainer:
             # allocate a new tensor with proper size
             infer_param = [torch.empty_like(param) for _ in range(tp_allgather_size)]
             torch.distributed.all_gather(infer_param, param, group=tp_allgather_group)
+            if self.enable_validate:
+                update_md5_by_rank(infer_param, param, origin_params_for_md5, infer_params_for_md5)
             infer_param = self._default_tp_concat_fn(name, param, infer_param)
 
         return infer_param
@@ -477,3 +497,45 @@ def get_tensor_parallel_partition_dim(param):
     if not is_tensor_parallel_param(param):
         raise TypeError("Parameter is not tensor parallel")
     return param.partition_dim
+
+
+def tp_md5_validate(infer_params_for_md5, origin_params_for_md5, log_prefix):
+    md5_tensor = bytes_to_tensor(origin_params_for_md5)
+    origin_params_md5_allgather_tensor = [torch.empty_like(md5_tensor) for _ in
+                                          range(get_tp_allgather_world_size())]
+    torch.distributed.all_gather(origin_params_md5_allgather_tensor, md5_tensor, group=get_tp_allgather_group())
+    for index, params in enumerate(infer_params_for_md5):
+        recv_md5_tensor = bytes_to_tensor(params)
+        validate_md5(origin_params_md5_allgather_tensor[index], recv_md5_tensor, log_prefix)
+
+
+def update_md5_by_rank(infer_param, param, origin_params_for_md5, infer_params_for_md5):
+    # compute current param' md5 value at current rank
+    param_bytes = param.data.to(torch.float32).cpu().numpy().tobytes()
+    origin_params_for_md5.update(param_bytes)
+    # Calculate the md5 values of all received params in the TP group, separated by rank
+    for index, recv_param in enumerate(infer_param):
+        recv_param_bytes = recv_param.data.to(torch.float32).cpu().numpy().tobytes()
+        infer_params_for_md5[index].update(recv_param_bytes)
+
+
+def bytes_to_tensor(bytes_data):
+    md5_tensor = torch.tensor([int(h, 16) for h in bytes_data.hexdigest()], dtype=torch.int64,
+                              device=torch.cuda.current_device())
+    return md5_tensor
+
+
+def compute_md5(model):
+    hash_value = hashlib.md5()
+    for memory_buffer in model.memory_buffers.values():
+        param_bytes = memory_buffer.data.detach().to(torch.float32).cpu().numpy().tobytes()
+        hash_value.update(param_bytes)
+    md5_tensor = bytes_to_tensor(hash_value)
+    return md5_tensor
+
+
+def validate_md5(md5_tensor_src, md5_tensor, log_prefix):
+    if torch.equal(md5_tensor_src, md5_tensor):
+        print(f"{log_prefix} MD5 validate Hash: The weights of the two models match.")
+    else:
+        print(f"{log_prefix} MD5 validate Hash: The weights of the two models do not match.")
