@@ -7,10 +7,6 @@ def read_files_from_txt(txt_file):
         return [line.strip() for line in f.readlines()]
 
 
-def is_examples(file):
-    return file.startswith("examples/") or file.startswith("tests/poc/")
-
-
 def is_markdown(file):
     return file.endswith(".md")
 
@@ -21,18 +17,6 @@ def is_image(file):
 
 def is_txt(file):
     return file.endswith(".txt")
-
-
-def is_owners(file):
-    return file.startswith("OWNERS")
-
-
-def is_license(file):
-    return file.startswith("LICENSE")
-
-
-def is_ut(file):
-    return file.startswith("tests/ut")
 
 
 def is_no_suffix(file):
@@ -52,28 +36,13 @@ def choose_skip_ci(raw_txt_file):
 
     file_list = read_files_from_txt(raw_txt_file)
     skip_conds = [
-        is_examples,
         is_markdown,
         is_image,
         is_txt,
-        is_owners,
-        is_license,
         is_no_suffix
     ]
 
     return skip_ci(file_list, skip_conds)
-
-
-def filter_exec_ut(raw_txt_file):
-    file_list = read_files_from_txt(raw_txt_file)
-    filter_conds = [
-        is_ut,
-        is_markdown
-    ]
-    for file in file_list:
-        if not any(condition(file) for condition in filter_conds):
-            return False, None
-    return True, file_list
 
 
 def acquire_exitcode(command):
@@ -94,15 +63,7 @@ class UTTest:
             self.base_dir, self.test_dir, "ut"
         )
 
-    def run_ut(self, raw_txt_file=None):
-        if raw_txt_file is not None and os.path.exists(raw_txt_file):
-            filtered_results = filter_exec_ut(raw_txt_file)
-
-            if filtered_results[0]:
-                filtered_files = filtered_results[1]
-                full_path = [os.path.join(self.base_dir, file) for file in filtered_files]
-                exsit_ut_files = [file for file in full_path if os.path.exists(file) and file.endswith(".py")]
-                self.ut_files = " ".join(exsit_ut_files)
+    def run_ut(self):
 
         command = f"pytest -x --log-cli-level=INFO {self.ut_files}"
         code = acquire_exitcode(command)
@@ -135,14 +96,12 @@ class STTest:
             exit(1)
 
 
-def run_tests(raw_txt_file):
+def run_tests():
     ut = UTTest()
     st = STTest()
-    if filter_exec_ut(raw_txt_file)[0]:
-        ut.run_ut(raw_txt_file)
-    else:
-        ut.run_ut()
-        st.run_st()
+    
+    ut.run_ut()
+    st.run_st()
 
 
 def main():
@@ -151,9 +110,9 @@ def main():
 
     skip_signal = choose_skip_ci(raw_txt_file)
     if skip_signal:
-        print("Skipping CI")
+        print("Don't relate to the code modification, skipping CI")
     else:
-        run_tests(raw_txt_file)
+        run_tests()
 
 
 if __name__ == "__main__":

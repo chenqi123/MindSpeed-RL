@@ -1,0 +1,18 @@
+eval_config:
+  model_path: /data/for_dt/weights/Qwen2.5-1.5B
+  task_data_path: ["/data/for_dt/datasets/mmlu/test_part"]
+  task: "mmlu"
+  num_vllm_instances: 2
+  evaluation_batch_size: 1
+  instruction_template: ""
+  eval_language: "en"
+ 
+  max_new_tokens: 1
+  infer_tensor_parallel_size: 2
+  seed: 1234
+  temperature: 0.5
+  top_p: 0.9
+  top_k: 5
+ 
+  repetition_penalty: 1.0
+  
