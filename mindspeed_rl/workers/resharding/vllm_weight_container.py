@@ -78,16 +78,18 @@ class MegatronStyleVllmWeightContainer:
         self._infer_pp_size = infer_pipeline_parallel_size
         self._infer_ep_size = infer_expert_parallel_size
 
+        self._world_size = dist.get_world_size()
+
         # validate parallel configs
         self._validate_parallel_config()
 
-        self._world_size = dist.get_world_size()
         self._rank = dist.get_rank()
         self.tp_split_expert = tp_split_expert
         self._init_tensor_model_parallel_allgather_group()
         self._init_pipeline_model_parallel_allgather_group()
         self._init_tensor_model_parallel_split_group()
         self.get_infer_params()
+
 
     def _validate_parallel_config(self):
         if self._infer_pp_size != 1:
@@ -102,13 +104,15 @@ class MegatronStyleVllmWeightContainer:
             raise ValueError(
                 "The training pipeline parallel size should be an integer multiple of the inference pipeline parallel "
                 "size.")
-        if self._tp_size < self._infer_tp_size:
+        if self._tp_size < self._infer_tp_size and self._infer_tp_size % self._tp_size != 0:
             raise ValueError(
-                "The training tensor parallel size should be greater than or equal to the inference tensor parallel "
-                "size.")
-        if self._tp_size % self._infer_tp_size != 0:
+                "The inference tensor parallel size should be an integer multiple of the training tensor parallel size.")
+        if self._tp_size > self._infer_tp_size and self._tp_size % self._infer_tp_size != 0:
             raise ValueError(
                 "The training tensor parallel size should be an integer multiple of the inference tensor parallel size.")
+        if self._world_size == self._tp_size * self._pp_size and self._tp_size < self._infer_tp_size:
+            raise ValueError(
+                "Not implemented for infer_tp > train_tp when dp is 1.")
 
     def get_infer_params(self):
         """
@@ -217,8 +221,10 @@ class MegatronStyleVllmWeightContainer:
 
         def _transfer_from_megatron_division(megatron_param, name):
             """
+            Deal with the tp_param form train_tp to infer_tp.
             """
             infer_param = self.allgather_tp_param(megatron_param, name)
+            infer_param = self.split_tp_params(infer_param, name)
             return infer_param
 
         def _global2local_layer(name, num_layer_list):
@@ -340,6 +346,12 @@ class MegatronStyleVllmWeightContainer:
         if self._infer_tp_size > self._tp_size:
             _TP_GROUP = self.parallel_state.get_tensor_model_parallel_group()
 
+    def get_new_tp_rank(self):
+        # global_rank = self._rank
+        # new_tp_rank_in_group = global_rank % self._infer_tp_size
+        new_tp_rank_in_group = self.parallel_state.get_tensor_model_parallel_rank(use_vllm=True)
+        return new_tp_rank_in_group
+
     def _default_tp_concat_fn(self, name, param, infer_params):
         """
         name: name of the parameter
@@ -367,6 +379,39 @@ class MegatronStyleVllmWeightContainer:
 
         return infer_params
 
+    def split_tp_params(self, param, name):
+        if self._infer_tp_size <= self._tp_size:
+            return param
+
+        split_size = self._infer_tp_size // self._tp_size
+        infer_param = param
+        if is_tensor_parallel_param(param):
+            if "linear_fc1.weight" in name:
+                # if the tensor is gate and proj
+
+                gate, up = infer_param.chunk(2)
+                gate_splits = torch.chunk(gate, split_size, dim=0)
+                up_splits = torch.chunk(up, split_size, dim=0)
+
+                new_params_list = [
+                    torch.cat([gate_splits[i], up_splits[i]], dim=0)
+                    for i in range(split_size)
+                ]
+            else:
+                partition_dim = get_tensor_parallel_partition_dim(param)
+                split_params = torch.chunk(infer_param, split_size, dim=partition_dim)
+                new_params_list = list(split_params)
+
+            param_list = new_params_list
+
+        else:
+            param_list = [param] * split_size
+
+        new_tp_rank = self.get_new_tp_rank()
+        shuffle_tp_rank = new_tp_rank // self._tp_size
+        return_param = param_list[shuffle_tp_rank]
+
+        return return_param
     def allgather_tp_param(self, param, name):
         if self._tp_size <= self._infer_tp_size:
             return param
