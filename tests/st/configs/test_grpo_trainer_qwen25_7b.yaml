@@ -23,6 +23,9 @@ megatron_training:
   save_interval: 10000
   train_iters: 1000
   stage: ray_grpo
+  attention_dropout: 0.0
+  init_method_std: 0.01
+  hidden_dropout: 0.0
   distributed_backend: nccl
   no_shared_storage: true
   variable_seq_lengths: true
