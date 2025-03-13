@@ -347,8 +347,6 @@ class MegatronStyleVllmWeightContainer:
             _TP_GROUP = self.parallel_state.get_tensor_model_parallel_group()
 
     def get_new_tp_rank(self):
-        # global_rank = self._rank
-        # new_tp_rank_in_group = global_rank % self._infer_tp_size
         new_tp_rank_in_group = self.parallel_state.get_tensor_model_parallel_rank(use_vllm=True)
         return new_tp_rank_in_group
 
