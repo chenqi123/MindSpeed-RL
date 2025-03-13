@@ -20,6 +20,7 @@ launch remote worker task:
 
 from types import ModuleType
 from typing import Type, Dict, Callable
+from dataclasses import dataclass
 
 import ray
 from ray.util.placement_group import PlacementGroup
@@ -53,6 +54,16 @@ def get_npu_deployment(rl_config: RLConfig, worker: Type[BaseWorker]):
     if resource is None:
         return 1
     return resource.num_npus
+
+
+@dataclass
+class ActorHandlerParams:
+    placement_group: PlacementGroup
+    world_size: int
+    rank_index: int
+    bundle_index: int
+    master_addr: str
+    master_port: int
 
 
 class RayActorGroup:
@@ -150,21 +161,20 @@ class RayActorGroup:
             placement_groups.append(placement_group)
         return placement_groups
 
-    def create_actor_handlers(self, placement_group, world_size, rank_index, bundle_index,
-                              master_addr, master_port) \
+    def create_actor_handlers(self, param: ActorHandlerParams) \
             -> ray.actor.ActorHandle:
         runtime_env = {
             "env_vars": {
-                "MASTER_ADDR": master_addr if master_addr else "localhost",
-                "MASTER_PORT": str(master_port) if master_port else "",
-                "WORLD_SIZE": str(world_size),
-                "RANK": str(rank_index),
+                "MASTER_ADDR": param.master_addr if param.master_addr else "localhost",
+                "MASTER_PORT": str(param.master_port) if param.master_port else "",
+                "WORLD_SIZE": str(param.world_size),
+                "RANK": str(param.rank_index),
             }
         }
         return self.worker.options(
             scheduling_strategy=PlacementGroupSchedulingStrategy(
-                placement_group=placement_group,
-                placement_group_bundle_index=bundle_index
+                placement_group=param.placement_group,
+                placement_group_bundle_index=param.bundle_index
             ),
             runtime_env=runtime_env
         ).remote(
@@ -188,10 +198,10 @@ class RayActorGroup:
     def build_master_actor(self, placement_group, world_size) -> ray.actor.ActorHandle:
         if not isinstance(placement_group, list):
             actor_handle = self.create_actor_handlers(
-                placement_group, world_size, 0, 0, None, None)
+                ActorHandlerParams(placement_group, world_size, 0, 0, None, None))
         else:
             actor_handle = self.create_actor_handlers(
-                placement_group[0], world_size, 0, 0, None, None)
+                ActorHandlerParams(placement_group[0], world_size, 0, 0, None, None))
         self.actor_handlers.append(actor_handle)
         return actor_handle
 
@@ -200,24 +210,24 @@ class RayActorGroup:
         if not isinstance(placement_group, list):
             for rank in range(1, world_size):
                 self.actor_handlers.append(self.create_actor_handlers(
-                    placement_group, world_size, rank,
-                    rank, master_addr, master_port))
+                    ActorHandlerParams(placement_group, world_size, rank,
+                                       rank, master_addr, master_port)))
         else:
             tp_size = self.megatron_config.tensor_model_parallel_size
             tp_group_size = self.num_npus // tp_size
             # set tp0 group
             for rank in range(1, tp_size):
                 self.actor_handlers.append(self.create_actor_handlers(
-                    placement_group[0], world_size, rank,
-                    rank, master_addr, master_port))
+                    ActorHandlerParams(placement_group[0], world_size, rank,
+                                       rank, master_addr, master_port)))
             # set other tp groups
             rank_index = tp_size - 1
             for tp in range(1, tp_group_size):
                 for bundle_index in range(0, tp_size):
                     rank_index += 1
                     self.actor_handlers.append(self.create_actor_handlers(
-                        placement_group[tp], world_size, rank_index,
-                        bundle_index, master_addr, master_port))
+                        ActorHandlerParams(placement_group[tp], world_size, rank_index,
+                                           bundle_index, master_addr, master_port)))
 
     def execute_async_command(self, method_name: str, *args, **kwargs):
         ray_objs = []
