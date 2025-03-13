@@ -12,7 +12,6 @@ import ray
 import torch
 from ray.util.placement_group import placement_group
 
-from mindspeed_rl import get_tokenizer
 from mindspeed_rl.datasets.build_dataset import get_train_valid_test_split_
 from mindspeed_rl.datasets.indexed_dataset import get_packed_indexed_dataset
 from mindspeed_rl.utils import seed_all
@@ -181,7 +180,7 @@ def train(config):
     from megatron.core.optimizer import get_megatron_optimizer
     from megatron.training.checkpointing import load_checkpoint, save_checkpoint
     from megatron.training.training import get_optimizer_param_scheduler
-    from megatron.training import get_args
+    from megatron.training import get_args, get_tokenizer
     from megatron.core.pipeline_parallel import get_forward_backward_func
     from megatron.core import DistributedDataParallel as LocalDDP
     from megatron.legacy.model import Float16Module
