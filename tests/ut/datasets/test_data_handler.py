@@ -11,13 +11,15 @@ from mindspeed_rl.datasets.handler_utils import InstructionDatasetAttr, get_hand
 
 from tests.test_tools.dist_test import DistributedTest
 
+DATA_ORCA_RLHF_JSONL = '/data/for_dt/datasets/orca_rlhf/orca_rlhf.jsonl'
+
 
 class TestHandler(DistributedTest):
     world_size = 1
 
     def test_build_dataset_with_non_handler(self):
         args = {
-            "input": "/data/orca_rlhf.jsonl",
+            "input": DATA_ORCA_RLHF_JSONL,
             "workers": 4,
             "streaming": False,
             "handler_name": None,
@@ -33,7 +35,7 @@ class TestHandler(DistributedTest):
 
     def test_get_handler_dataset_attr(self):
         args = {
-            "input": "/data/orca_rlhf.jsonl",
+            "input": DATA_ORCA_RLHF_JSONL,
             "workers": 4,
             "streaming": False,
             "handler_name": "AlpacaStylePairwiseHandler",
@@ -77,7 +79,7 @@ class TestHandler(DistributedTest):
             "overwrite_cache": True,
         }
         args = types.SimpleNamespace(**args)
-        data_files = ['/data/orca_rlhf.jsonl']
+        data_files = [DATA_ORCA_RLHF_JSONL]
         raw_dataset = load_dataset("json", split="train", data_files=data_files, num_proc=4, )
         handler_dataset_attr = get_handler_dataset_attr("AlpacaStylePairwiseHandler",
                                                         [],
@@ -94,7 +96,7 @@ class TestHandler(DistributedTest):
 
     def test_build_dataset_with_wrong_key(self):
         args = {
-            "input": "/data/orca_rlhf.jsonl",
+            "input": DATA_ORCA_RLHF_JSONL,
             "workers": 4,
             "streaming": False,
             "handler_name": "AlpacaStylePairwiseHandler",
@@ -113,7 +115,7 @@ class TestHandler(DistributedTest):
 
     def test_build_dataset_with_wrong_value(self):
         args = {
-            "input": "/data/orca_rlhf.jsonl",
+            "input": DATA_ORCA_RLHF_JSONL,
             "workers": 4,
             "streaming": False,
             "handler_name": "AlpacaStylePairwiseHandler",
