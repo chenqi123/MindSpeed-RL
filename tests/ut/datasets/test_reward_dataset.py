@@ -16,8 +16,8 @@ class TestRewardDataset(DistributedTest):
     world_size = 1
 
     def test_reward_dataset(self):
-        tokenizer_directory = '/home/dataset/model/llama-2-7b-hf'
-        packed_data_prefix = '/home/yuqi-rl/data/convert/orca_rlhf'
+        tokenizer_directory = '/data/models/llama2-7b'
+        packed_data_prefix = '/data/for_dt/datasets/convert/orca_rlhf'
         hf_tokenizer = get_tokenizer(tokenizer_directory)
         dummy_config = MegatronConfig({}, {})
         dummy_config.stage = "orm"
