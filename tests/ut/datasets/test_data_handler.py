@@ -70,3 +70,59 @@ class TestHandler(DistributedTest):
                                                'content': '我还想知道中国古代的五代十国时期和欧洲的中世纪有什么异同点？'}]
         assert converted_sample['response'] == [{'role': 'assistant',
                                                  'content': '中国的五代十国时期和欧洲的中世纪大体上是同时期的历史时期，但它们有许多重要的异同点。'}]
+
+    def test_align_dataset(self):
+        args = {
+            "workers": 4,
+            "overwrite_cache": True,
+        }
+        args = types.SimpleNamespace(**args)
+        data_files = ['/data/orca_rlhf.jsonl']
+        raw_dataset = load_dataset("json", split="train", data_files=data_files, num_proc=4, )
+        handler_dataset_attr = get_handler_dataset_attr("AlpacaStylePairwiseHandler", None, None, raw_dataset)
+        aligned_dataset = align_dataset(raw_dataset, handler_dataset_attr, args)
+
+        assert isinstance(aligned_dataset, datasets.arrow_dataset.Dataset)
+        assert raw_dataset[0]["question"] == aligned_dataset[0]["prompt"][0]["content"]
+        assert aligned_dataset[0]["prompt"][0]["role"] is not None
+        assert isinstance(aligned_dataset[0]["tools"], list)
+        assert aligned_dataset[0]["tools"][0] == ""
+        assert len(raw_dataset) == len(aligned_dataset)
+
+    def test_build_dataset_with_wrong_key(self):
+        args = {
+            "input": "/data/orca_rlhf.jsonl",
+            "workers": 4,
+            "streaming": False,
+            "handler_name": "AlpacaStylePairwiseHandler",
+            "hf_datasets_params": None,
+            "cache_dir": None,
+            "dataset_additional_keys": [],
+            "map_keys": {"wrong_key": "question", "query": "", "system": "system"},
+            "overwrite_cache": True,
+        }
+        args = types.SimpleNamespace(**args)
+        try:
+            raw_dataset = build_dataset(args)
+        except Exception as e:
+            assert isinstance(e, ValueError)
+            assert "wrong_key is invalid, Please check map_key" in str(e)
+
+    def test_build_dataset_with_wrong_value(self):
+        args = {
+            "input": "/data/orca_rlhf.jsonl",
+            "workers": 4,
+            "streaming": False,
+            "handler_name": "AlpacaStylePairwiseHandler",
+            "hf_datasets_params": None,
+            "cache_dir": None,
+            "dataset_additional_keys": [],
+            "map_keys": {"prompt": "wrong_value", "query": "", "system": "system"},
+            "overwrite_cache": True,
+        }
+        args = types.SimpleNamespace(**args)
+        try:
+            raw_dataset = build_dataset(args)
+        except Exception as e:
+            assert isinstance(e, ValueError)
+            assert "wrong_value is invalid, Please check map_key" in str(e)
