@@ -351,7 +351,6 @@ def train(config):
         'load_checkpoint': load_checkpoint,
         'save_checkpoint': save_checkpoint,
         'get_args': get_args,
-        'get_tokenizer': get_tokenizer,
         'get_forward_backward_func': get_forward_backward_func,
         'float16_module': Float16Module,
         'unwrap_model': unwrap_model,
