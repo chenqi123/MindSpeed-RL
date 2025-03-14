@@ -16,7 +16,7 @@ class TestRewardDataset(DistributedTest):
     world_size = 1
 
     def test_reward_dataset(self):
-        tokenizer_directory = '/data/models/llama2-7b'
+        tokenizer_directory = '/data/for_dt/tokenizer/Qwen25-7B'
         packed_data_prefix = '/data/for_dt/datasets/convert/orca_rlhf'
         hf_tokenizer = get_tokenizer(tokenizer_directory)
         dummy_config = MegatronConfig({}, {})
@@ -37,5 +37,5 @@ class TestRewardDataset(DistributedTest):
         dataloader = PreferenceDataLoader(dataset, parallel_state=parallel_state, num_workers=2, micro_batch_size=1)
 
         for item in dataloader:
-            assert list(item['input_ids'])[1][-1] == 128009
+            assert item['input_ids'][1][-1] == 128000
             break
