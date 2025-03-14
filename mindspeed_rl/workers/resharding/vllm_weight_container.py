@@ -542,6 +542,6 @@ def compute_md5(model):
 
 def validate_md5(md5_tensor_src, md5_tensor, log_prefix):
     if torch.equal(md5_tensor_src, md5_tensor):
-        print(log_prefix + " MD5 validation: The model weights match.")
+        print(f"{log_prefix} md5 validate Hash: The weights of the two models match.")
     else:
-        print(log_prefix + " MD5 validation: The model weights do not match.")
+        print(f"{log_prefix} md5 validate Hash: The weights of the two models do not match.")
