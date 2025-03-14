@@ -501,8 +501,9 @@ def get_tensor_parallel_partition_dim(param):
 
 def tp_md5_validate(infer_params_for_md5, origin_params_for_md5, log_prefix):
     md5_tensor = bytes_to_tensor(origin_params_for_md5)
-    origin_params_md5_allgather_tensor = [torch.empty_like(md5_tensor) for _ in
-                                          range(get_tp_allgather_world_size())]
+    origin_params_md5_allgather_tensor = []
+    for _ in range(get_tp_allgather_world_size()):
+        origin_params_md5_allgather_tensor.append(torch.empty_like(md5_tensor))
     torch.distributed.all_gather(origin_params_md5_allgather_tensor, md5_tensor, group=get_tp_allgather_group())
     for index, params in enumerate(infer_params_for_md5):
         recv_md5_tensor = bytes_to_tensor(params)
