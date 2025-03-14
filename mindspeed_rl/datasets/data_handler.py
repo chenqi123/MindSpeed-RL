@@ -348,6 +348,7 @@ class AlpacaStylePairwiseHandler(BaseDatasetHandler):
 
         return concatenated_ids
 
+
 class R1AlpacaStyleInstructionHandler(BaseDatasetHandler):
     """
     Handle LlamaFactory supported dataset format
