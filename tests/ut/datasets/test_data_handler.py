@@ -79,7 +79,10 @@ class TestHandler(DistributedTest):
         args = types.SimpleNamespace(**args)
         data_files = ['/data/orca_rlhf.jsonl']
         raw_dataset = load_dataset("json", split="train", data_files=data_files, num_proc=4, )
-        handler_dataset_attr = get_handler_dataset_attr("AlpacaStylePairwiseHandler", None, None, raw_dataset)
+        handler_dataset_attr = get_handler_dataset_attr("AlpacaStylePairwiseHandler",
+                                                        [],
+                                                        {"prompt": "question", "query": "", "system": "system"},
+                                                        raw_dataset)
         aligned_dataset = align_dataset(raw_dataset, handler_dataset_attr, args)
 
         assert isinstance(aligned_dataset, datasets.arrow_dataset.Dataset)
