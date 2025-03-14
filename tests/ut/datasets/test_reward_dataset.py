@@ -37,5 +37,5 @@ class TestRewardDataset(DistributedTest):
         dataloader = PreferenceDataLoader(dataset, parallel_state=parallel_state, num_workers=2, micro_batch_size=1)
 
         for item in dataloader:
-            assert item['input_ids'][1][-1] == 128000
+            assert item['input_ids'][1][-1] == 151643
             break
