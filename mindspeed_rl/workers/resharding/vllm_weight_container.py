@@ -104,15 +104,14 @@ class MegatronStyleVllmWeightContainer:
             raise ValueError(
                 "The training pipeline parallel size should be an integer multiple of the inference pipeline parallel "
                 "size.")
-        if self._tp_size < self._infer_tp_size and self._infer_tp_size % self._tp_size != 0:
-            raise ValueError(
-                "The inference tensor parallel size should be an integer multiple of the training tensor parallel size.")
         if self._tp_size > self._infer_tp_size and self._tp_size % self._infer_tp_size != 0:
             raise ValueError(
                 "The training tensor parallel size should be an integer multiple of the inference tensor parallel size.")
-        if self._world_size == self._tp_size * self._pp_size and self._tp_size < self._infer_tp_size:
+        if ((self._world_size // (self._tp_size * self._pp_size)) * self._tp_size < self._infer_tp_size or
+                ((self._world_size // (self._tp_size * self._pp_size)) * self._tp_size) % self._infer_tp_size != 0):
             raise ValueError(
-                "Not implemented for infer_tp > train_tp when dp is 1.")
+                f"Can't split train tp size {self._tp_size} to infer tp size {self._infer_tp_size} "
+                f"with train dp size {(self._world_size // (self._tp_size * self._pp_size))}.")
 
     def get_infer_params(self):
         """
