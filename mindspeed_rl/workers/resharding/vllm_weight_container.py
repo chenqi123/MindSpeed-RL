@@ -84,7 +84,11 @@ class MegatronStyleVllmWeightContainer:
         # validate parallel configs
         self._validate_parallel_config()
 
+        # md5 validate
         self.enable_validate = enable_validate
+        self.origin_params_for_md5 = None
+        self.infer_params_for_md5 = None
+
         self._world_size = dist.get_world_size()
         self._rank = dist.get_rank()
         self.tp_split_expert = tp_split_expert
@@ -219,10 +223,10 @@ class MegatronStyleVllmWeightContainer:
         Here, we only update the current training pp_rank's buffer.
         """
 
-        def _transfer_from_megatron_division(megatron_param, name, origin_params_for_md5, infer_params_for_md5):
+        def _transfer_from_megatron_division(megatron_param, name):
             """
             """
-            infer_param = self.allgather_tp_param(megatron_param, name, origin_params_for_md5, infer_params_for_md5)
+            infer_param = self.allgather_tp_param(megatron_param, name)
             return infer_param
 
         def _global2local_layer(name, num_layer_list):
@@ -258,16 +262,17 @@ class MegatronStyleVllmWeightContainer:
         normal_layer_func = partial(_global2local_layer, num_layer_list=self._num_layer_list)
         name_pairs = sorted(list(set([(name, _replace_name_v2m(normal_layer_func(name), self.params_mapping))
                                       for name in weight_buffer.weight_names])))
-        origin_params_for_md5 = hashlib.md5()
-        infer_params_for_md5 = [hashlib.md5() for _ in range(get_tp_allgather_world_size())]
+        if self.enable_validate:
+            self.origin_params_for_md5 = hashlib.md5()
+            self.infer_params_for_md5 = [hashlib.md5() for _ in range(get_tp_allgather_world_size())]
         for hf_name, megatron_name in name_pairs:
             megatron_param = dict(true_megatron_model.named_parameters())[megatron_name]
-            param = _transfer_from_megatron_division(megatron_param, megatron_name, origin_params_for_md5,
-                                                     infer_params_for_md5)
+            param = _transfer_from_megatron_division(megatron_param, megatron_name)
             weight_buffer[hf_name].copy_(param)
         # tp md5 validate
         if self.enable_validate:
-            tp_md5_validate(infer_params_for_md5, origin_params_for_md5, f"rank[{self._rank}] tp params allgather")
+            tp_md5_validate(self.infer_params_for_md5, self.origin_params_for_md5,
+                            f"rank[{self._rank}] tp params allgather")
 
     def _update_weight_buffers_inter_pp(self):
         """
@@ -385,7 +390,7 @@ class MegatronStyleVllmWeightContainer:
 
         return infer_params
 
-    def allgather_tp_param(self, param, name, origin_params_for_md5, infer_params_for_md5):
+    def allgather_tp_param(self, param, name):
         if self._tp_size <= self._infer_tp_size:
             return param
         tp_allgather_size = get_tp_allgather_world_size()
@@ -400,7 +405,7 @@ class MegatronStyleVllmWeightContainer:
             infer_param = [torch.empty_like(param) for _ in range(tp_allgather_size)]
             torch.distributed.all_gather(infer_param, param, group=tp_allgather_group)
             if self.enable_validate:
-                update_md5_by_rank(infer_param, param, origin_params_for_md5, infer_params_for_md5)
+                update_md5_by_rank(infer_param, param, self.origin_params_for_md5, self.infer_params_for_md5)
             infer_param = self._default_tp_concat_fn(name, param, infer_param)
 
         return infer_param
@@ -537,6 +542,6 @@ def compute_md5(model):
 
 def validate_md5(md5_tensor_src, md5_tensor, log_prefix):
     if torch.equal(md5_tensor_src, md5_tensor):
-        print(f"{log_prefix} MD5 validate Hash: The weights of the two models match.")
+        print(log_prefix + " MD5 validate Hash: The weights of the two models match.")
     else:
-        print(f"{log_prefix} MD5 validate Hash: The weights of the two models do not match.")
+        print(log_prefix + " MD5 validate Hash: The weights of the two models do not match.")
