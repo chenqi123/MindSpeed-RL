@@ -26,7 +26,6 @@ import numpy as np
 from torch.distributed import new_group
 
 from mindspeed_rl.workers.resharding.memory_buffer import ModelWeightBuffer, build_model_weight_buffer
-from vllm.distributed import parallel_state as vllm_ps
 
 _PP_ALLGATHER_GROUP = None
 _TP_ALLGATHER_GROUP = None
@@ -389,7 +388,6 @@ class MegatronStyleVllmWeightContainer:
                 # allocate a new tensor with proper size
                 infer_params = [torch.empty_like(param) for _ in range(self._tp_size)]
                 torch.distributed.all_gather(infer_params, param, group=tp_group)
-                # print(f"before_all_gather:{param.shape} after_all_gather:", infer_params[0].shape)
             else:
                 infer_params = [param]
             if "linear_fc1.weight" in name:
