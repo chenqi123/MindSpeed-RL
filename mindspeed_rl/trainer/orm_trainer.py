@@ -1,8 +1,9 @@
 # Copyright (c) 2025, HUAWEI CORPORATION.  All rights reserved.
 from functools import partial
+from abc import ABC
+
 import torch
 import torch.distributed as dist
-from abc import ABC
 
 from mindspeed_rl.utils import Loggers
 from mindspeed_rl.utils import get_tune_attention_mask

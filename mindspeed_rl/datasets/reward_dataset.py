@@ -1,5 +1,5 @@
-import numpy as np
 from typing import Any, Callable, List, Optional
+import numpy as np
 
 from mindspeed_rl.datasets.base_dataset import BaseDataset
 from mindspeed_rl.datasets.utils import _infer_seqlen, _build_index_mappings
@@ -70,10 +70,8 @@ class PreferenceDataset(BaseDataset):
 
             item = self.dataset[doc_idx]
             return self.cut_pairwise_token(item, np.int64)
-
         else:
-            item = super().__getitem__(idx)
-            print(f"normal_data[{idx}]: {item}")
+            raise NotImplementedError('non packed data are not supported yet.')
 
     def cut_pairwise_token(self, item, dtype):
         # Cut prompt and response proportionally for pairwise datasets.

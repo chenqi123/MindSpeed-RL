@@ -1,10 +1,13 @@
+# Copyright (c) 2022, NVIDIA CORPORATION. All rights reserved.
 # Copyright (c) 2025, HUAWEI CORPORATION.  All rights reserved.
+
 import sys
+from pathlib import Path
+from datetime import timedelta
+
 import torch
 import hydra
-from datetime import timedelta
 from omegaconf import OmegaConf
-from pathlib import Path
 
 import megatron
 from megatron.core import parallel_state

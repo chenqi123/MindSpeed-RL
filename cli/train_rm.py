@@ -1,13 +1,15 @@
+# Copyright (c) 2022, NVIDIA CORPORATION. All rights reserved.
 # Copyright (c) 2025, HUAWEI CORPORATION.  All rights reserved.
+
 import sys
-import torch
-import hydra
 from datetime import timedelta
-from omegaconf import OmegaConf
 from pathlib import Path
 
+import torch
+import hydra
+from omegaconf import OmegaConf
+
 import megatron
-import mindspeed_llm
 from megatron.core import parallel_state
 from megatron.core.models.gpt.gpt_layer_specs import get_gpt_layer_local_spec
 from megatron.core.utils import get_model_config
@@ -252,7 +254,7 @@ def rm_model_provider(pre_process, post_process):
 
 def initialize_megatron(
         extra_args_provider=None,
-        args_defaults={},
+        args_defaults=None,
         ignore_unknown_args=False,
         allow_no_cuda=False,
         skip_mpu_initialization=False,
@@ -266,6 +268,9 @@ def initialize_megatron(
     Returns a function to finalize distributed env initialization
     (optionally, only when args.lazy_mpu_init == True)
     """
+    if args_defaults is None:
+        args_defaults = {}
+
     if not allow_no_cuda:
         if not torch.cuda.is_available():
             raise ValueError("Megatron requires CUDA.")
