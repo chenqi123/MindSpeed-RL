@@ -169,8 +169,8 @@ class ActorHybridWorker(BaseWorker):
                                                                   use_vllm=True)
             if data_loader and index:
                 batch_data = next(iter(data_loader))
-                indexes = [i for i in range(0, experience_count * self.rl_config.n_samples_per_prompt,
-                                            self.rl_config.n_samples_per_prompt)]
+                indexes = list(range(0, experience_count * self.rl_config.n_samples_per_prompt,
+                                            self.rl_config.n_samples_per_prompt))
                 prompts_data = batch_data['prompts'][indexes]
                 prompt_length_data = batch_data['prompt_length'][indexes]
                 # preprocess, remove padding
