@@ -50,6 +50,7 @@ sampling_config = {
     "num_beams": 1,
 }
 
+
 def make_megatron_config(args):
     megatron_config = MegatronConfig(
         training_config={'model': 'qwen25-7b', 'use_fused_rmsnorm': True, 'use_mcore_models': True,
