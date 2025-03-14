@@ -1,6 +1,7 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 # Copyright (c) Huawei Technologies Co., Ltd.2023-2025. All rights reserved.
+# Copyright (c) 2025, NVIDIA CORPORATION. All rights reversed.
 import sys
 from unittest.mock import MagicMock
 from datetime import timedelta
@@ -144,7 +145,7 @@ def gpt_model_provider(pre_process, post_process):
 
 def initialize_megatron(
         extra_args_provider=None,
-        args_defaults={},
+        args_defaults=None,
         ignore_unknown_args=False,
         allow_no_cuda=False,
         skip_mpu_initialization=False,
@@ -158,6 +159,9 @@ def initialize_megatron(
     Returns a function to finalize distributed env initialization
     (optionally, only when args.lazy_mpu_init == True)
     """
+    if args_defaults is None:
+        args_defaults = {}
+
     if not allow_no_cuda:
         if not torch.cuda.is_available():
             raise ValueError("Megatron requires CUDA.")
