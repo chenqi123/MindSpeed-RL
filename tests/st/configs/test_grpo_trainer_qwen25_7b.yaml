@@ -19,7 +19,7 @@ megatron_training:
   tokenizer_type: PretrainedFromHF
   tokenizer_name_or_path: /data/for_dt/weights/Qwen2.5-7B
   global_batch_size: 4
-  seq_length: 512
+  seq_length: 256
   save_interval: 10000
   train_iters: 5
   stage: ray_grpo
@@ -81,13 +81,13 @@ rl_config:
   missing_eos_penalty: 0.0
   mini_batch_size: 4
   num_samples_per_step: 1
-  max_prompt_length: 256
+  max_prompt_length: 128
   epochs: 1
   clip_ratio: 0.2
   entropy_coeff: 0.001
   shuffle_minibatch: false
-  n_samples_per_prompt: 2
-  rule_reward: false
+  n_samples_per_prompt: 4
+  rule_reward: true
   colocate_actor_ref: false
   colocate_all_models: false
   actor_resource:
@@ -118,7 +118,7 @@ generate_config:
   # 采样配置
   sampling_config:
     logprobs: 1
-    max_tokens: 256
+    max_tokens: 128
     top_p: 0.9
     top_k: 50
     min_p: 0.01
