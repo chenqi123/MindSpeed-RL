@@ -124,12 +124,12 @@ class MegatronShardingManager():
             for param in param_group['params']:
                 param.data = param.data.to("cpu", non_blocking=False)
         self.optimizer.optimizer.state = self._move_to_device(self.optimizer.optimizer.state, "cpu")
+
     def onload_optimizer(self):
         for param_group in self.optimizer.optimizer.param_groups:
             for param in param_group['params']:
                 param.data = param.data.to(torch.cuda.current_device(), non_blocking=False)
         self.optimizer.optimizer.state = self._move_to_device(self.optimizer.optimizer.state, torch.cuda.current_device())
-    
 
     def offload_infer_params(self):
         infer_weight_buffers = self.vllm_weight_container.weight_buffers
