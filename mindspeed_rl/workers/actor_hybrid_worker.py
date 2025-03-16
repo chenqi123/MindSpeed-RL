@@ -169,46 +169,52 @@ class ActorHybridWorker(BaseWorker):
         self.sharding_manager.reshard_to_infer_mode()
         pad_token_id = self.tokenizer.pad if self.tokenizer.pad else self.tokenizer.eod
 
-        torch.distributed.barrier(group=get_tensor_model_parallel_group(self.parallel_state, True))
-        torch.distributed.barrier(group=get_pipeline_model_parallel_group(self.parallel_state, True))
-        while not ray.get(self.td.all_consumed.remote(experience_consumer_stage)):
-            data_loader, index = self.dispatch_transfer_dock_data(experience_consumer_stage, experience_colums,
-                                                                  experience_count,
-                                                                  tp_size=self.megatron_config.tensor_model_parallel_size,
-                                                                  use_vllm=True)
-            if data_loader and index:
-                batch_data = next(iter(data_loader))
-                indexes = list(range(0, experience_count * self.rl_config.n_samples_per_prompt,
-                                            self.rl_config.n_samples_per_prompt))
-                prompts_data = batch_data['prompts'][indexes]
-                prompt_length_data = batch_data['prompt_length'][indexes]
-                # preprocess, remove padding
-                prompts = self.truncate_rows(prompts_data, prompt_length_data)
-                prompts_list = [prompt.numpy().tolist() for prompt in prompts]
 
-                # inference
-                responses_pad_right = self.actor_hybrid.generate_sequences(copy.deepcopy(prompts_list))
-                responses = remove_padding_and_split_to_list(responses_pad_right, self.tokenizer.eod, pad_token_id)
+        while True:
+            torch.distributed.barrier(group=get_tensor_model_parallel_group(self.parallel_state, True))
+            torch.distributed.barrier(group=get_pipeline_model_parallel_group(self.parallel_state, True))
+            
+            if not ray.get(self.td.all_consumed.remote(experience_consumer_stage)):
+                data_loader, index = self.dispatch_transfer_dock_data(experience_consumer_stage, experience_colums,
+                                                                    experience_count,
+                                                                    tp_size=self.megatron_config.tensor_model_parallel_size,
+                                                                    use_vllm=True)
+                if data_loader and index:
+                    batch_data = next(iter(data_loader))
+                    indexes = list(range(0, experience_count * self.rl_config.n_samples_per_prompt,
+                                                self.rl_config.n_samples_per_prompt))
+                    prompts_data = batch_data['prompts'][indexes]
+                    prompt_length_data = batch_data['prompt_length'][indexes]
+                    # preprocess, remove padding
+                    prompts = self.truncate_rows(prompts_data, prompt_length_data)
+                    prompts_list = [prompt.numpy().tolist() for prompt in prompts]
 
-                responses_length = [torch.tensor([len(response)]) for response in responses]
-                # copy prompts (from 1 to n_samples_per_prompt)
-                prompts_data = prompts
-                prompts = []
-                for prompt in prompts_data:
-                    for _ in range(self.rl_config.n_samples_per_prompt):
-                        prompts.append(copy.deepcopy(prompt))
+                    # inference
+                    responses_pad_right = self.actor_hybrid.generate_sequences(copy.deepcopy(prompts_list))
+                    responses = remove_padding_and_split_to_list(responses_pad_right, self.tokenizer.eod, pad_token_id)
 
-                input_ids_list = []
-                for prompt, response in zip(prompts, responses):
-                    input_ids_list.append(torch.cat((prompt, response), dim=0))
+                    responses_length = [torch.tensor([len(response)]) for response in responses]
+                    # copy prompts (from 1 to n_samples_per_prompt)
+                    prompts_data = prompts
+                    prompts = []
+                    for prompt in prompts_data:
+                        for _ in range(self.rl_config.n_samples_per_prompt):
+                            prompts.append(copy.deepcopy(prompt))
 
-                outputs = {
-                    'responses': responses,
-                    'input_ids': input_ids_list,
-                    'response_length': responses_length
-                }
-                self.collect_transfer_dock_data(outputs, index, self.rl_config.n_samples_per_prompt, use_vllm=True)
-        self.sharding_manager.reshard_to_train_mode()
+                    input_ids_list = []
+                    for prompt, response in zip(prompts, responses):
+                        input_ids_list.append(torch.cat((prompt, response), dim=0))
+
+                    outputs = {
+                        'responses': responses,
+                        'input_ids': input_ids_list,
+                        'response_length': responses_length
+                    }
+                    self.collect_transfer_dock_data(outputs, index, self.rl_config.n_samples_per_prompt, use_vllm=True)
+                    self.sharding_manager.reshard_to_train_mode()
+            else:
+                break
+    
         self.empty_cache()
 
     def compute_log_prob(self):
