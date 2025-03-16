@@ -183,8 +183,6 @@ class BaseWorker(BaseRayWorker, ABC):
         batch_data = {}
         # make sure that all ranks in tp/pp group enter dispatch_transfer_dock_data,
         # in case of rank0 get_experience before other ranks judge td.all_consumed
-        # torch.distributed.barrier(group=get_tensor_model_parallel_group(self.parallel_state, use_vllm))
-        # torch.distributed.barrier(group=get_pipeline_model_parallel_group(self.parallel_state, use_vllm))
         if get_tensor_model_parallel_rank(self.parallel_state, use_vllm) == 0 and \
                 get_pipeline_model_parallel_rank(self.parallel_state, use_vllm) == 0:
             batch_data, index = ray.get(self.td.get_experience.remote(experience_consumer_stage, experience_colums,
