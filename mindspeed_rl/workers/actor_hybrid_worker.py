@@ -21,6 +21,12 @@ from mindspeed_rl.workers.base_worker import BaseWorker
 from mindspeed_rl.workers.resharding.megatron_sharding_manager import MegatronShardingManager
 from mindspeed_rl.utils.utils import num_floating_point_operations
 from mindspeed_rl.utils.pad_process import remove_padding_and_split_to_list
+from mindspeed_rl.trainer.utils.parallel_state import (
+    get_pipeline_model_parallel_group,
+    is_pipeline_last_stage,
+    get_tensor_model_parallel_group,
+    get_tensor_model_parallel_rank,
+)
 
 
 @ray.remote(resources={"NPU": 0.7})
@@ -137,18 +143,25 @@ class ActorHybridWorker(BaseWorker):
                              'ref_log_prob', 'input_ids', 'response_length', 'prompt_length']
         experience_count = self.megatron_config.global_batch_size // self.parallel_state.get_data_parallel_world_size()
 
-        while not ray.get(self.td.all_consumed.remote(experience_consumer_stage)):
-            data_loader, index = self.dispatch_transfer_dock_data(experience_consumer_stage, experience_colums,
-                                                                  experience_count, self.rl_config.n_samples_per_prompt,
-                                                                  self.megatron_config.tensor_model_parallel_size)
-            if data_loader and index:
-                metrics = self.actor_hybrid.update_actor(data_loader, kl_ctrl)
-                self.empty_cache()
-                self.args.consumed_train_samples += self.megatron_config.global_batch_size
-                self.num_floating_point_operations_so_far += num_floating_point_operations(self.args,
-                                                                                           self.megatron_config.global_batch_size)
-                if self.parallel_state.is_pipeline_last_stage() and self.parallel_state.get_tensor_model_parallel_rank() == 0:
-                    return metrics
+        while True:
+            torch.distributed.barrier(group=get_tensor_model_parallel_group(self.parallel_state, False))
+            torch.distributed.barrier(group=get_pipeline_model_parallel_group(self.parallel_state, False))
+            if not ray.get(self.td.all_consumed.remote(experience_consumer_stage)):
+                data_loader, index = self.dispatch_transfer_dock_data(experience_consumer_stage, experience_colums,
+                                                                      experience_count, self.rl_config.n_samples_per_prompt,
+                                                                      self.megatron_config.tensor_model_parallel_size)
+                if data_loader and index:
+                    metrics = self.actor_hybrid.update_actor(data_loader, kl_ctrl)
+                    self.empty_cache()
+                    self.args.consumed_train_samples += self.megatron_config.global_batch_size
+                    self.num_floating_point_operations_so_far += num_floating_point_operations(self.args,
+                                                                                               self.megatron_config.global_batch_size)
+                    if self.parallel_state.is_pipeline_last_stage() and self.parallel_state.get_tensor_model_parallel_rank() == 0:
+                        return metrics
+                    else:
+                        return
+            else:
+                break
 
     def save_checkpoint(self, iteration: int):
         self._save_checkpoint(iteration, self.model, self.optimizer, self.opt_param_scheduler,
@@ -281,6 +294,8 @@ class ActorHybridWorker(BaseWorker):
             infer_expert_parallel_size=self.generate_config.infer_expert_parallel_size,
             megatron_config=self.megatron_config,
             sampling_config=sampling_config,
+            enable_prefix_caching=self.generate_config.enable_prefix_caching,
+            num_scheduler_steps=self.generate_config.num_scheduler_steps,
             max_num_seqs=self.generate_config.max_num_seqs,
             max_model_len=self.generate_config.max_model_len,
             dtype=self.generate_config.dtype,
