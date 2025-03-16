@@ -490,8 +490,8 @@ def extract_answer(pred_str, data_name, use_last_number=True):
     except Exception as e:
         print("A Error happened when extract answer:\n", e)
         pred = ""
-    finally:
-        return pred
+
+    return pred
 
 
 STRIP_EXCEPTIONS = ["carp_en", "minerva_math"]
