@@ -28,6 +28,7 @@ from mindspeed_rl.trainer.utils.parallel_state import (
     get_tensor_model_parallel_rank,
 )
 
+
 @ray.remote(resources={"NPU": 0.7})
 class ActorHybridWorker(BaseWorker):
     """
