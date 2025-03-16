@@ -420,6 +420,7 @@ def clean_units(pred_str: str):
 
 def extract_answer(pred_str, data_name, use_last_number=True):
     try:
+        pred = ""
         pred_str = pred_str.replace("\u043a\u0438", "")
         if data_name in ["mmlu_stem", "sat_math", "aqua", "gaokao2023"]:
             return choice_answer_clean(pred_str)
@@ -488,8 +489,7 @@ def extract_answer(pred_str, data_name, use_last_number=True):
             pred = pred[:-1]
         pred = strip_string(pred, skip_unit=data_name in ["carp_en", "minerva_math"])
     except Exception as e:
-        print("A Error happened when extract answer:\n", e)
-        pred = ""
+        print(f"A Error happened when extract answer:\n{pred}\n", e)
 
     return pred
 
