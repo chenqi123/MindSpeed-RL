@@ -19,7 +19,6 @@ from mindspeed_rl.trainer.utils.parallel_state import (
     get_tensor_model_parallel_rank,
 )
 
-
 @ray.remote(resources={"NPU": 0.3})
 class ReferenceWorker(BaseWorker):
     """
@@ -104,19 +103,20 @@ class ReferenceWorker(BaseWorker):
         while True:
             torch.distributed.barrier(group=get_tensor_model_parallel_group(self.parallel_state, False))
             torch.distributed.barrier(group=get_pipeline_model_parallel_group(self.parallel_state, False))
-            data_loader, index = self.dispatch_transfer_dock_data(experience_consumer_stage, experience_columns,
-                                                                  experience_count, self.rl_config.n_samples_per_prompt,
-                                                                  tp_size=self.megatron_config.tensor_model_parallel_size)
-            if data_loader and index:
-                output, batch = self.reference.compute_log_prob(data_loader)
+            if not ray.get(self.td.all_consumed.remote(experience_consumer_stage)):
+                data_loader, index = self.dispatch_transfer_dock_data(experience_consumer_stage, experience_columns,
+                                                                    experience_count, self.rl_config.n_samples_per_prompt,
+                                                                    tp_size=self.megatron_config.tensor_model_parallel_size)
+                if data_loader and index:
+                    output, batch = self.reference.compute_log_prob(data_loader)
 
-                if self.parallel_state.is_pipeline_last_stage(ignore_virtual=True):
-                    # only on last rank. It should be on every tp rank
-                    log_probs = torch.cat(output, dim=0)  # (bs, seq_size)
-                    log_probs = log_probs.to(torch.float32)
-                    log_probs = self.truncate_rows(log_probs, batch['response_length'])
-                    output = {'ref_log_prob': log_probs}
-                    self.collect_transfer_dock_data(output, index, self.rl_config.n_samples_per_prompt)
+                    if self.parallel_state.is_pipeline_last_stage(ignore_virtual=True):
+                        # only on last rank. It should be on every tp rank
+                        log_probs = torch.cat(output, dim=0)  # (bs, seq_size)
+                        log_probs = log_probs.to(torch.float32)
+                        log_probs = self.truncate_rows(log_probs, batch['response_length'])
+                        output = {'ref_log_prob': log_probs}
+                        self.collect_transfer_dock_data(output, index, self.rl_config.n_samples_per_prompt)
             else:
                 break
 
