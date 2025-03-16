@@ -60,7 +60,6 @@ def get_tensor_model_parallel_group(mpu, use_vllm=False):
 def get_model_parallel_group(mpu, use_vllm=False):
     if use_vllm:
         from vllm.distributed import parallel_state as vpu
-        # return vpu.get_model_parallel_group().device_group
         return mpu.get_model_parallel_group()
     else:
         return mpu.get_model_parallel_group()
