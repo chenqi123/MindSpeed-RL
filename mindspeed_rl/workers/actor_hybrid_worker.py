@@ -159,9 +159,10 @@ class ActorHybridWorker(BaseWorker):
                     if self.parallel_state.is_pipeline_last_stage() and self.parallel_state.get_tensor_model_parallel_rank() == 0:
                         return metrics
                     else:
-                        return
+                        return None
             else:
                 break
+        return None
 
     def save_checkpoint(self, iteration: int):
         self._save_checkpoint(iteration, self.model, self.optimizer, self.opt_param_scheduler,
