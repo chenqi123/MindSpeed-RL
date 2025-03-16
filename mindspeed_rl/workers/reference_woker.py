@@ -100,9 +100,9 @@ class ReferenceWorker(BaseWorker):
         experience_columns = ['input_ids', 'responses', 'response_length', 'prompt_length']
         experience_count = self.megatron_config.micro_batch_size
 
-        torch.distributed.barrier(group=get_tensor_model_parallel_group(self.parallel_state, False))
-        torch.distributed.barrier(group=get_pipeline_model_parallel_group(self.parallel_state, False))
-        while not ray.get(self.td.all_consumed.remote(experience_consumer_stage)):
+        while True:
+            torch.distributed.barrier(group=get_tensor_model_parallel_group(self.parallel_state, False))
+            torch.distributed.barrier(group=get_pipeline_model_parallel_group(self.parallel_state, False))
             data_loader, index = self.dispatch_transfer_dock_data(experience_consumer_stage, experience_columns,
                                                                   experience_count, self.rl_config.n_samples_per_prompt,
                                                                   tp_size=self.megatron_config.tensor_model_parallel_size)
@@ -116,5 +116,7 @@ class ReferenceWorker(BaseWorker):
                     log_probs = self.truncate_rows(log_probs, batch['response_length'])
                     output = {'ref_log_prob': log_probs}
                     self.collect_transfer_dock_data(output, index, self.rl_config.n_samples_per_prompt)
+            else:
+                break
 
         self.empty_cache()
