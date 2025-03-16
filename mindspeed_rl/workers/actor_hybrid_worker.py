@@ -21,7 +21,12 @@ from mindspeed_rl.workers.base_worker import BaseWorker
 from mindspeed_rl.workers.resharding.megatron_sharding_manager import MegatronShardingManager
 from mindspeed_rl.utils.utils import num_floating_point_operations
 from mindspeed_rl.utils.pad_process import remove_padding_and_split_to_list
-
+from mindspeed_rl.trainer.utils.parallel_state import (
+    get_pipeline_model_parallel_group,
+    is_pipeline_last_stage,
+    get_tensor_model_parallel_group,
+    get_tensor_model_parallel_rank,
+)
 
 @ray.remote(resources={"NPU": 0.7})
 class ActorHybridWorker(BaseWorker):
@@ -137,6 +142,8 @@ class ActorHybridWorker(BaseWorker):
                              'ref_log_prob', 'input_ids', 'response_length', 'prompt_length']
         experience_count = self.megatron_config.global_batch_size // self.parallel_state.get_data_parallel_world_size()
 
+        torch.distributed.barrier(group=get_tensor_model_parallel_group(self.parallel_state, False))
+        torch.distributed.barrier(group=get_pipeline_model_parallel_group(self.parallel_state, False))
         while not ray.get(self.td.all_consumed.remote(experience_consumer_stage)):
             data_loader, index = self.dispatch_transfer_dock_data(experience_consumer_stage, experience_colums,
                                                                   experience_count, self.rl_config.n_samples_per_prompt,
@@ -162,6 +169,8 @@ class ActorHybridWorker(BaseWorker):
         self.sharding_manager.reshard_to_infer_mode()
         pad_token_id = self.tokenizer.pad if self.tokenizer.pad else self.tokenizer.eod
 
+        torch.distributed.barrier(group=get_tensor_model_parallel_group(self.parallel_state, True))
+        torch.distributed.barrier(group=get_pipeline_model_parallel_group(self.parallel_state, True))
         while not ray.get(self.td.all_consumed.remote(experience_consumer_stage)):
             data_loader, index = self.dispatch_transfer_dock_data(experience_consumer_stage, experience_colums,
                                                                   experience_count,
@@ -207,19 +216,24 @@ class ActorHybridWorker(BaseWorker):
         experience_colums = ['input_ids', 'responses', 'response_length', 'prompt_length']
         experience_count = self.megatron_config.micro_batch_size
 
-        while not ray.get(self.td.all_consumed.remote(experience_consumer_stage)):
-            data_loader, index = self.dispatch_transfer_dock_data(experience_consumer_stage, experience_colums,
-                                                                  experience_count, self.rl_config.n_samples_per_prompt,
-                                                                  tp_size=self.megatron_config.tensor_model_parallel_size)
-            if data_loader and index:
-                output, batch = self.actor_hybrid.compute_log_prob(data_loader)
-                if self.parallel_state.is_pipeline_last_stage(ignore_virtual=True):
-                    # only on last rank. It should be on every tp rank
-                    log_probs = torch.cat(output, dim=0)  # (bs, seq_size)
-                    log_probs = log_probs.to(torch.float32)
-                    log_probs = self.truncate_rows(log_probs, batch['response_length'])
-                    output = {'old_log_prob': log_probs}
-                    self.collect_transfer_dock_data(output, index, self.rl_config.n_samples_per_prompt)
+        while True:
+            torch.distributed.barrier(group=get_tensor_model_parallel_group(self.parallel_state, False))
+            torch.distributed.barrier(group=get_pipeline_model_parallel_group(self.parallel_state, False))
+            if not ray.get(self.td.all_consumed.remote(experience_consumer_stage)):
+                data_loader, index = self.dispatch_transfer_dock_data(experience_consumer_stage, experience_colums,
+                                                                      experience_count, self.rl_config.n_samples_per_prompt,
+                                                                      tp_size=self.megatron_config.tensor_model_parallel_size)
+                if data_loader and index:
+                    output, batch = self.actor_hybrid.compute_log_prob(data_loader)
+                    if self.parallel_state.is_pipeline_last_stage(ignore_virtual=True):
+                        # only on last rank. It should be on every tp rank
+                        log_probs = torch.cat(output, dim=0)  # (bs, seq_size)
+                        log_probs = log_probs.to(torch.float32)
+                        log_probs = self.truncate_rows(log_probs, batch['response_length'])
+                        output = {'old_log_prob': log_probs}
+                        self.collect_transfer_dock_data(output, index, self.rl_config.n_samples_per_prompt)
+            else:
+                break
 
         self.empty_cache()
 
@@ -276,6 +290,8 @@ class ActorHybridWorker(BaseWorker):
             infer_expert_parallel_size=self.generate_config.infer_expert_parallel_size,
             megatron_config=self.megatron_config,
             sampling_config=sampling_config,
+            enable_prefix_caching=self.generate_config.enable_prefix_caching,
+            num_scheduler_steps=self.generate_config.num_scheduler_steps,
             max_num_seqs=self.generate_config.max_num_seqs,
             max_model_len=self.generate_config.max_model_len,
             dtype=self.generate_config.dtype,

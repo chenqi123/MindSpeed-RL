@@ -12,7 +12,12 @@ from mindspeed_rl.config_cls.generate_config import GenerateConfig
 from mindspeed_rl.models.reference import Reference
 from mindspeed_rl.utils.tokenizer import BaseTokenizer
 from mindspeed_rl.workers.base_worker import BaseWorker
-
+from mindspeed_rl.trainer.utils.parallel_state import (
+    get_pipeline_model_parallel_group,
+    is_pipeline_last_stage,
+    get_tensor_model_parallel_group,
+    get_tensor_model_parallel_rank,
+)
 
 @ray.remote(resources={"NPU": 0.3})
 class ReferenceWorker(BaseWorker):
@@ -95,6 +100,8 @@ class ReferenceWorker(BaseWorker):
         experience_columns = ['input_ids', 'responses', 'response_length', 'prompt_length']
         experience_count = self.megatron_config.micro_batch_size
 
+        torch.distributed.barrier(group=get_tensor_model_parallel_group(self.parallel_state, False))
+        torch.distributed.barrier(group=get_pipeline_model_parallel_group(self.parallel_state, False))
         while not ray.get(self.td.all_consumed.remote(experience_consumer_stage)):
             data_loader, index = self.dispatch_transfer_dock_data(experience_consumer_stage, experience_columns,
                                                                   experience_count, self.rl_config.n_samples_per_prompt,
