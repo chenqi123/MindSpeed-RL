@@ -26,7 +26,7 @@ import numpy as np
 
 from torch.distributed import new_group
 
-from mindspeed_rl.workers.resharding.memory_buffer import ModelWeightBuffer, build_model_weight_buffer
+from mindspeed_rl.workers.resharding.memory_buffer import build_model_weight_buffer
 
 _PP_ALLGATHER_GROUP = None
 _TP_ALLGATHER_GROUP = None
@@ -95,7 +95,7 @@ class MegatronStyleVllmWeightContainer:
         self._init_tensor_model_parallel_allgather_group()
         self._init_pipeline_model_parallel_allgather_group()
         self._init_tensor_model_parallel_split_group()
-        self.get_infer_params()
+        self._init_weight_buffers()
 
     def _validate_parallel_config(self):
         if self._infer_pp_size != 1:
@@ -124,7 +124,6 @@ class MegatronStyleVllmWeightContainer:
         needs megatron weight loader to further transfer for vllm
         """
 
-        self._init_weight_buffers()
         self._update_weight_buffers_intra_pp()
         self._update_weight_buffers_inter_pp()
         params = self._get_all_params()

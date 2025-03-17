@@ -12,8 +12,8 @@ import ray
 import torch
 from ray.util.placement_group import placement_group
 
-from mindspeed_rl.datasets.build_dataset import get_train_valid_test_split_
-from mindspeed_rl.datasets.indexed_dataset import get_packed_indexed_dataset
+from mindspeed_rl.utils import get_tokenizer
+from mindspeed_rl.datasets.build_dataset import build_train_valid_test_datasets
 from mindspeed_rl.utils import seed_all
 from mindspeed_rl.utils.loggers import Loggers
 
@@ -38,6 +38,10 @@ def parse_training_config(config: Dict):
                                    config.get('model'))
     rl_config = RLConfig(config.get("rl_config"))
     generate_config = GenerateConfig(config.get("generate_config"))
+
+    if generate_config.max_model_len == actor_config.seq_length:
+        generate_config.max_model_len = actor_config.seq_length + 1
+
     if generate_config.max_model_len <= actor_config.seq_length:
         raise ValueError(
             f"The sequence length must be greater than vllm max_model_len! "
@@ -66,105 +70,6 @@ def get_colocate_placement_group(rl_config):
         return None
 
 
-def _build_train_valid_test_datasets(
-        data_prefix,
-        splits_string,
-        seq_length: int,
-        pad_token: int,
-        eos_token: int,
-        train_valid_test_num_samples,
-        seed,
-        dataset_cls=None,
-        args=None
-):
-    """Build train, valid, and test datasets."""
-
-    # 设置默认数据集类，保持向后兼容
-    if dataset_cls is None:
-        raise ValueError("dataset_cls must be provided.")
-
-    # Target indexed dataset.
-    packed_indexed_dataset = get_packed_indexed_dataset(data_prefix=data_prefix)
-
-    total_num_of_documents = len(list(packed_indexed_dataset.datasets.values())[0])
-    splits = get_train_valid_test_split_(splits_string, total_num_of_documents)
-    logger.info(' > dataset split:')
-
-    def print_split_stats(name, index):
-        logger.info(f'    {name}:')
-        logger.info(
-            f'     document indices in [{splits[index]}, {splits[index + 1]}) total of {splits[index + 1] - splits[index]} documents')
-
-    print_split_stats('train', 0)
-    print_split_stats('validation', 1)
-    print_split_stats('test', 2)
-
-    def build_dataset(index, name):
-        dataset = None
-        if splits[index + 1] > splits[index]:
-            documents = np.arange(start=splits[index], stop=splits[index + 1], dtype=np.int32)
-            # 使用传入的dataset_cls动态创建数据集实例
-            dataset = dataset_cls(
-                name=name,
-                data_prefix=data_prefix,
-                documents=documents,
-                seq_length=seq_length,
-                pad_token=pad_token,
-                eos_token=eos_token,
-                num_samples=train_valid_test_num_samples[index],
-                is_packed_data=True,
-                seed=seed,
-                args=args
-            )
-        return dataset
-
-    train_dataset = build_dataset(0, 'train')
-    valid_dataset = build_dataset(1, 'valid')
-    test_dataset = build_dataset(2, 'test')
-
-    return train_dataset, valid_dataset, test_dataset
-
-
-def build_train_valid_test_datasets(
-        data_prefix,
-        splits_string,
-        seq_length: int,
-        train_valid_test_num_samples,
-        seed,
-        dataset_cls,
-        tokenizer=None,
-        args=None
-):
-    """Build train, valid, and test datasets."""
-
-    logger.info(' > datasets target sizes (minimum size):')
-    logger.info('    train:      {}'.format(train_valid_test_num_samples[0]))
-    logger.info('    validation: {}'.format(train_valid_test_num_samples[1]))
-    logger.info('    test:       {}'.format(train_valid_test_num_samples[2]))
-
-    if tokenizer:
-        pad_token = tokenizer.pad
-        eos_token = tokenizer.eos
-    else:
-        pad_token = 0
-        eos_token = 1
-
-    # Only Support Single dataset.
-    all_train_datasets, all_valid_datasets, all_test_datasets = _build_train_valid_test_datasets(
-        data_prefix=data_prefix[0],
-        splits_string=splits_string,
-        seq_length=seq_length,
-        pad_token=pad_token,
-        eos_token=eos_token,
-        train_valid_test_num_samples=train_valid_test_num_samples,
-        seed=seed,
-        dataset_cls=dataset_cls,
-        args=args
-    )
-
-    return all_train_datasets, all_valid_datasets, all_test_datasets
-
-
 @ray.remote
 def train(config):
     import sys
@@ -180,7 +85,7 @@ def train(config):
     from megatron.core.optimizer import get_megatron_optimizer
     from megatron.training.checkpointing import load_checkpoint, save_checkpoint
     from megatron.training.training import get_optimizer_param_scheduler
-    from megatron.training import get_args, get_tokenizer
+    from megatron.training import get_args
     from megatron.core.pipeline_parallel import get_forward_backward_func
     from megatron.core import DistributedDataParallel as LocalDDP
     from megatron.legacy.model import Float16Module
@@ -428,7 +333,8 @@ def train(config):
                         f"{parallel_state.get_pipeline_model_parallel_world_size()}"
                     )
 
-    from mindspeed_rl.datasets.prompt_dataset import PromptDataset, build_prompt_data_loader
+    from mindspeed_rl.datasets.prompt_dataset import PromptDataset
+    from mindspeed_rl.datasets.dataloader import PromptDataLoader
     from mindspeed_rl.workers.rule_reward import RuleReward
     from mindspeed_rl.trainer.grpo_trainer_hybrid import RayGRPOTrainer
     from mindspeed_rl.workers.scheduler.launcher import RayActorGroup
@@ -449,13 +355,15 @@ def train(config):
         'load_checkpoint': load_checkpoint,
         'save_checkpoint': save_checkpoint,
         'get_args': get_args,
-        'get_tokenizer': get_tokenizer,
         'get_forward_backward_func': get_forward_backward_func,
         'float16_module': Float16Module,
         'unwrap_model': unwrap_model,
         'local_ddp': LocalDDP,
         'distributed_data_parallel_config': DistributedDataParallelConfig,
     }
+
+    tokenizer = get_tokenizer(tokenizer_model=actor_config.tokenizer_name_or_path)
+
     actor_worker = RayActorGroup(
         worker=ActorHybridWorker,
         placement_group=pgs,
@@ -463,6 +371,7 @@ def train(config):
         rl_config=rl_config,
         generate_config=generate_config,
         model_provider=gpt_model_provider,
+        tokenizer=tokenizer,
         **megatron_module,
     ).initialize()
 
@@ -472,6 +381,7 @@ def train(config):
         megatron_config=ref_config,
         rl_config=rl_config,
         model_provider=gpt_model_provider,
+        tokenizer=tokenizer,
         **megatron_module,
     ).initialize()
 
@@ -487,6 +397,7 @@ def train(config):
             megatron_config=reward_config,
             rl_config=rl_config,
             model_provider=rm_model_provider,
+            tokenizer=tokenizer,
             **megatron_module,
         ).initialize()
 
@@ -494,7 +405,7 @@ def train(config):
 
     if rl_config.rule_reward:
         rule_reward = RuleReward.remote()
-        rule_reward.initialize.remote(reward_config, rl_config.n_samples_per_prompt)
+        rule_reward.initialize.remote(reward_config, rl_config)
         reward_list.append(rule_reward)
 
     train_ds, _, _ = build_train_valid_test_datasets(
@@ -506,12 +417,12 @@ def train(config):
         ],
         seed=actor_config.seed,
         dataset_cls=PromptDataset,
-        args=actor_config
+        extra_param=actor_config
     )
     actor_worker.wait_all_ref_objs_run_over()
 
     consumed_train_samples = actor_worker.get_consumed_train_samples()
-    data_loader = build_prompt_data_loader(actor_config, train_ds, consumed_train_samples)
+    data_loader = PromptDataLoader(actor_config, train_ds, consumed_train_samples)
 
     reference_worker.wait_all_ref_objs_run_over()
     for reward in reward_list:

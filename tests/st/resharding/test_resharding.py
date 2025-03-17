@@ -35,7 +35,7 @@ from mindspeed_rl.utils.loggers import Loggers
 from mindspeed_rl.utils import parse_args_from_config
 from mindspeed_rl.utils.utils import seed_all
 
-logger = Loggers().logger
+logger = Loggers('test_resharding')
 
 MODEL_PATH = "/data/for_dt/weights/Qwen2.5-7B-mg"
 TOKENIZER_TYPE = "PretrainedFromHF"
@@ -97,6 +97,9 @@ optimizer_config.clip_grad = 10000.0
 optimizer_config.adam_beta1 = 0.9
 optimizer_config.adam_beta2 = 0.999
 optimizer_config.initial_loss_scale = 4096
+optimizer_config.bf16 = True
+optimizer_config.params_dtype = torch.bfloat16
+optimizer_config.use_distributed_optimizer = True
 
 prompt_list = [
     "Give three tips for staying healthy.",
@@ -333,7 +336,7 @@ class TestActor():
             inference_engine=self.inference_engine,
             optimizer=self.optimizer,
             optimizer_offload=True,
-            grad_offload=False,
+            grad_offload=True,
             enable_validate=False
         )
         torch.cuda.empty_cache()

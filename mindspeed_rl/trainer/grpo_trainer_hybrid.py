@@ -1,5 +1,5 @@
 # Copyright (c) 2025, HUAWEI CORPORATION.  All rights reserved.
-
+import copy
 from typing import List, Union
 import ray
 import torch
@@ -8,11 +8,11 @@ from torch.utils.data import DataLoader
 
 from mindspeed_rl.workers.rule_reward import RuleReward
 from mindspeed_rl.trainer.base import RayBaseTrainer
+from mindspeed_rl.trainer.utils.transfer_dock import GRPOTransferDock
 from mindspeed_rl.trainer.utils.compute_utils import compute_advantage, compute_grpo_data_metrics
 from mindspeed_rl.workers.scheduler.launcher import RayActorGroup
 from mindspeed_rl.utils.loggers import Loggers
 from mindspeed_rl.utils.metrics import Metric
-from mindspeed_rl.trainer.utils.transfer_dock import GRPOTransferDock
 from mindspeed_rl.utils.utils import get_batch_metrices_mean
 
 
@@ -94,7 +94,7 @@ class RayGRPOTrainer(RayBaseTrainer):
         """
         The utils loop of GRPO
         """
-        logger = Loggers()
+        logger = Loggers('grpo_trainer_hybrid')
         metrics = Metric()
 
         data_iters = iter(data_loader)
@@ -110,6 +110,12 @@ class RayGRPOTrainer(RayBaseTrainer):
                 for _ in range(self.n_samples_per_prompt):
                     prompt_length.append(torch.tensor([len(prompt)]))
 
+            prompts_data = prompts
+            prompts = []
+            for prompt in prompts_data:
+                for _ in range(self.n_samples_per_prompt):
+                    prompts.append(copy.deepcopy(prompt))
+
             add_vals = {}
             for add_keys in self.dataset_additional_keys:
                 if add_keys in batch.keys():
@@ -120,13 +126,9 @@ class RayGRPOTrainer(RayBaseTrainer):
                     add_vals[add_keys] = values
 
             ray.get(self.transfer_dock.clear.remote())
-            ray.get(self.transfer_dock.put_experience.remote(data_dict={'prompts': prompts},
-                                                             indexes=[i for i in range(len(prompts))]))
-
-            ray.get(
-                self.transfer_dock.put_experience.remote(data_dict=dict({'prompt_length': prompt_length}, **add_vals),
-                                                         num_responses=self.n_samples_per_prompt,
-                                                         indexes=[i for i in range(len(prompts))]))
+            ray.get(self.transfer_dock.put_experience.remote(
+                    data_dict=dict({'prompt_length': prompt_length, 'prompts': prompts}, **add_vals),
+                    num_responses=self.n_samples_per_prompt))
 
             with Timer(name='iteration', logger=None) as all_timer:
                 # generate sequences
@@ -140,7 +142,7 @@ class RayGRPOTrainer(RayBaseTrainer):
                     if isinstance(reward_worker, RayActorGroup):
                         reward_worker.compute_rm_score(blocking=True)
                     else:
-                        ray.get(reward_worker.compute_rm_score.remote(blocking=True))
+                        ray.get(reward_worker.compute_rm_score.remote())
 
                 # compute advantages, executed on the driver process
                 compute_advantage(
