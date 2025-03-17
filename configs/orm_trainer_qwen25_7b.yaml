@@ -7,7 +7,7 @@ reward:
   seq_length: 2048
   tokenizer_type: PretrainedFromHF
   tokenizer_name_or_path:
-  train_iters: 200
+  train_iters: 2
   distributed_backend: nccl
   no_shared_storage: false
   no_load_optim: true
@@ -61,7 +61,7 @@ reward:
   original_max_position_embeddings: 4096
   use_kv_cache: False
   pad_to_multiple_of: 8
-  save: /cache
+  save: ./ckpt
   micro_batch_size: 1
   tensor_model_parallel_size: 2
   pipeline_model_parallel_size: 2

@@ -24,4 +24,4 @@ export HYDRA_FULL_ERROR=1
 
 torchrun $DISTRIBUTED_ARGS cli/train_rm.py \
     --config-name orm_trainer_qwen25_7b \
-    | tee /cache/train_orm_qwen25_7b_RL.log
+    | tee logs/train_orm_qwen25_7b_RL.log
