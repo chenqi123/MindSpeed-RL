@@ -165,6 +165,8 @@ class RayGRPOTrainer(RayBaseTrainer):
                 grpo_data_metrics = compute_grpo_data_metrics(self.transfer_dock,
                                                               self.global_batch_size,
                                                               self.tokenizer_name_or_path)
+                self.actor_worker.wait_all_ref_objs_run_over()
+                self.ref_worker.wait_all_ref_objs_run_over()
 
             actor_metrics = get_batch_metrices_mean(actor_metrics)
             if self.tensorboard is not None and torch.distributed.get_rank() == 0:
