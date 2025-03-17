@@ -29,7 +29,7 @@ megatron_training:
   no_shared_storage: true
   variable_seq_lengths: true
   dataset_additional_keys: ['labels',]
-  data_path:
+  data_path: ./dataset/data
   split: 100,0,0
 
 actor_config:
