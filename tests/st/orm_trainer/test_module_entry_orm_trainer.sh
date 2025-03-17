@@ -20,5 +20,4 @@ DISTRIBUTED_ARGS="
 "
 
 torchrun $DISTRIBUTED_ARGS $SCRIPT_DIR/test_orm_trainer.py \
-    --config-name orm_trainer_qwen25_7b \
-    | tee orm_trainer_qwen25_7b.log
+    | tee logs/orm_trainer_qwen25_7b.log

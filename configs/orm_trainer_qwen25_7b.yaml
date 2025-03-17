@@ -7,7 +7,7 @@ reward:
   seq_length: 2048
   tokenizer_type: PretrainedFromHF
   tokenizer_name_or_path:
-  train_iters: 2
+  train_iters: 200
   distributed_backend: nccl
   no_shared_storage: false
   no_load_optim: true

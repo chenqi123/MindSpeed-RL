@@ -410,7 +410,7 @@ def separate_config_and_parse_args(config):
     return megatron_config
 
 
-@hydra.main(config_path='../../../configs', config_name='orm_trainer_llama32_1b', version_base=None)
+@hydra.main(config_path='../configs', config_name='test_orm_trainer_qwen25_7b', version_base=None)
 def main(config):
     megatron_config = separate_config_and_parse_args(config)
     initialize_megatron(config=megatron_config)
