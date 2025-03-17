@@ -21,11 +21,6 @@ from mindspeed_rl.workers.base_worker import BaseWorker
 from mindspeed_rl.workers.resharding.megatron_sharding_manager import MegatronShardingManager
 from mindspeed_rl.utils.utils import num_floating_point_operations
 from mindspeed_rl.utils.pad_process import remove_padding_and_split_to_list
-from mindspeed_rl.trainer.utils.parallel_state import (
-    is_pipeline_last_stage,
-    get_tensor_model_parallel_group,
-    get_tensor_model_parallel_rank,
-)
 
 
 @ray.remote(resources={"NPU": 0.7})
