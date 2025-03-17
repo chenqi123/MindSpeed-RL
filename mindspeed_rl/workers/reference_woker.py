@@ -12,11 +12,6 @@ from mindspeed_rl.config_cls.generate_config import GenerateConfig
 from mindspeed_rl.models.reference import Reference
 from mindspeed_rl.utils.tokenizer import BaseTokenizer
 from mindspeed_rl.workers.base_worker import BaseWorker
-from mindspeed_rl.trainer.utils.parallel_state import (
-    is_pipeline_last_stage,
-    get_tensor_model_parallel_group,
-    get_tensor_model_parallel_rank,
-)
 
 
 @ray.remote(resources={"NPU": 0.3})
