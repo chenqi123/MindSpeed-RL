@@ -11,6 +11,14 @@ import torch
 from torch import Tensor
 from torch.nn import functional as F
 from torch.nn.utils.rnn import pad_sequence
+from mindspeed_rl.utils.loggers import Loggers
+
+logger = Loggers("transfer_dock")
+
+class TimeoutException(Exception):
+    """Custom Timeout Exception"""
+    def __init__(self, message="TIMEOUT: Time Sleep Too Long"):
+        super().__init__(message)
 
 
 class TransferDock(ABC):
@@ -33,8 +41,9 @@ class TransferDock(ABC):
         self.experience_data_status = {
             key: torch.zeros(self.max_len, dtype=torch.int32) for key in self.experience_columns
         }
-        self.initialize_stop_signal = {key: False for key in self.experience_columns}
         self.index_dispatch_stop_signal = False
+        self.timeout = 300 # TODO 需要确定超时的阈值
+        self.timeout_interval = 2 # 超时2s打印warning一次
 
     def _put(
             self,
@@ -52,14 +61,11 @@ class TransferDock(ABC):
         Returns: None
 
         """
-        for single_column in experience_columns:
-            if single_column not in self.experience_data.keys():
-                self.initialize_stop_signal[single_column] = True
-                self.experience_columns.append(single_column)
-                self.experience_data[single_column] = [None for _ in range(self.max_len)]
-                self.experience_data_status[single_column] = torch.zeros(self.max_len, dtype=torch.int32)
-                self.initialize_stop_signal[single_column] = False
-
+        # If experience_columns not in TD, raise ValueError
+        for experience_column in experience_columns:
+            if not experience_column in self.experience_columns:
+                raise ValueError(f"put experience ERROR: {experience_column} not in TD experience_column {self.experience_columns}")
+        
         if indexes is not None:
             self._put_with_index(experience_columns, experience, indexes)
         else:
@@ -83,14 +89,10 @@ class TransferDock(ABC):
         """
         for column_idx, single_column in enumerate(experience_columns):
             if max(indexes) >= self.max_len:
-                raise ValueError("请求index超过数据结构范围")
+                raise ValueError("Put experience index exceeds the data structure range.")
 
             for i, index in enumerate(indexes):
-                while (
-                        single_column not in self.initialize_stop_signal.keys()
-                        or self.initialize_stop_signal[single_column]
-                ):
-                    time.sleep(0.1)
+                # TODO 是否需要覆写RB中的值
                 self.experience_data[single_column][index] = experience[column_idx][i]
                 self.experience_data_status[single_column][index] = 1
 
@@ -104,8 +106,14 @@ class TransferDock(ABC):
         Returns: None
 
         """
+        start_time = time.time()
         while self.index_dispatch_stop_signal:
+            elapsed_time = time.time() - start_time
+            if elapsed_time > self.timeout and elapsed_time % self.timeout_interval < 0.1: # 每隔2s打印一次
+                logger.warning(f"TIMEOUT: index_dispatch_stop_signal has slept {elapsed_time} second")
+            # put_without_index to the TD. Only one process can sample the index at a time. The others are waiting.
             time.sleep(0.1)
+        
         self.index_dispatch_stop_signal = True
         writable_indexes = (
             torch.all(
@@ -141,7 +149,7 @@ class TransferDock(ABC):
         """
         max_index = max(indexes)
         if max_index >= self.max_len:
-            raise ValueError("请求index超过数据结构范围")
+            raise ValueError("Get experience index exceeds the data structure range.")
 
         experience = []
         for single_column in experience_columns:
@@ -167,7 +175,13 @@ class TransferDock(ABC):
             data_ready = self.experience_data_status[single_column][indexes] == 1
         else:
             data_ready = sum(itemgetter(*indexes)(self.experience_data_status[single_column])) == len(indexes)
+        
+        start_time = time.time()
         while not data_ready:
+            elapsed_time = time.time() - start_time
+            if elapsed_time > self.timeout and elapsed_time % self.timeout_interval < 0.1:
+                logger.warning(f"TIMEOUT: data_ready has slept {elapsed_time} second")
+            # Wait until the data in a single column is ready.
             time.sleep(0.1)
             if len(indexes) == 1:
                 data_ready = self.experience_data_status[single_column][indexes] == 1
@@ -184,6 +198,15 @@ class TransferDock(ABC):
         self.experience_data_status = {
             key: torch.zeros(self.max_len, dtype=torch.int32) for key in self.experience_columns
         }
+
+    def add_experience_columns(self, addition_experience_columns:List[str]): # TODO 初始化添加？？ 存在多进程问题？？
+        """Add experience columns in TransferDock.
+        """
+        for key in addition_experience_columns:
+            if not key in self.experience_columns:
+                self.experience_columns.append(key)
+                self.experience_data[key] = [None for _ in range(self.max_len)]
+                self.experience_data_status[key] = torch.zeros(self.max_len, dtype=torch.int32)
 
     def get_experience_data(self):
         """Get all data in TransferDock.
@@ -225,14 +248,19 @@ class GRPOTransferDock(TransferDock):
         """
         self.experience_columns = [
             "prompts",
+            'prompt_length',
+            'responses',
+            'response_length',
             "attention_mask",
             "labels",
             "input_ids",
             "actor_rollout",
-            "rm_score",
+            "rm_scores",
             "token_level_rewards",
             "old_log_prob",
             "ref_log_prob",
+            'advantages',
+            'returns'
         ]
         self.max_len = max_len
         self.experience_consumers = [
@@ -274,6 +302,15 @@ class GRPOTransferDock(TransferDock):
         Returns: Data dict and row numbers.
 
         """
+        # If consumer not in TD, raise ValueError
+        if not consumer in self.experience_consumers:
+            raise ValueError(f"get experience ERROR: {consumer} not in TD experience_consumers {self.experience_consumers}")
+
+        # If experience_columns not in TD, raise ValueError
+        for experience_column in experience_columns:
+            if not experience_column in self.experience_columns:
+                raise ValueError(f"get experience ERROR: {experience_column} not in TD experience_column {self.experience_columns}")
+
         if indexes is None:
             if self.max_len % experience_count != 0:
                 raise ValueError(f"max_len:{self.max_len} need >= experience_count: {experience_count}")
@@ -318,17 +355,13 @@ class GRPOTransferDock(TransferDock):
         Returns: Sampled row numbers.
 
         """
-        experience_column_ready = all(
-            [single_column in self.experience_data.keys() for single_column in experience_columns]
-        )
 
-        while not experience_column_ready:
-            time.sleep(0.1)
-            experience_column_ready = all(
-                [single_column in self.experience_data.keys() for single_column in experience_columns]
-            )
-
+        start_time = time.time()
         while self.consumer_sampling_signal[consumer]:
+            elapsed_time = time.time() - start_time
+            if elapsed_time > self.timeout and elapsed_time % self.timeout_interval < 0.1:
+                logger.warning(f"TIMEOUT: consumer_sampling_signal has slept {elapsed_time} second")
+            # only one process can sampele index. The others are waiting.
             time.sleep(0.1)
 
         self.consumer_sampling_signal[consumer] = True
