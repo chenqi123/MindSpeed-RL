@@ -27,7 +27,8 @@ class TransferDock(ABC):
     providing data storage and retrieval functions.
     """
 
-    def __init__(self, max_len: int, experience_columns: Union[List[str], None]) -> None:
+    def __init__(self, max_len: int, experience_columns: Union[List[str], None], 
+                 timeout:Union[int, None], timeout_interverl:Union[int, None]) -> None:
         """TransferDock initialize.
 
         Args:
@@ -42,8 +43,8 @@ class TransferDock(ABC):
             key: torch.zeros(self.max_len, dtype=torch.int32) for key in self.experience_columns
         }
         self.index_dispatch_stop_signal = False
-        self.timeout = 300 # TODO 需要确定超时的阈值
-        self.timeout_interval = 2 # 超时2s打印warning一次
+        self.timeout = timeout if timeout is not None else 300 # waite over 300s to log
+        self.timeout_interval = timeout_interverl if timeout_interverl is not None else 5 # logger ever 5s
 
     def _put(
             self,
@@ -92,7 +93,7 @@ class TransferDock(ABC):
                 raise ValueError("Put experience index exceeds the data structure range.")
 
             for i, index in enumerate(indexes):
-                # TODO 是否需要覆写RB中的值
+                # input can rewrite experience data in TD
                 self.experience_data[single_column][index] = experience[column_idx][i]
                 self.experience_data_status[single_column][index] = 1
 
@@ -199,15 +200,6 @@ class TransferDock(ABC):
             key: torch.zeros(self.max_len, dtype=torch.int32) for key in self.experience_columns
         }
 
-    def add_experience_columns(self, addition_experience_columns:List[str]): # TODO 初始化添加？？ 存在多进程问题？？
-        """Add experience columns in TransferDock.
-        """
-        for key in addition_experience_columns:
-            if not key in self.experience_columns:
-                self.experience_columns.append(key)
-                self.experience_data[key] = [None for _ in range(self.max_len)]
-                self.experience_data_status[key] = torch.zeros(self.max_len, dtype=torch.int32)
-
     def get_experience_data(self):
         """Get all data in TransferDock.
 
@@ -240,7 +232,8 @@ class GRPOTransferDock(TransferDock):
     GRPO asynchronous tasks in the Ray cluster.
     """
 
-    def __init__(self, max_len: int) -> None:
+    def __init__(self, max_len: int, addition_columns:Union[List[str], None], 
+                 addition_consumers:Union[List[str], None], timeout:Union[int, None], timeout_interverl:Union[int, None]) -> None:
         """GRPOTransferDock initialize.
 
         Args:
@@ -274,11 +267,19 @@ class GRPOTransferDock(TransferDock):
             "reward_scores",
             "grpo_metrics",
         ]
+        for column in addition_columns:
+            if not column in self.experience_columns:
+                self.experience_columns.append(column)
+        
+        for consumer in addition_consumers:
+            if not consumer in self.experience_consumers:
+                self.experience_consumers.append(consumer)
+
         self.experience_consumer_status = {
             key: torch.zeros(self.max_len, dtype=torch.int32) for key in self.experience_consumers
         }
         self.consumer_sampling_signal = {key: False for key in self.experience_consumers}
-        super().__init__(self.max_len, self.experience_columns)
+        super().__init__(self.max_len, self.experience_columns, timeout, timeout_interverl)
 
     def get_experience(
             self,
