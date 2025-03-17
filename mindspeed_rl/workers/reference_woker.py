@@ -13,7 +13,6 @@ from mindspeed_rl.models.reference import Reference
 from mindspeed_rl.utils.tokenizer import BaseTokenizer
 from mindspeed_rl.workers.base_worker import BaseWorker
 from mindspeed_rl.trainer.utils.parallel_state import (
-    get_pipeline_model_parallel_group,
     is_pipeline_last_stage,
     get_tensor_model_parallel_group,
     get_tensor_model_parallel_rank,
