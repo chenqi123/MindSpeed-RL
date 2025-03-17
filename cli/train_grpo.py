@@ -54,20 +54,20 @@ def get_colocate_placement_group(rl_config):
     from mindspeed_rl.workers.actor_hybrid_worker import ActorHybridWorker
     from mindspeed_rl.workers.reference_woker import ReferenceWorker
     from mindspeed_rl.workers.scheduler.launcher import get_npu_deployment
-    if rl_config.colocate_actor_ref or rl_config.colocate_all_models:
-        actor_num_npus = get_npu_deployment(rl_config, ActorHybridWorker)
-        ref_num_npus = get_npu_deployment(rl_config, ReferenceWorker)
-        if actor_num_npus != ref_num_npus:
-            raise ValueError(f"num_npus must be the same when colocate actor and ref model.")
+    # if rl_config.colocate_actor_ref or rl_config.colocate_all_models:
+    #     actor_num_npus = get_npu_deployment(rl_config, ActorHybridWorker)
+    #     ref_num_npus = get_npu_deployment(rl_config, ReferenceWorker)
+    #     if actor_num_npus != ref_num_npus:
+    #         raise ValueError(f"num_npus must be the same when colocate actor and ref model.")
 
-        cpu_nums = 3 if rl_config.colocate_all_models else 2
-        bundles = [{"NPU": 1, "CPU": cpu_nums}
-                   for _ in range(actor_num_npus)]
-        pg = placement_group(bundles, strategy="PACK")
-        ray.get(pg.ready())
-        return pg
-    else:
-        return None
+    #     cpu_nums = 3 if rl_config.colocate_all_models else 2
+    #     bundles = [{"NPU": 1, "CPU": cpu_nums}
+    #                for _ in range(actor_num_npus)]
+    #     pg = placement_group(bundles, strategy="PACK")
+    #     ray.get(pg.ready())
+    #     return pg
+    # else:
+    return None
 
 
 @ray.remote
@@ -364,6 +364,7 @@ def train(config):
 
     tokenizer = get_tokenizer(tokenizer_model=actor_config.tokenizer_name_or_path)
 
+    print('creating actor resource...')
     actor_worker = RayActorGroup(
         worker=ActorHybridWorker,
         placement_group=pgs,
@@ -374,16 +375,19 @@ def train(config):
         tokenizer=tokenizer,
         **megatron_module,
     ).initialize()
-
-    reference_worker = RayActorGroup(
-        worker=ReferenceWorker,
-        placement_group=pgs,
-        megatron_config=ref_config,
-        rl_config=rl_config,
-        model_provider=gpt_model_provider,
-        tokenizer=tokenizer,
-        **megatron_module,
-    ).initialize()
+    print('creating reference resource...')
+    if not (rl_config.colocate_actor_ref or rl_config.colocate_all_models):
+        reference_worker = RayActorGroup(
+            worker=ReferenceWorker,
+            placement_group=pgs,
+            megatron_config=ref_config,
+            rl_config=rl_config,
+            model_provider=gpt_model_provider,
+            tokenizer=tokenizer,
+            **megatron_module,
+        ).initialize()
+    else:
+        reference_worker = None
 
     if not rl_config.colocate_all_models:
         pgs = None
@@ -391,6 +395,7 @@ def train(config):
     reward_list = []
 
     if rl_config.reward_resource:
+        print('creating reawrd resource...')
         reward_worker = RayActorGroup(
             worker=RewardWorker,
             placement_group=pgs,
@@ -424,7 +429,8 @@ def train(config):
     consumed_train_samples = actor_worker.get_consumed_train_samples()
     data_loader = PromptDataLoader(actor_config, train_ds, consumed_train_samples)
 
-    reference_worker.wait_all_ref_objs_run_over()
+    if reference_worker:
+        reference_worker.wait_all_ref_objs_run_over()
     for reward in reward_list:
         if hasattr(reward, 'wait_all_ref_objs_run_over'):
             reward.wait_all_ref_objs_run_over()

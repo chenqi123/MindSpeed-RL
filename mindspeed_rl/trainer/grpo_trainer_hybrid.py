@@ -1,6 +1,7 @@
 # Copyright (c) 2025, HUAWEI CORPORATION.  All rights reserved.
 import copy
 from typing import List, Union
+import time
 import ray
 import torch
 from codetiming import Timer
@@ -83,7 +84,8 @@ class RayGRPOTrainer(RayBaseTrainer):
     def transfer_dock_init(self):
         self.transfer_dock = GRPOTransferDock.remote(self.global_batch_size)
         self.actor_worker.sync_init_transfer_dock(self.transfer_dock)
-        self.ref_worker.sync_init_transfer_dock(self.transfer_dock)
+        if self.ref_worker:
+            self.ref_worker.sync_init_transfer_dock(self.transfer_dock)
         for reward in self.reward_list:
             if hasattr(reward, 'sync_init_transfer_dock'):
                 reward.sync_init_transfer_dock(self.transfer_dock)
@@ -132,10 +134,16 @@ class RayGRPOTrainer(RayBaseTrainer):
 
             with Timer(name='iteration', logger=None) as all_timer:
                 # generate sequences
+                s = time.time()
+                print('Generation start at ', time.time())
                 self.actor_worker.generate_sequences(blocking=True)
-
+                print('Generation ends at ', time.time() - s)
                 # compute reference log_prob
-                self.ref_worker.compute_log_prob(blocking=True)
+                s = time.time()
+                print('Ref worker compute_log_probs starts at ', s)
+                self.actor_worker.compute_ref_log_prob(blocking=True)
+                # self.ref_worker.compute_log_prob(blocking=True)
+                print('Ref worker compute_log_probs end at ', time.time() - s)
 
                 # compute rm scores.
                 for reward_worker in self.reward_list:
@@ -154,9 +162,11 @@ class RayGRPOTrainer(RayBaseTrainer):
                     tokenizer_name_or_path=self.tokenizer_name_or_path,
                     n_samples_per_prompt=self.n_samples_per_prompt,
                 )
-
+                s = time.time()
+                print('Actor worker compute_log_probs starts at ', s)
                 # compute old log_prob
                 self.actor_worker.compute_log_prob(blocking=True)
+                print('Actor worker compute_log_probs ends at ', time.time() - s)
 
                 # update actor
                 actor_metrics = self.actor_worker.update(self.kl_ctrl)

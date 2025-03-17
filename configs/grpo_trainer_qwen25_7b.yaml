@@ -16,7 +16,7 @@ megatron_training:
   bf16: true
   use_distributed_optimizer: true
   tokenizer_type: PretrainedFromHF
-  tokenizer_name_or_path:
+  tokenizer_name_or_path: /home/ma-user/work/models/hf_models/Qwen/Qwen2.5-Math-7B
   global_batch_size: 4
   seq_length: 512
   save_interval: 10000
@@ -29,7 +29,7 @@ megatron_training:
   no_shared_storage: true
   variable_seq_lengths: true
   dataset_additional_keys: ['labels',]
-  data_path:
+  data_path: /home/ma-user/work/dataset/mg_data-new/limr-math-7b/
   split: 100,0,0
 
 actor_config:
@@ -42,22 +42,22 @@ actor_config:
   min_lr: 0.0
   weight_decay: 0.0
   lr_warmup_fraction: 0.0
-  clip_grad: 10000.0
+  clip_grad: 1.0
   adam_beta1: 0.9
   adam_beta2: 0.999
   initial_loss_scale: 4096
   finetune: true
-  load: ./ckpt
+  load: /home/ma-user/work/models/mg_models/Qwen/Qwen2.5-Math-7B-tp4
   save: ./ckpt
   no_load_optim: true
   no_load_rng: true
 
 ref_config:
   model: qwen25_7b
-  tensor_model_parallel_size: 2
+  tensor_model_parallel_size: 4
   pipeline_model_parallel_size: 1
   micro_batch_size: 1
-  load: ./ckpt
+  load: /home/ma-user/work/models/mg_models/Qwen/Qwen2.5-Math-7B-tp4
   no_load_optim: true
   no_load_rng: true
 
@@ -86,15 +86,13 @@ rl_config:
   entropy_coeff: 0.001
   shuffle_minibatch: false
   n_samples_per_prompt: 2
-  rule_reward: false
-  colocate_actor_ref: false
+  rule_reward: true
+  colocate_actor_ref: true
   colocate_all_models: false
   actor_resource:
     num_npus: 4
   reference_resource:
-    num_npus: 2
-  reward_resource:
-    num_npus: 2
+    num_npus: 4
 
 generate_config:
   # tokenizer相关配置
@@ -106,7 +104,7 @@ generate_config:
   infer_expert_parallel_size: 1
 
   # vllm 模型相关设置
-  max_num_seqs: 16
+  max_num_seqs: 1024
   max_model_len: 4096
   dtype: "bfloat16"
   gpu_memory_utilization: 0.6
