@@ -150,7 +150,6 @@ class TestBaseWorker(DistributedTest):
     @patch('mindspeed_rl.workers.base_worker.BaseRayWorker.__init__')
     @patch('mindspeed_rl.workers.base_worker.get_pipeline_model_parallel_rank')
     @patch('mindspeed_rl.workers.base_worker.get_tensor_model_parallel_rank')
-    @patch('torch.distributed.barrier')
     def test_dispatch_transfer_dock_data(self, mock_get_tp, mock_get_pp, mock_BaseRayWorker,
                                          mock_broadcast, mock_data_load, mock_cuda, setUp):
         mock_get_tp.return_value = 1
