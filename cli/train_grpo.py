@@ -54,17 +54,20 @@ def train(config):
         global_batch_size=actor_config.global_batch_size * rl_config.n_samples_per_prompt
     ).initialize()
 
-    reference_worker = RayActorGroup(
-        worker=ReferenceWorker,
-        placement_group=pgs,
-        megatron_config=ref_config,
-        rl_config=rl_config,
-        model_provider=gpt_model_provider,
-        tokenizer=tokenizer,
-        initialize_func=initialize_megatron,
-        get_megatron_module=get_megatron_module,
-        global_batch_size=actor_config.global_batch_size * rl_config.n_samples_per_prompt
-    ).initialize()
+    if not (rl_config.colocate_actor_ref or rl_config.colocate_all_models):
+        reference_worker = RayActorGroup(
+            worker=ReferenceWorker,
+            placement_group=pgs,
+            megatron_config=ref_config,
+            rl_config=rl_config,
+            model_provider=gpt_model_provider,
+            tokenizer=tokenizer,
+            initialize_func=initialize_megatron,
+            get_megatron_module=get_megatron_module,
+            global_batch_size=actor_config.global_batch_size * rl_config.n_samples_per_prompt
+        ).initialize()
+    else:
+        reference_worker = None
 
     if not rl_config.colocate_all_models:
         pgs = None
@@ -113,7 +116,8 @@ def train(config):
     )
     logger.info('after dataloader is built')
 
-    reference_worker.wait_all_ref_objs_run_over()
+    if reference_worker:
+        reference_worker.wait_all_ref_objs_run_over()
     for reward in reward_list:
         if hasattr(reward, 'wait_all_ref_objs_run_over'):
             reward.wait_all_ref_objs_run_over()
@@ -345,7 +349,6 @@ def initialize_megatron(
         args = get_args()
         # Pytorch distributed.
         _initialize_distributed()
-
         # Random seeds for reproducibility.
         if args.rank == 0:
             logger.info("> setting random seeds to {} ...".format(args.seed))

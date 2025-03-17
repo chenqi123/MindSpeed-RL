@@ -16,6 +16,7 @@ from mindspeed_rl.config_cls.rl_config import RLConfig
 from mindspeed_rl.config_cls.generate_config import GenerateConfig
 from mindspeed_rl.models.actor_rollout_hybrid import ActorRolloutHybrid
 from mindspeed_rl.models.rollout.vllm_engine import VLLMInferEngine
+from mindspeed_rl.models.reference import Reference
 from mindspeed_rl.utils.tokenizer import BaseTokenizer
 from mindspeed_rl.workers.base_worker import BaseWorker
 from mindspeed_rl.workers.resharding.megatron_sharding_manager import MegatronShardingManager, MegatronOffLoader
@@ -64,9 +65,17 @@ class ActorHybridWorker(BaseWorker):
         self.num_floating_point_operations_so_far = 0
         self.actor_hybrid = None
         self.megatron_offloader = None
+        self.reference = None
 
     def initialize(self):
+
+
         self.setup_distributed_rank()
+
+                
+        self.ref_model = self.get_model(self.model_provider, self.model_type, wrap_with_ddp=False)
+        self.ref_to_host()
+
         self.model, self.optimizer, self.opt_param_scheduler = self._build_model_optimizer()
         self.megatron_offloader = MegatronOffLoader(self.optimizer, self.model)
         if self.generate_config.offload_train_optimizer:
@@ -96,6 +105,25 @@ class ActorHybridWorker(BaseWorker):
             clip_ratio=self.rl_config.clip_ratio,
             micro_batch_size=self.megatron_config.micro_batch_size
         )
+
+        if self.megatron_config.load is not None or self.megatron_config.pretrained_checkpoint is not None:
+            _, _ = self.load_checkpoint(
+                self.ref_model, None, None)
+        else:
+            self.megatron_config.iteration = 0
+            self.megatron_config.num_floating_point_operations_so_far = 0
+
+        self.reference = Reference(
+            self.ref_model,
+            beta=self.rl_config.beta,
+            mini_batch_size=self.rl_config.mini_batch_size,
+            epochs=self.rl_config.epochs,
+            shuffle_mini_batch=self.rl_config.shuffle_mini_batch,
+            generate_config=self.generate_config,
+            stage=self.megatron_config.stage,
+            forward_backward_func=self.forward_backward_func
+        )
+
         self.empty_cache()
 
     def init_transfer_dock(self, td):
@@ -203,6 +231,37 @@ class ActorHybridWorker(BaseWorker):
                 self.collect_transfer_dock_data(outputs, index, self.rl_config.n_samples_per_prompt, use_vllm=True)
         self.sharding_manager.reshard_to_train_mode()
         self.empty_cache()
+
+    def compute_ref_log_prob(self):
+        self.ref_to_npu()
+        experience_consumer_stage = 'ref_log_prob'
+        experience_columns = ['input_ids', 'responses', 'response_length', 'prompt_length']
+        experience_count = self.megatron_config.micro_batch_size
+
+        while self.all_consumed(experience_consumer_stage) > 0:
+            data_loader, index = self.dispatch_transfer_dock_data(experience_consumer_stage, experience_columns,
+                                                                  experience_count, self.rl_config.n_samples_per_prompt,
+                                                                  tp_size=self.megatron_config.tensor_model_parallel_size)
+            if data_loader and index:
+                output, batch = self.reference.compute_log_prob(data_loader)
+
+                if self.parallel_state.is_pipeline_last_stage(ignore_virtual=True):
+                    # only on last rank. It should be on every tp rank
+                    log_probs = torch.cat(output, dim=0)  # (bs, seq_size)
+                    log_probs = log_probs.to(torch.float32)
+                    log_probs = truncate_rows(log_probs, batch['response_length'])
+                    output = {'ref_log_prob': log_probs}
+                    self.collect_transfer_dock_data(output, index, self.rl_config.n_samples_per_prompt)
+        self.ref_to_host()
+        self.empty_cache()
+        
+    def ref_to_host(self):
+        for item in self.ref_model:
+            item.to('cpu')
+            
+    def ref_to_npu(self):
+        for item in self.ref_model:
+            item.to('npu')
 
     def compute_log_prob(self):
         experience_consumer_stage = 'actor_log_prob'
