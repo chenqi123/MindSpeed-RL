@@ -76,7 +76,7 @@ rl_config:
   adv_estimator: group_norm
   kl_penalty: kl
   kl_ctrl_type: fixed
-  kl_coef: 0.001
+  init_kl_coef: 0.001
   missing_eos_penalty: 0.0
   mini_batch_size: 4
   max_prompt_length: 256
