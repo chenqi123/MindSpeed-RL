@@ -13,7 +13,9 @@ from torch.nn import functional as F
 from torch.nn.utils.rnn import pad_sequence
 from mindspeed_rl.utils.loggers import Loggers
 
+
 logger = Loggers("transfer_dock")
+
 
 class TimeoutException(Exception):
     """Custom Timeout Exception"""
@@ -27,8 +29,8 @@ class TransferDock(ABC):
     providing data storage and retrieval functions.
     """
 
-    def __init__(self, max_len: int, experience_columns: Union[List[str], None], 
-                 timeout:Union[int, None], timeout_interval:Union[int, None]) -> None:
+    def __init__(self, max_len: int, experience_columns: Union[List[str], None],
+                 timeout: Union[int, None], timeout_interval: Union[int, None]) -> None:
         """TransferDock initialize.
 
         Args:
@@ -64,7 +66,7 @@ class TransferDock(ABC):
         """
         # If experience_columns not in TD, raise ValueError
         for experience_column in experience_columns:
-            if not experience_column in self.experience_columns:
+            if experience_column not in self.experience_columns:
                 raise ValueError(f"put experience ERROR: {experience_column} not in TD experience_column {self.experience_columns}")
         
         if indexes is not None:
@@ -231,9 +233,9 @@ class GRPOTransferDock(TransferDock):
     GRPO asynchronous tasks in the Ray cluster.
     """
 
-    def __init__(self, max_len: int, addition_columns:Union[List[str], None]=None, 
-                 addition_consumers:Union[List[str], None]=None, timeout:Union[int, None]=None,
-                 timeout_interval:Union[int, None]=None) -> None:
+    def __init__(self, max_len: int, addition_columns: Union[List[str], None] = None, 
+                 addition_consumers: Union[List[str], None] = None, timeout: Union[int, None] = None,
+                 timeout_interval: Union[int, None] = None) -> None:
         """GRPOTransferDock initialize.
 
         Args:
@@ -270,13 +272,13 @@ class GRPOTransferDock(TransferDock):
         # Initialize to add additional experience columns
         if addition_columns:
             for column in addition_columns:
-                if not column in self.experience_columns:
+                if column not in self.experience_columns:
                     self.experience_columns.append(column)
 
         # Initialize to add additional experience consumers
         if addition_consumers:
             for consumer in addition_consumers:
-                if not consumer in self.experience_consumers:
+                if consumer not in self.experience_consumers:
                     self.experience_consumers.append(consumer)
 
         self.experience_consumer_status = {
@@ -308,12 +310,12 @@ class GRPOTransferDock(TransferDock):
 
         """
         # If consumer not in TD, raise ValueError
-        if not consumer in self.experience_consumers:
+        if consumer not in self.experience_consumers:
             raise ValueError(f"get experience ERROR: {consumer} not in TD experience_consumers {self.experience_consumers}")
 
         # If experience_columns not in TD, raise ValueError
         for experience_column in experience_columns:
-            if not experience_column in self.experience_columns:
+            if experience_column not in self.experience_columns:
                 raise ValueError(f"get experience ERROR: {experience_column} not in TD experience_column {self.experience_columns}")
 
         if indexes is None:
