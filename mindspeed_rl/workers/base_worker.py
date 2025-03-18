@@ -206,7 +206,6 @@ class BaseWorker(BaseRayWorker, ABC):
         )
 
         if index[0].item() == -1:
-            time.sleep(1)
             return None, None
 
         for key in experience_colums:
