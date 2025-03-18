@@ -61,7 +61,6 @@ reward:
   original_max_position_embeddings: 4096
   use_kv_cache: False
   pad_to_multiple_of: 8
-  save: ./ckpt
   micro_batch_size: 1
   tensor_model_parallel_size: 4
   pipeline_model_parallel_size: 1
