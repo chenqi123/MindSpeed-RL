@@ -233,7 +233,8 @@ class GRPOTransferDock(TransferDock):
     """
 
     def __init__(self, max_len: int, addition_columns:Union[List[str], None], 
-                 addition_consumers:Union[List[str], None], timeout:Union[int, None], timeout_interverl:Union[int, None]) -> None:
+                 addition_consumers:Union[List[str], None], timeout:Union[int, None],
+                 timeout_interverl:Union[int, None]) -> None:
         """GRPOTransferDock initialize.
 
         Args:
