@@ -231,9 +231,9 @@ class GRPOTransferDock(TransferDock):
     GRPO asynchronous tasks in the Ray cluster.
     """
 
-    def __init__(self, max_len: int, addition_columns:Union[List[str], None], 
-                 addition_consumers:Union[List[str], None], timeout:Union[int, None],
-                 timeout_interverl:Union[int, None]) -> None:
+    def __init__(self, max_len: int, addition_columns:Union[List[str], None]=None, 
+                 addition_consumers:Union[List[str], None]=None, timeout:Union[int, None]=None,
+                 timeout_interverl:Union[int, None]=None) -> None:
         """GRPOTransferDock initialize.
 
         Args:
@@ -267,13 +267,15 @@ class GRPOTransferDock(TransferDock):
             "reward_scores",
             "grpo_metrics",
         ]
-        for column in addition_columns:
-            if not column in self.experience_columns:
-                self.experience_columns.append(column)
-        
-        for consumer in addition_consumers:
-            if not consumer in self.experience_consumers:
-                self.experience_consumers.append(consumer)
+        if addition_columns:
+            for column in addition_columns:
+                if not column in self.experience_columns:
+                    self.experience_columns.append(column)
+
+        if addition_consumers:
+            for consumer in addition_consumers:
+                if not consumer in self.experience_consumers:
+                    self.experience_consumers.append(consumer)
 
         self.experience_consumer_status = {
             key: torch.zeros(self.max_len, dtype=torch.int32) for key in self.experience_consumers
