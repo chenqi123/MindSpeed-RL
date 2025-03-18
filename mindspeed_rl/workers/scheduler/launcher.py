@@ -227,6 +227,13 @@ class RayActorGroup:
             self.temp_actor_ref_objs.append(actor.compute_log_prob.remote())
         if blocking:
             ray.get(self.temp_actor_ref_objs)
+            print(f'self.temp_actor_ref_objs length:', len(self.temp_actor_ref_objs))
+            
+    def compute_ref_log_prob(self, blocking=False):
+        for actor in self.actor_handlers:
+            self.temp_actor_ref_objs.append(actor.compute_ref_log_prob.remote())
+        if blocking:
+            ray.get(self.temp_actor_ref_objs)
 
     def compute_rm_score(self, blocking=False):
         for actor in self.actor_handlers:
