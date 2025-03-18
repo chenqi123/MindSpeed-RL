@@ -88,10 +88,10 @@ class TransferDock(ABC):
         Returns: None
 
         """
+        if max(indexes) >= self.max_len:
+            raise ValueError("Put experience index exceeds the data structure range.")
+            
         for column_idx, single_column in enumerate(experience_columns):
-            if max(indexes) >= self.max_len:
-                raise ValueError("Put experience index exceeds the data structure range.")
-
             for i, index in enumerate(indexes):
                 # input can rewrite experience data in TD
                 self.experience_data[single_column][index] = experience[column_idx][i]
