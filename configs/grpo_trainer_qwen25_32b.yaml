@@ -115,8 +115,8 @@ generate_config:
   enable_prefix_caching: false
   num_scheduler_steps: 1
 
-  offload_train_optimizer: True
-  offload_train_grad: True
+  offload_train_optimizer: true
+  offload_train_grad: false
 
   # 采样配置
   sampling_config:
