@@ -20,7 +20,7 @@ class TestHandler(DistributedTest):
     def test_build_dataset_with_non_handler(self):
         args = {
             "input": DATA_ORCA_RLHF_JSONL,
-            "workers": 4,
+            "workers": 1,
             "streaming": False,
             "handler_name": None,
             "hf_datasets_params": None,
@@ -36,7 +36,7 @@ class TestHandler(DistributedTest):
     def test_get_handler_dataset_attr(self):
         args = {
             "input": DATA_ORCA_RLHF_JSONL,
-            "workers": 4,
+            "workers": 1,
             "streaming": False,
             "handler_name": "AlpacaStylePairwiseHandler",
             "hf_datasets_params": None,
@@ -75,7 +75,7 @@ class TestHandler(DistributedTest):
 
     def test_align_dataset(self):
         args = {
-            "workers": 4,
+            "workers": 1,
             "overwrite_cache": True,
         }
         args = types.SimpleNamespace(**args)
@@ -97,7 +97,7 @@ class TestHandler(DistributedTest):
     def test_build_dataset_with_wrong_key(self):
         args = {
             "input": DATA_ORCA_RLHF_JSONL,
-            "workers": 4,
+            "workers": 1,
             "streaming": False,
             "handler_name": "AlpacaStylePairwiseHandler",
             "hf_datasets_params": None,
@@ -116,7 +116,7 @@ class TestHandler(DistributedTest):
     def test_build_dataset_with_wrong_value(self):
         args = {
             "input": DATA_ORCA_RLHF_JSONL,
-            "workers": 4,
+            "workers": 1,
             "streaming": False,
             "handler_name": "AlpacaStylePairwiseHandler",
             "hf_datasets_params": None,
