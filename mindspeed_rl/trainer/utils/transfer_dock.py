@@ -58,8 +58,20 @@ class TransferDock(ABC):
 
         Args:
             experience_columns: Columns to put data in.
+                ['prompts', 'attention_mask']
             experience: Data for the corresponding columns.
+                [
+                    [
+                        [tensor([1, 1, 1, 1]), tensor([2, 2, 2, 2])],
+                        [tensor([3, 3, 3, 3]), tensor(4, 4, 4, 4)]
+                    ],
+                    [
+                        [tensor([1]), tensor([2, 2])],
+                        [tensor([3, 3, 3]), tensor([4, 4, 4, 4])]
+                    ]
+                ]
             indexes: Rows to put data in.
+                [0, 2]
 
         Returns: None
 
@@ -145,9 +157,21 @@ class TransferDock(ABC):
 
         Args:
             experience_columns: Columns from which to get data.
+                ['prompts', 'attention_mask']
             indexes: Rows to get data from.
+                [0, 2]
 
         Returns: Data list.
+            [
+                [
+                    [tensor([1, 1, 1, 1]), tensor([2, 2, 2, 2])],
+                    [tensor([3, 3, 3, 3]), tensor(4, 4, 4, 4)]
+                ],
+                [
+                    [tensor([1]), tensor([2, 2])],
+                    [tensor([3, 3, 3]), tensor([4, 4, 4, 4])]
+                ]
+            ]
 
         """
         if max(indexes) >= self.max_len:
@@ -431,11 +455,36 @@ def trans_experience_to_output(
 
     Args:
         experience: Data list.
+            [
+                [
+                    [tensor([1, 1, 1, 1]), tensor([2, 2, 2, 2])],
+                    [tensor([3, 3, 3, 3]), tensor(4, 4, 4, 4)]
+                ],
+                [
+                    [tensor([1]), tensor([2, 2])],
+                    [tensor([3, 3, 3]), tensor([4, 4, 4, 4])]
+                ]
+            ]
         experience_columns: Columns for the corresponding data.
+            ['prompts', 'attention_mask']
         pad_id: Pad token.
+            0.0
         multiple: The multiple of TP to pad.
+            1
 
     Returns: Merged and padded data dict.
+        {
+            "prompts": tensor(
+                [[1, 1, 1, 1],
+                [2, 2, 2, 2],
+                [3, 3, 3, 3],
+                [4, 4, 4, 4]]),
+            "attention_mask": tensor(
+                [[1, 0, 0, 0],
+                [2, 2, 0, 0],
+                [3, 3, 3, 0],
+                [4, 4, 4, 4]]),
+        }
 
     """
     batch = {}
@@ -460,9 +509,33 @@ def trans_input_to_experience(experience_dict: Dict[str, Union[Tensor, List[Tens
 
     Args:
         experience_dict: Data dict.
+            {
+                "prompts": tensor(
+                    [[1, 1, 1, 1],
+                    [2, 2, 2, 2],
+                    [3, 3, 3, 3],
+                    [4, 4, 4, 4]]),
+                "attention_mask": [
+                    tensor([1]),
+                    tensor([2, 2]),
+                    tensor([3, 3, 3]),
+                    tensor([4, 4, 4, 4])]
+            }
         num_responses: The number of data to put in each row.
+            2
 
     Returns: Columns and data list.
+        ['prompts', 'attention_mask']
+        [
+            [
+                [tensor([1, 1, 1, 1]), tensor([2, 2, 2, 2])],
+                [tensor([3, 3, 3, 3]), tensor(4, 4, 4, 4)]
+            ],
+            [
+                [tensor([1)], tensor([2, 2])],
+                [tensor([3, 3, 3]), tensor([4, 4, 4, 4])]
+            ]
+        ]
 
     """
     experience_columns = []
