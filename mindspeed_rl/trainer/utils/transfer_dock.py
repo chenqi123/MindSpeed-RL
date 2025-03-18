@@ -267,11 +267,13 @@ class GRPOTransferDock(TransferDock):
             "reward_scores",
             "grpo_metrics",
         ]
+        # Initialize to add additional experience columns
         if addition_columns:
             for column in addition_columns:
                 if not column in self.experience_columns:
                     self.experience_columns.append(column)
 
+        # Initialize to add additional experience consumers
         if addition_consumers:
             for consumer in addition_consumers:
                 if not consumer in self.experience_consumers:
