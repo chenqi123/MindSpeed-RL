@@ -15,6 +15,7 @@ logger = Loggers(
     name="vllm_engine_inference",
 )
 
+
 def get_args():
     parser = argparse.ArgumentParser()
     group = parser.add_argument_group(title='inference args')
