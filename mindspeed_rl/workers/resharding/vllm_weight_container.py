@@ -107,11 +107,13 @@ class MegatronStyleVllmWeightContainer:
         if self._tp_size > self._infer_tp_size and self._tp_size % self._infer_tp_size != 0:
             raise ValueError(
                 "The training tensor parallel size should be an integer multiple of the inference tensor parallel size.")
-        if ((self._world_size // (self._tp_size * self._pp_size)) * self._tp_size < self._infer_tp_size or
-                ((self._world_size // (self._tp_size * self._pp_size)) * self._tp_size) % self._infer_tp_size != 0):
-            raise ValueError(
-                f"Can't split train tp size {self._tp_size} to infer tp size {self._infer_tp_size} "
-                f"with train dp size {(self._world_size // (self._tp_size * self._pp_size))}.")
+        # For tp increase, train_tp * dp >= infer_tp, train_tp * dp % infer_tp == 0
+        if self._tp_size < self._infer_tp_size:
+            if (self._world_size // self._pp_size < self._infer_tp_size or
+                (self._world_size // self._pp_size) % self._infer_tp_size != 0):
+                raise ValueError(
+                    f"Do not support split train tp size {self._tp_size} to infer tp size {self._infer_tp_size} "
+                    f"with train dp size {(self._world_size // (self._tp_size * self._pp_size))}.")
 
     def get_infer_params(self):
         """
@@ -344,12 +346,7 @@ class MegatronStyleVllmWeightContainer:
             raise RuntimeError("Group for tensor model parallel weight is already initialized")
         if self._infer_tp_size > self._tp_size:
             _TP_GROUP = self.parallel_state.get_tensor_model_parallel_group()
-
-    def get_infer_tp_rank(self):
-        global_rank = self._rank
-        infer_tp_rank_in_group = global_rank % self._infer_tp_size
-        return infer_tp_rank_in_group
-
+            
     def _default_tp_concat_fn(self, name, param, infer_params):
         """
         name: name of the parameter
@@ -378,6 +375,14 @@ class MegatronStyleVllmWeightContainer:
         return infer_params
 
     def split_tp_params(self, param, name):
+        """
+        name: name of the parameter
+        param: training_utils parameters
+
+        1. get full train params through allgather
+        2. split train_tp params into groups (size: infer_tp_size)
+        3. return the corresponding param from group based on infer tp rank
+        """
         if self._infer_tp_size <= self._tp_size:
             return param
 
@@ -420,9 +425,9 @@ class MegatronStyleVllmWeightContainer:
         else:
             param_list = [param] * self._infer_tp_size
 
-        infer_tp_rank = self.get_infer_tp_rank()
-        return_param = param_list[infer_tp_rank]
-        return return_param
+        global_rank = self._rank
+        infer_tp_rank_in_group = global_rank % self._infer_tp_size
+        return param_list[infer_tp_rank_in_group]
 
     def allgather_tp_param(self, param, name):
         if self._tp_size <= self._infer_tp_size:
