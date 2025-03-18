@@ -93,20 +93,23 @@ def rm_train(args):
                                                                                      seed=args.seed
                                                                                      )
     # Build data_loder.
-    train_dataloader = PreferenceDataLoader(
-        dataset=train_dataset,
-        parallel_state=parallel_state,
-        tokenizer=tokenizer,
-        num_workers=args.num_workers,
-        tokenizer_padding_side=args.tokenizer_padding_side,
-        pad_to_multiple_of=args.pad_to_multiple_of if args.variable_seq_lengths else args.seq_length + args.num_nextn_predict_layers,
-        variable_seq_lengths=args.variable_seq_lengths,
-        num_nextn_predict_layers=args.num_nextn_predict_layers,
-        micro_batch_size=args.micro_batch_size,
-        comsumed_samples=args.consumed_train_samples,
-        seed=args.seed
-    )
-    if args.skip_train:
+    train_dataloader = None
+    if train_dataset is not None and len(train_dataset) > 0:
+        train_dataloader = PreferenceDataLoader(
+            dataset=train_dataset,
+            parallel_state=parallel_state,
+            tokenizer=tokenizer,
+            num_workers=args.num_workers,
+            tokenizer_padding_side=args.tokenizer_padding_side,
+            pad_to_multiple_of=args.pad_to_multiple_of if args.variable_seq_lengths else args.seq_length + args.num_nextn_predict_layers,
+            variable_seq_lengths=args.variable_seq_lengths,
+            num_nextn_predict_layers=args.num_nextn_predict_layers,
+            micro_batch_size=args.micro_batch_size,
+            comsumed_samples=args.consumed_train_samples,
+            seed=args.seed
+        )
+    valid_dataloader = None
+    if valid_dataset is not None and len(valid_dataset) > 0:
         valid_dataloader = PreferenceDataLoader(
             dataset=valid_dataset,
             parallel_state=parallel_state,
@@ -120,23 +123,8 @@ def rm_train(args):
             comsumed_samples=0,
             seed=args.seed
         )
-    else:
-        valid_dataloader = PreferenceDataLoader(
-            dataset=valid_dataset,
-            parallel_state=parallel_state,
-            tokenizer=tokenizer,
-            num_workers=args.num_workers,
-            tokenizer_padding_side=args.tokenizer_padding_side,
-            pad_to_multiple_of=args.pad_to_multiple_of if args.variable_seq_lengths else args.seq_length + args.num_nextn_predict_layers,
-            variable_seq_lengths=args.variable_seq_lengths,
-            num_nextn_predict_layers=args.num_nextn_predict_layers,
-            micro_batch_size=args.micro_batch_size,
-            comsumed_samples=args.consumed_valid_samples,
-            seed=args.seed
-        )
-    if test_dataset is None or len(test_dataset) == 0:
-        test_dataloader = None
-    else:
+    test_dataloader = None
+    if test_dataset is not None and len(test_dataset) > 0:
         test_dataloader = PreferenceDataLoader(
             dataset=test_dataset,
             parallel_state=parallel_state,
