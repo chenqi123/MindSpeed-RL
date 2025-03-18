@@ -4,11 +4,11 @@ export GLOO_SOCKET_IFNAME="Your SOCKET IFNAME"
 export TP_SOCKET_IFNAME="Your SOCKET IFNAME"
 export CUDA_DEVICE_MAX_CONNECTIONS=1
 
-GPUS_PER_NODE=1
-MASTER_ADDR=localhost
+GPUS_PER_NODE=8
+MASTER_ADDR="host ip"
 MASTER_PORT=6001
-NNODES=1
-NODE_RANK=0
+NNODES=4
+NODE_RANK="node rank"
 
 DISTRIBUTED_ARGS="
     --nproc_per_node $GPUS_PER_NODE \
@@ -19,10 +19,10 @@ DISTRIBUTED_ARGS="
 "
 
 INFER_ARGS="
-    --tokenizer-name-or-path 'you huggingface config path' \
+    --tokenizer-name-or-path 'your huggingface config path' \
     --load-format megatron \
     --load 'megatron weight path' \
-    --tensor-parallel-size 1 \
+    --tensor-parallel-size 32 \
     --task chat \
 "
 
