@@ -34,6 +34,11 @@ class TestRewardDataset(DistributedTest):
             num_samples=12800,
             documents=documents
         )
+
+        def dummy_dp_size():
+            return 1
+
+        parallel_state.get_data_parallel_world_size = dummy_dp_size
         dataloader = PreferenceDataLoader(dataset, parallel_state=parallel_state, num_workers=2, micro_batch_size=1)
 
         for item in dataloader:
