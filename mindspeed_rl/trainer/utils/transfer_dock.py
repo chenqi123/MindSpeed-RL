@@ -28,7 +28,7 @@ class TransferDock(ABC):
     """
 
     def __init__(self, max_len: int, experience_columns: Union[List[str], None], 
-                 timeout:Union[int, None], timeout_interverl:Union[int, None]) -> None:
+                 timeout:Union[int, None], timeout_interval:Union[int, None]) -> None:
         """TransferDock initialize.
 
         Args:
@@ -44,7 +44,7 @@ class TransferDock(ABC):
         }
         self.index_dispatch_stop_signal = False
         self.timeout = timeout if timeout is not None else 300 # waite over 300s to log
-        self.timeout_interval = timeout_interverl if timeout_interverl is not None else 5 # logger ever 5s
+        self.timeout_interval = timeout_interval if timeout_interval is not None else 5 # logger ever 5s
 
     def _put(
             self,
@@ -233,7 +233,7 @@ class GRPOTransferDock(TransferDock):
 
     def __init__(self, max_len: int, addition_columns:Union[List[str], None]=None, 
                  addition_consumers:Union[List[str], None]=None, timeout:Union[int, None]=None,
-                 timeout_interverl:Union[int, None]=None) -> None:
+                 timeout_interval:Union[int, None]=None) -> None:
         """GRPOTransferDock initialize.
 
         Args:
@@ -281,7 +281,7 @@ class GRPOTransferDock(TransferDock):
             key: torch.zeros(self.max_len, dtype=torch.int32) for key in self.experience_consumers
         }
         self.consumer_sampling_signal = {key: False for key in self.experience_consumers}
-        super().__init__(self.max_len, self.experience_columns, timeout, timeout_interverl)
+        super().__init__(self.max_len, self.experience_columns, timeout, timeout_interval)
 
     def get_experience(
             self,
