@@ -10,7 +10,7 @@ import ray
 import torch
 import torch.distributed
 from torch.nn.utils.rnn import pad_sequence
-from transformers import AutoTokenizer, AutoConfig
+from transformers import AutoConfig
 
 
 def dummy_compile(*compile_args, **compile_kwargs):
@@ -35,6 +35,7 @@ from mindspeed_rl.models.rollout.vllm_adapter.megatron_weight_loaders import (
     update_megatron_weight_loader,
     InferParallelConfig
 )
+from mindspeed_rl.utils import get_tokenizer
 
 
 class VLLMInferEngine(BaseInferEngine):
@@ -117,10 +118,10 @@ class VLLMInferEngine(BaseInferEngine):
             trust_remote_code=trust_remote_code
         )
 
-        self.tokenizer = AutoTokenizer.from_pretrained(
-            tokenizer_name_or_path,
-            trust_remote_code=trust_remote_code
-        )
+        self.tokenizer = get_tokenizer(tokenizer_name_or_path)
+        self.pad_token_id = (
+            self.tokenizer.tokenizer.pad_token_id if self.tokenizer.tokenizer.pad_token_id is not None
+            else self.tokenizer.tokenizer.eos_token_id)
 
         # Set up local rank using the helper function
         self.local_rank = get_local_rank()
@@ -156,7 +157,6 @@ class VLLMInferEngine(BaseInferEngine):
 
         self.model = self.llm.llm_engine.model_executor.driver_worker.worker.model_runner.model
 
-        self.pad_token_id = self.tokenizer.pad_token_id
         self.cpu_model = {}
         for name, params in self.model.named_parameters():
             self.cpu_model[name] = torch.empty_like(params, device="cpu")
@@ -252,14 +252,11 @@ class VLLMInferEngine(BaseInferEngine):
                     logprob.append(logprobs_dict[token_id].logprob)
                 logprobs.append(torch.tensor(logprob))
 
-        pad_token_id = (
-            self.tokenizer.pad_token_id if self.tokenizer.pad_token_id is not None
-            else self.tokenizer.eos_token_id)
         output_token_ids = pad_sequence(output_token_ids, batch_first=True,
-                                        padding_value=pad_token_id)
+                                        padding_value=self.pad_token_id)
         if len(logprobs) > 0:
             logprobs = pad_sequence(logprobs, batch_first=True,
-                                    padding_value=pad_token_id)
+                                    padding_value=self.pad_token_id)
         return output_token_ids, logprobs
 
     @contextmanager

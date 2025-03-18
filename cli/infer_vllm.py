@@ -11,27 +11,52 @@ import vllm.distributed.parallel_state as ps
 from mindspeed_rl.models.rollout.vllm_engine import VLLMInferEngine
 from mindspeed_rl.utils.loggers import Loggers
 
+logger = Loggers(
+    name="vllm_engine_inference",
+)
 
 def get_args():
     parser = argparse.ArgumentParser()
     group = parser.add_argument_group(title='inference args')
-    group.add_argument('--tokenizer-name-or-path', type=str, 
-                        help="huggingface config path")
-    group.add_argument('--load-format', type=str, 
+    group.add_argument('--tokenizer-name-or-path', type=str,
+                        help="Huggingface config path.")
+    group.add_argument('--load-format', type=str,
                         choices=["auto", "megatron"], default="auto",
-                        help="vllm weight load format, support auto from huggingface and from megatron format")
-    group.add_argument('--load', type=str, 
+                        help="Vllm weight load format, support auto from huggingface and from megatron format.")
+    group.add_argument('--load', type=str,
                         default=None,
-                        help="vllm weight path for megatron load format")
-    group.add_argument('--tensor-parallel-size', type=int, 
+                        help="Vllm weight path for megatron load format.")
+    group.add_argument('--tensor-parallel-size', type=int,
                         default=1,
                         help="infer tensor parallel size")
+    group.add_argument('--query', type=str, default="Write an essay about the importance of higher education.",
+                       help='Input query.')
+    group.add_argument('--task', type=str,
+                       choices=["generation", "chat"], default="chat",
+                       help='Inference task, generation or chat.')
+    group.add_argument('--gpu-memory-utilization', type=float, default=0.9,
+                       help='Device memory ratio allocated for vllm.')
+
     group = parser.add_argument_group(title='distributed')
     group.add_argument('--distributed-backend', default='nccl',
                        choices=['nccl', 'gloo'],
                        help='Which backend to use for distributed training.')
     group.add_argument('--local-rank', type=int, default=int(os.getenv('LOCAL_RANK', '0')),
-                       help='local rank passed from distributed launcher.')
+                       help='Local rank passed from distributed launcher.')
+
+    group = parser.add_argument_group(title='sampling params')
+    group.add_argument('--num-completions', type=int, default=1,
+                       help='Number of output sequences to return for the given prompt.')
+    group.add_argument('--logprobs', type=int, default=1,
+                       help='Number of log probabilities to return per output token.')
+    group.add_argument('--max-tokens', type=int, default=128,
+                       help='Maximum number of tokens to generate per output sequence.')
+    group.add_argument('--top-p', type=float, default=1.0,
+                       help='Float that controls the cumulative probability of the top tokens to consider.')
+    group.add_argument('--top-k', type=int, default=-1,
+                       help='Integer that controls the number of top tokens to consider. Set to -1 to consider all tokens.')
+    group.add_argument('--temperature', type=float, default=1.0,
+                       help='Float that controls the randomness of the sampling.')               
     return parser.parse_args()
 
 
@@ -46,21 +71,16 @@ def process_outputs(outputs):
 
 
 def main():
-    logger = Loggers(
-        name="vllm_engine_inference",
-    )
     logger.info("start vllm_engine inference")
     args = get_args()
 
     sampling_config = {
-        "num_completions": 1,  # 每个输入提示生成的独立完成项数量
-        "logprobs": 1,  # 返回的 top token 的对数概率数量
-        "max_tokens": 128,  # 生成输出的最大 token 数量
-        "best_of": 2,  # 内部生成候选完成项的数量，从中选择最佳的一个
-        "top_p": 1.0,  # 核采样的累积概率阈值
-        "top_k": 50,  # 采样时考虑的最高概率 token 的数量
-        "min_p": 0.0,  # token 选择的最小概率阈值
-        "temperature": 0.2,  # 控制预测随机性的温度参数
+        "num_completions": args.num_completions,  # 每个输入提示生成的独立完成项数量
+        "logprobs": args.logprobs,  # 返回的 top token 的对数概率数量
+        "max_tokens": args.max_tokens,  # 生成输出的最大 token 数量
+        "top_p": args.top_p,  # 核采样的累积概率阈值
+        "top_k": args.top_k,  # 采样时考虑的最高概率 token 的数量
+        "temperature": args.temperature,  # 控制预测随机性的温度参数
         "detokenize": True  # 是否将生成的 token 转换回可读字符串
     }
 
@@ -75,34 +95,13 @@ def main():
         infer_tensor_parallel_size=args.tensor_parallel_size,
         infer_pipeline_parallel_size=1,
         max_num_seqs=1,
+        gpu_memory_utilization=args.gpu_memory_utilization,
         trust_remote_code=True,
         load_format=args.load_format
     )
 
-    conversation = [
-        {
-            "role": "system",
-            "content": "You are a helpful assistant"
-        },
-        {
-            "role": "user",
-            "content": "Hello"
-        },
-        {
-            "role": "assistant",
-            "content": "Hello! How can I assist you today?"
-        },
-        {
-            "role": "user",
-            "content": "Write an essay about the importance of higher education.",
-        },
-    ]
-
-    if args.load_format == "auto":
-        outputs = inference_engine.chat(conversation)
-        logger.info(process_outputs(outputs))
     if args.load_format == "megatron":
-        tp_rank = ps._TP.local_rank
+        tp_rank = ps._TP.rank_in_group
         weights_path = os.path.join(args.load, f"iter_0000001/mp_rank_{tp_rank:02}/model_optim_rng.pt")
         
         actor_weights = torch.load(weights_path)['model']
@@ -113,14 +112,36 @@ def main():
         logger.info("init_cache_engine")
         inference_engine.init_cache_engine()
 
-        outputs = inference_engine.chat(conversation)
-        logger.info(process_outputs(outputs))
+    if args.task == "chat":
+        chat_task(inference_engine, args.query)
+    elif args.task == "generation":
+        generate_task(inference_engine, args.query)
+
+
+def chat_task(inference_engine, query):
+    conversation = [
+        {
+            "role": "user",
+            "content": query,
+        },
+    ]
+    outputs = inference_engine.chat(conversation)
+    res = process_outputs(outputs)
+    logger.info(res)
+    print(res)
+
+
+def generate_task(inference_engine, query):
+    outputs = inference_engine.llm.generate(
+        prompts=[query],
+        sampling_params=inference_engine.sampling_params,
+    )
+    res = process_outputs(outputs)
+    logger.info(res)
+    print(res)
 
 
 def replace_state_dict_name(state_dict, arch=None):
-    if arch not in ["LlamaForCausalLM", "Qwen2ForCausalLM", "DeepseekV3ForCausalLM"]:
-        raise ValueError(f"Not support vllm arch {arch}")
-
     params_mapping = [
         # (megatron core gpt model name, vllm model name)
         ("embedding.word_embeddings", "model.embed_tokens"),

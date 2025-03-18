@@ -1,8 +1,8 @@
 #!/bin/bash
 
-export CUDA_DEVICE_MAX_CONNECTIONS=1
 export GLOO_SOCKET_IFNAME="Your SOCKET IFNAME"
 export TP_SOCKET_IFNAME="Your SOCKET IFNAME"
+export CUDA_DEVICE_MAX_CONNECTIONS=1
 
 GPUS_PER_NODE=1
 MASTER_ADDR=localhost
@@ -19,12 +19,14 @@ DISTRIBUTED_ARGS="
 "
 
 INFER_ARGS="
-    --tokenizer-name-or-path '' \
+    --tokenizer-name-or-path 'you huggingface config path' \
     --load-format megatron \
-    --load '' \
+    --load 'megatron weight path' \
     --tensor-parallel-size 1 \
+    --task chat \
 "
 
 torchrun $DISTRIBUTED_ARGS cli/infer_vllm.py \
     $INFER_ARGS \
+    --query "Write an essay about the importance of higher education."
     --distributed-backend nccl
