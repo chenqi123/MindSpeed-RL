@@ -128,6 +128,20 @@ def initialize_model_parallel_for_vllm(
     backend = torch.distributed.get_backend()
 
     def get_split_tp_group_ranks():
+        '''
+        Arguments:
+            infer_tensor_model_parallel_size: number of GPUs used for infer tensor model
+                parallelism.
+
+        Each group_ranks is in order of tp ascending.
+
+        Let's say we have a total of 8 GPUs denoted by g0 ... g7 and we
+        use 2 GPUs to parallelize the model tensor. The present function will
+        create 4 tensor model-parallel groups:
+            [g0, g1], [g2, g3], [g4, g5], [g6, g7]
+        Returns: list of group_lists
+            [[g0, g1], [g2, g3], [g4, g5], [g6, g7]]
+        '''
         if ((world_size // (train_tensor_model_parallel_size * train_pipeline_model_parallel_size)) * train_tensor_model_parallel_size < infer_tensor_model_parallel_size or
                 ((world_size // (train_tensor_model_parallel_size * train_pipeline_model_parallel_size)) * train_tensor_model_parallel_size) % infer_tensor_model_parallel_size != 0):
             raise ValueError(
@@ -140,6 +154,23 @@ def initialize_model_parallel_for_vllm(
         return group_ranks
 
     def get_allgather_tp_group_ranks():
+        '''
+        Arguments:
+            train_tensor_model_parallel_size: number of GPUs used for train tensor model
+                parallelism.
+            infer_tensor_model_parallel_size: number of GPUs used for infer tensor model
+                parallelism.
+
+        Each group_ranks is in order of tp ascending.
+
+        Let's say we have a total of 8 GPUs denoted by g0 ... g7 and we
+        use 4 GPUs to parallelize the model tensor for train, 2 GPUs to parallelize the
+        model tensor for infer with 2 data parallel groups. The present function will
+        create 4 tensor model-parallel groups:
+            [g0, g2], [g1, g3], [g4, g6], [g5, g7]
+        Returns: list of group_lists
+            [[g0, g2], [g1, g3], [g4, g6], [g5, g7]]
+        '''
         if train_tensor_model_parallel_size < infer_tensor_model_parallel_size or train_tensor_model_parallel_size % infer_tensor_model_parallel_size != 0:
             raise ValueError(f"Can't gather train tp size {train_tensor_model_parallel_size} to infer tp size {infer_tensor_model_parallel_size}")
         num_tensor_model_parallel_groups = world_size // infer_tensor_model_parallel_size
