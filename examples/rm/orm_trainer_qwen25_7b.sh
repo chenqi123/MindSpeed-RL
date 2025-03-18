@@ -22,6 +22,6 @@ DISTRIBUTED_ARGS="
 "
 export HYDRA_FULL_ERROR=1
 
-torchrun $DISTRIBUTED_ARGS cli/train_rm.py \
+torchrun $DISTRIBUTED_ARGS cli/train_orm.py \
     --config-name orm_trainer_qwen25_7b \
     | tee logs/train_orm_qwen25_7b_RL.log

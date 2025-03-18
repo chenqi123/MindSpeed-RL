@@ -3,10 +3,11 @@ defaults:
       - qwen25_7b
 
 reward:
+  model: qwen25_7b
   global_batch_size: 64
-  seq_length: 2048
+  seq_length: 4096
   tokenizer_type: PretrainedFromHF
-  tokenizer_name_or_path:
+  tokenizer_name_or_path: /data/for_dt/tokenizer/Qwen25-7B
   train_iters: 200
   distributed_backend: nccl
   no_shared_storage: false
@@ -17,8 +18,6 @@ reward:
   no_save_optim: true
   no_save_rng: true
   no_shuffle: true
-  use_deter_comp: true
-  model: qwen25_7b
   stage: orm
   prompt_type: qwen
   load_checkpoint_loosely: true
@@ -39,7 +38,7 @@ reward:
   is_pairwise_dataset: true
   norm_epsilon: 1e-6
   finetune: true
-  data_path:
+  data_path: /data/for_dt/datasets/convert/orca_rlhf
   split: 12659,200,0
   log_interval: 1
   save_interval: 1000
@@ -65,4 +64,4 @@ reward:
   micro_batch_size: 1
   tensor_model_parallel_size: 2
   pipeline_model_parallel_size: 2
-  load:
+  load: ./ckpt

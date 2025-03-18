@@ -37,7 +37,7 @@ from mindspeed_rl.trainer.orm_trainer import ORMTrainer
 from mindspeed_rl.datasets.utils import build_data_iter, get_train_valid_test_num_samples
 from mindspeed_rl.utils import get_tokenizer, Loggers, synchronize_time, seed_all, parse_args_from_config
 
-logger = Loggers('train_rm')
+logger = Loggers('train_orm')
 
 
 def rm_train(args):

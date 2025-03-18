@@ -12,7 +12,7 @@ from .utils.training import (get_finetune_data_on_this_tp_rank,
 
 
 
-logger = Loggers("RMTrainer")
+logger = Loggers("ORMTrainer")
 
 
 class ORMTrainer(ABC):
