@@ -20,6 +20,8 @@ from mindspeed_rl.utils.loggers import Loggers
 
 logger = Loggers(name="data_handler")
 
+__all__ = ["get_dataset_handler", "build_dataset"]
+
 
 class BaseDatasetHandler(object):
     """
@@ -216,42 +218,6 @@ class BaseDatasetHandler(object):
         return NotImplemented
 
 
-class GeneralPretrainHandler(BaseDatasetHandler):
-    """
-    a general pretrain dataset handler
-    """
-
-    def __init__(self, args, raw_datasets, tokenizer, splitter):
-        super().__init__(args, raw_datasets, tokenizer, splitter)
-        if self._text_keys:
-            self.args.json_keys = self._text_keys
-
-    @property
-    def _text_keys(self):
-        return []
-
-    def _pre_process(self, sample):
-        return sample
-
-    def _filter(self, sample):
-        sample = self._pre_process(sample)
-        for key in self.args.json_keys:
-            text = sample[key]
-            doc_ids = []
-            for sentence in self.splitter.tokenize(text):
-                if len(sentence) > 0:
-                    sentence_ids = self._tokenize(sentence)
-                    doc_ids.append(sentence_ids)
-            if len(doc_ids) > 0 and self.args.append_eod:
-                doc_ids[-1]['input_ids'].append(self.tokenizer.eod)
-                doc_ids[-1]['attention_mask'].append(1)
-                doc_ids[-1]['labels'].append(self.tokenizer.eod)
-            sample[key] = doc_ids
-            # for now, only input_ids are saved
-            sample[key] = list(map(lambda x: x['input_ids'], sample[key]))
-        return sample
-
-
 class AlpacaStyleProcessRewardHandler(BaseDatasetHandler):
     """
     Handle alpaca style dataset format in process reward dataset used in PRM training
@@ -421,11 +387,11 @@ def _get_handler_cls(handler_name=None):
     current_module = sys.modules.get(__name__)
     if not current_module:
         raise Exception("current module not found")
-    handler = getattr(current_module, handler_name, None)
-    if handler is None:
-        handler = GeneralPretrainHandler
-    logger.info("dataset will use %s to handle dataset", handler.__name__)
-    return handler
+    handler_cls = getattr(current_module, handler_name, None)
+    if handler_cls is None:
+        raise ValueError(f"{handler_name} is not supported.")
+    logger.info("dataset will use %s to handle dataset", handler_cls.__name__)
+    return handler_cls
 
 
 def get_dataset_handler(args, raw_dataset, tokenizer, splitter):
