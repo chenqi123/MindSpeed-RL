@@ -101,6 +101,8 @@ class RayGRPOTrainer(RayBaseTrainer):
 
         iteration = self.actor_worker.get_iteration()
 
+        logger.info('start grpo training at iteration: {}/{} ...'.format(iteration, self.train_iters))
+
         while iteration < self.train_iters:
 
             batch = next(data_iters)
@@ -179,6 +181,8 @@ class RayGRPOTrainer(RayBaseTrainer):
                 self.wandb.log_metrics(metrics.metric, iteration)
             if iteration % self.save_interval == 0:
                 self.save_checkpoint(iteration)
+
+        logger.info('after grpo training is done')
 
     def save_checkpoint(self, iteration: int):
         self.actor_worker.save_checkpoint(iteration)

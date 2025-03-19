@@ -65,6 +65,7 @@ def get_colocate_placement_group(rl_config):
                    for _ in range(actor_num_npus)]
         pg = placement_group(bundles, strategy="PACK")
         ray.get(pg.ready())
+        logger.info('after colocate placement group resources are allocated')
         return pg
     else:
         return None
@@ -159,7 +160,7 @@ def train(config):
             GPTRewardModel: The returned model
         """
         args = get_args()
-        logger.info('building GPT model ...')
+        logger.info('building GPTReward model ...')
         # Experimental loading arguments from configs
         config = core_transformer_config_from_args(args)
 
@@ -364,6 +365,8 @@ def train(config):
 
     tokenizer = get_tokenizer(tokenizer_model=actor_config.tokenizer_name_or_path)
 
+    logger.info('start async initializing ray actor groups')
+
     actor_worker = RayActorGroup(
         worker=ActorHybridWorker,
         placement_group=pgs,
@@ -419,6 +422,8 @@ def train(config):
         dataset_cls=PromptDataset,
         extra_param=actor_config
     )
+    logger.info('after datasets are built')
+
     actor_worker.wait_all_ref_objs_run_over()
 
     consumed_train_samples = actor_worker.get_consumed_train_samples()
@@ -449,6 +454,7 @@ def train(config):
 def main(config):
     if not ray.is_initialized():
         # this is for local ray cluster
+        logger.info('start initializing local ray cluster')
         ray.init(runtime_env={
             'env_vars': {"RAY_EXPERIMENTAL_NOSET_ASCEND_RT_VISIBLE_DEVICES": "True",
                          'TOKENIZERS_PARALLELISM': 'true',
