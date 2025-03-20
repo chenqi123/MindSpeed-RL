@@ -36,7 +36,7 @@ from mindspeed_rl.utils.loggers import Loggers
 from mindspeed_rl.utils import parse_args_from_config
 from mindspeed_rl.utils.utils import seed_all
 
-logger = Loggers().logger
+logger = Loggers('test_resharding')
 
 sampling_config = {
     "num_completions": 1,
@@ -340,6 +340,7 @@ class TestActor():
         self.sharding_manager.reshard_to_infer_mode()
         outputs = self.inference_engine.generate_sequences(idx_list=input_ids)[0]
         self.sharding_manager.reshard_to_train_mode()
+        rank = torch.distributed.get_rank()
 
         for output in outputs:
             text = tokenizer.decode(
@@ -347,7 +348,7 @@ class TestActor():
                 skip_special_tokens=True,
                 clean_up_tokenization_spaces=True
             )
-            print(">>>response>>>:", text)
+            print(f"Rank:{rank},>>>response>>>:{text}")
 
 
 def parse_args():
