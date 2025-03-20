@@ -21,6 +21,10 @@ def dummy_compile(*compile_args, **compile_kwargs):
         return wrapper
 
     return decorate
+    
+
+torch.jit.script = dummy_compile
+torch.compile = dummy_compile
 
 from vllm import LLM, SamplingParams
 
