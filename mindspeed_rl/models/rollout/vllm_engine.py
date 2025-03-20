@@ -12,6 +12,10 @@ import torch.distributed
 from torch.nn.utils.rnn import pad_sequence
 from transformers import AutoConfig
 
+from mindspeed_rl.utils.loggers import Loggers
+
+logger = Loggers("vllm_engine")
+
 
 def dummy_compile(*compile_args, **compile_kwargs):
     def decorate(fn):
@@ -310,8 +314,8 @@ def get_local_rank() -> int:
         return int(local_rank_str)
 
     except Exception as e:
-        print(f"Warning: Failed to get local rank from ray runtime context. Error: {e}")
+        logger.warning("Warning: Failed to get local rank from ray runtime context. Error: {}".format(e))
 
     # Default to 0 (for testing or single-process scenarios)
-    print("Warning: Unable to determine local rank. Defaulting to 0.")
+    logger.warning("Warning: Unable to determine local rank. Defaulting to 0.")
     return 0

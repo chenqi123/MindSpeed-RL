@@ -6,6 +6,7 @@ import torch
 from codetiming import Timer
 from torch.utils.data import DataLoader
 
+from mindspeed_rl.utils.tokenizer import BaseTokenizer
 from mindspeed_rl.workers.rule_reward import RuleReward
 from mindspeed_rl.trainer.base import RayBaseTrainer
 from mindspeed_rl.trainer.utils.transfer_dock import GRPOTransferDock
@@ -54,7 +55,7 @@ class RayGRPOTrainer(RayBaseTrainer):
             global_batch_size: int = 32,
             micro_batch_size: int = 1,
             n_samples_per_prompt: int = 1,
-            tokenizer_name_or_path: str = None,
+            tokenizer: BaseTokenizer = None,
             dataset_additional_keys: List[str] = None,
             **kwargs
     ):
@@ -72,7 +73,7 @@ class RayGRPOTrainer(RayBaseTrainer):
             global_batch_size=global_batch_size,
             micro_batch_size=micro_batch_size,
             n_samples_per_prompt=n_samples_per_prompt,
-            tokenizer_name_or_path=tokenizer_name_or_path,
+            tokenizer=tokenizer,
             dataset_additional_keys=dataset_additional_keys,
             **kwargs
         )
@@ -100,6 +101,8 @@ class RayGRPOTrainer(RayBaseTrainer):
         data_iters = iter(data_loader)
 
         iteration = self.actor_worker.get_iteration()
+
+        logger.info('start grpo training at iteration: {}/{} ...'.format(iteration, self.train_iters))
 
         while iteration < self.train_iters:
 
@@ -151,7 +154,7 @@ class RayGRPOTrainer(RayBaseTrainer):
                     self.lam,
                     adv_estimator=self.adv_estimator,
                     experience_count=self.micro_batch_size,
-                    tokenizer_name_or_path=self.tokenizer_name_or_path,
+                    tokenizer=self.tokenizer,
                     n_samples_per_prompt=self.n_samples_per_prompt,
                 )
 
@@ -164,7 +167,8 @@ class RayGRPOTrainer(RayBaseTrainer):
                 # collect metrics
                 grpo_data_metrics = compute_grpo_data_metrics(self.transfer_dock,
                                                               self.global_batch_size,
-                                                              self.tokenizer_name_or_path)
+                                                              self.tokenizer)
+                metrics_result = ray.get(self.transfer_dock.get_metrics.remote())
 
             actor_metrics = get_batch_metrices_mean(actor_metrics)
             metrics.update(value=actor_metrics)
@@ -179,6 +183,8 @@ class RayGRPOTrainer(RayBaseTrainer):
                 self.wandb.log_metrics(metrics.metric, iteration)
             if iteration % self.save_interval == 0:
                 self.save_checkpoint(iteration)
+
+        logger.info('after grpo training is done')
 
     def save_checkpoint(self, iteration: int):
         self.actor_worker.save_checkpoint(iteration)

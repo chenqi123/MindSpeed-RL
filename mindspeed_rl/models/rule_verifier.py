@@ -111,7 +111,9 @@ def compute_verifier_score(batch, megatron_config, rl_config, ignore_token=-100)
     scores = (scores - scores.mean(dim=1, keepdim=True)) / (scores.std(dim=1, keepdim=True) + 1e-8)
     scores = scores.reshape(reward_index.shape)
 
-    print(scores)
+    logger.info(">>>>>>>>>> Scores:\n")
+    logger.info(scores)
+    logger.info("=" * 50)
 
     return scores
 
