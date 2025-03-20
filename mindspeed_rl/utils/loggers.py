@@ -17,25 +17,14 @@ class Loggers(object):
                  ):
         self.logger = logging.getLogger(name)
         self.logger.setLevel(logger_level)
-        # 避免重复添加Handler
+        
         if not self.logger.handlers:
-            # 文件Handler
-            file_handler = handlers.TimedRotatingFileHandler(
-                filename=name, when='D', backupCount=3, encoding='utf-8'
-            )
-            file_handler.setLevel(logger_level)
-            file_formatter = logging.Formatter('%(asctime)s - %(levelname)s - %(message)s')
-            file_handler.setFormatter(file_formatter)
-            self.logger.addHandler(file_handler)
-
-            # 控制台Handler
             console_handler = logging.StreamHandler()
             console_handler.setLevel(logger_level)
             console_formatter = logging.Formatter('%(asctime)s - %(levelname)s - %(message)s')
             console_handler.setFormatter(console_formatter)
             self.logger.addHandler(console_handler)
 
-        # 防止日志传递给父日志器（避免重复输出）
         self.logger.propagate = False
 
     def handle_msg(self, msg, level, iteration, steps):
