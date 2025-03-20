@@ -12,6 +12,7 @@ class GenerateConfig(BaseConfig):
 
     :param config_dict: Dictionary containing the configuration parameters.
                         If None, default values will be used for all attributes.
+    micro_batch_size: Micro batch size for rollout (default: 1)
     tokenizer_name_or_path: Path or name of the tokenizer. Default is "/path/to/tokenizer".
     trust_remote_code: Whether to trust remote code (e.g., for custom tokenizers). Default is True.
 
@@ -37,6 +38,7 @@ class GenerateConfig(BaseConfig):
     """
 
     def __init__(self, config_dict):
+        self.micro_batch_size = 1
         # 设置 tokenizer 的名称或路径，默认指向一个示例路径，可根据实际情况修改
         self.tokenizer_name_or_path = "/path/to/tokenizer"
         # 是否信任远程代码，例如用于自定义 tokenizer，默认为 True
@@ -64,6 +66,9 @@ class GenerateConfig(BaseConfig):
         self.gpu_memory_utilization = 0.5
         self.offload_train_optimizer = False
         self.offload_train_grad = False
+
+        self.enable_prefix_caching = False
+        self.num_scheduler_steps = 1
 
         # 采样配置的默认值，用于生成文本时的采样策略设置
         self.sampling_config = {
