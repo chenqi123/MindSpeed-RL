@@ -109,6 +109,9 @@ class TestBaseWorker(DistributedTest):
             tokenizer=self.tokenizer,
             get_megatron_module=self.get_megatron_module,
         )
+        worker.parallel_state = MagicMock()
+        worker.get_args = MagicMock()
+        worker.get_forward_backward_func = MagicMock()
         worker.setup_distributed_rank()
 
         assert mock_logger.call_count == 6
@@ -141,6 +144,7 @@ class TestBaseWorker(DistributedTest):
         )
 
         worker.td = MagicMock()
+        worker.parallel_state = MagicMock()
 
         result_1, result_2 = worker.dispatch_transfer_dock_data(experience_consumer_stage,
                                                                 experience_colums, experience_count)
