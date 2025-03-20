@@ -38,6 +38,8 @@ def train(config):
 
     tokenizer = get_tokenizer(tokenizer_model=actor_config.tokenizer_name_or_path)
 
+    logger.info('start async initializing ray actor groups')
+
     actor_worker = RayActorGroup(
         worker=ActorHybridWorker,
         placement_group=pgs,
@@ -168,6 +170,7 @@ def get_colocate_placement_group(rl_config):
                    for _ in range(actor_num_npus)]
         pg = placement_group(bundles, strategy="PACK")
         ray.get(pg.ready())
+        logger.info('after colocate placement group resources are allocated')
         return pg
     else:
         return None
@@ -268,7 +271,7 @@ def rm_model_provider(pre_process, post_process):
     from megatron.training.arguments import core_transformer_config_from_args
     from mindspeed_llm.tasks.posttrain.orm.orm_model import GPTRewardModel
     args = get_args()
-    logger.info('building GPT model ...')
+    logger.info('building GPTReward model ...')
     # Experimental loading arguments from configs
     config = core_transformer_config_from_args(args)
 
@@ -462,6 +465,7 @@ def _initialize_distributed():
 def main(config):
     if not ray.is_initialized():
         # this is for local ray cluster
+        logger.info('start initializing local ray cluster')
         ray.init(runtime_env={
             'env_vars': {"RAY_EXPERIMENTAL_NOSET_ASCEND_RT_VISIBLE_DEVICES": "True",
                          'TOKENIZERS_PARALLELISM': 'true',

@@ -192,6 +192,8 @@ class SFTTrainer(ABC):
                 iteration, num_floating_point_operations_so_far = self.train_func(
                     *self.train_args)
 
+            logger.info('after training is done')
+
             if self.args.save and iteration != 0 and iteration % self.args.save_interval != 0:
                 self.save_checkpoint_func(
                     iteration,
