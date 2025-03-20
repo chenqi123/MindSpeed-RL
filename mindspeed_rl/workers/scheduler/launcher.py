@@ -187,11 +187,21 @@ class RayActorGroup:
     def get_iteration(self):
         return ray.get(self.actor_handlers[0].get_iteration.remote())
 
+    def generate_sequences_sync(self):
+        for actor in self.actor_handlers:
+            self.temp_actor_ref_objs.append(actor.generate_sequences_sync.remote())
+        ray.get(self.temp_actor_ref_objs)
+
     def generate_sequences(self, blocking=False):
         for actor in self.actor_handlers:
             self.temp_actor_ref_objs.append(actor.generate_sequences.remote())
         if blocking:
             ray.get(self.temp_actor_ref_objs)
+
+    def compute_log_prob_sync(self):
+        for actor in self.actor_handlers:
+            self.temp_actor_ref_objs.append(actor.compute_log_prob_sync.remote())
+        ray.get(self.temp_actor_ref_objs)
 
     def compute_log_prob(self, blocking=False):
         for actor in self.actor_handlers:
@@ -199,11 +209,22 @@ class RayActorGroup:
         if blocking:
             ray.get(self.temp_actor_ref_objs)
 
+    def compute_rm_score_sync(self):
+        for actor in self.actor_handlers:
+            self.temp_actor_ref_objs.append(actor.compute_rm_score_sync.remote())
+        ray.get(self.temp_actor_ref_objs)
+
     def compute_rm_score(self, blocking=False):
         for actor in self.actor_handlers:
             self.temp_actor_ref_objs.append(actor.compute_rm_score.remote())
         if blocking:
             ray.get(self.temp_actor_ref_objs)
+
+    def update_sync(self, kl_ctrl):
+        actor_train_objs = []
+        for actor in self.actor_handlers:
+            actor_train_objs.append(actor.update_sync.remote(kl_ctrl))
+        return ray.get(actor_train_objs)
 
     def update(self, kl_ctrl):
         actor_train_objs = []

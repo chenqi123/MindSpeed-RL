@@ -189,3 +189,21 @@ def parse_args_from_config(config):
             continue
         else:
             sys.argv.append(f"--{key.replace('_', '-')}={value}")
+
+
+def get_micro_batch_num_and_index(global_batch_size, micro_batch_size, dp_size, dp_rank):
+    """
+    In sync mode, data is splited evenly, and we specify data index for each rank & each micro_batch.
+    For example, while gbs=16, dp=2, mbs=2, we get experience_count_per_rank=8, micro_batch_num=4,
+    micro_batch_indexes rank0=[[0,1], [2,3], [4,5], [6,7]], 
+    micro_batch_indexes rank1=[[8,9], [10,11], [12,13], [14,15]]
+    """
+    if global_batch_size % dp_size:
+        raise ValueError(r"Currently sync mode requires global_batch_size % (dp_size * micro_batch_size) == 0")
+    experience_count_per_rank = global_batch_size // dp_size
+    if experience_count_per_rank % micro_batch_size:
+        raise ValueError(r"Currently sync mode requires global_batch_size % (dp_size * micro_batch_size) == 0")
+    micro_batch_num = experience_count_per_rank // micro_batch_size
+    index_all = list(range(dp_rank * experience_count_per_rank, (dp_rank + 1) * experience_count_per_rank))
+    micro_batch_indexes = [index_all[i * micro_batch_size:(i + 1) * micro_batch_size] for i in range(micro_batch_num)]
+    return micro_batch_num, micro_batch_indexes

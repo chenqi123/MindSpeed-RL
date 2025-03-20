@@ -28,6 +28,7 @@ class RLConfig(BaseConfig):
     kl_target: Target value for KL divergence (used in adaptive methods) (default: 100.0)
     adv_estimator: Method for estimating advantages (e.g., 'group_norm', 'gae') (default: 'group_norm')
     kl_penalty: Type of KL penalty to apply (e.g., 'kl', 'reverse_kl') (default: 'kl')
+    sync_mode: Use sync mode, workers don't compete for data, specify data number and indexes instead (default: False)
     shuffle_mini_batch: Whether to shuffle minibatch (default: False)
     n_samples_per_prompt: Number of samples per prompt (default: 1)
     enable_sharding_validate: Whether to enable sharding validation (default: False)
@@ -67,6 +68,7 @@ class RLConfig(BaseConfig):
         self.verifier_weight = [1.0, ]
         self.verifier_parallel = 1
         self.verifier_timeout = 30
+        self.sync_mode = False
 
         self.shuffle_mini_batch = False
         self.n_samples_per_prompt = 1

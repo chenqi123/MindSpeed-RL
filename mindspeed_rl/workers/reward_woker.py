@@ -12,6 +12,7 @@ from mindspeed_rl.config_cls.generate_config import GenerateConfig
 from mindspeed_rl.models.reward import Reward
 from mindspeed_rl.trainer.utils.compute_utils import get_last_reward
 from mindspeed_rl.utils.tokenizer import BaseTokenizer
+from mindspeed_rl.utils.utils import get_micro_batch_num_and_index
 from mindspeed_rl.workers.base_worker import BaseWorker
 
 
@@ -76,6 +77,41 @@ class RewardWorker(BaseWorker):
 
     def init_transfer_dock(self, td):
         self.td = td
+
+    def compute_rm_score_sync(self):
+        experience_consumer_stage = 'reward_scores'
+        experience_columns = ['input_ids', 'prompt_length', "responses", "response_length"]
+        experience_count = self.megatron_config.micro_batch_size
+
+        # calculate micro_batch number and specify indexes for each rank & each micro_batch
+        micro_batch_num, micro_batch_indexes = get_micro_batch_num_and_index(
+            global_batch_size=self.megatron_config.global_batch_size,
+            micro_batch_size=experience_count,
+            dp_size=self.parallel_state.get_data_parallel_world_size(),
+            dp_rank=self.parallel_state.get_data_parallel_rank()
+        )
+        micro_batch_id = 0
+
+        while micro_batch_id < micro_batch_num:
+            indexes = micro_batch_indexes[micro_batch_id]
+            micro_batch_id += 1
+            data_loader, index = self.dispatch_transfer_dock_data(experience_consumer_stage, experience_columns,
+                                                                  experience_count, self.rl_config.n_samples_per_prompt,
+                                                                  tp_size=self.megatron_config.tensor_model_parallel_size,
+                                                                  indexes=indexes)
+            if data_loader and index:
+                output, batch = self.reward.compute_rm_score(data_loader)
+                if self.parallel_state.is_pipeline_last_stage():
+                    rm_score = torch.cat(output, dim=0).squeeze(-1)  # (bs, seq_size)
+                    rm_score = rm_score.gather(dim=1, index=batch['prompt_length'] + batch['response_length'] - 1).to(
+                        torch.float32)
+                    last_rewards = get_last_reward(
+                        rm_score,
+                        n_sample_batch=self.rl_config.n_samples_per_prompt
+                    )
+                    output = {'rm_scores': rm_score, 'token_level_rewards': last_rewards}
+                self.collect_transfer_dock_data(output, index, self.rl_config.n_samples_per_prompt)
+        self.empty_cache()
 
     def compute_rm_score(self):
         experience_consumer_stage = 'reward_scores'

@@ -88,6 +88,7 @@ rl_config:
   rule_reward: false
   colocate_actor_ref: false
   colocate_all_models: false
+  sync_mode: false
   actor_resource:
     num_npus: 4
   reference_resource:

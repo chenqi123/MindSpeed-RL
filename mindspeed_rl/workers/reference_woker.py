@@ -12,6 +12,7 @@ from mindspeed_rl.config_cls.generate_config import GenerateConfig
 from mindspeed_rl.models.reference import Reference
 from mindspeed_rl.utils.pad_process import truncate_rows
 from mindspeed_rl.utils.tokenizer import BaseTokenizer
+from mindspeed_rl.utils.utils import get_micro_batch_num_and_index
 from mindspeed_rl.workers.base_worker import BaseWorker
 
 
@@ -79,6 +80,40 @@ class ReferenceWorker(BaseWorker):
 
     def init_transfer_dock(self, td):
         self.td = td
+
+    def compute_log_prob_sync(self):
+        experience_consumer_stage = 'ref_log_prob'
+        experience_columns = ['input_ids', 'responses', 'response_length', 'prompt_length']
+        experience_count = self.megatron_config.micro_batch_size
+
+        # calculate micro_batch number and specify indexes for each rank & each micro_batch
+        micro_batch_num, micro_batch_indexes = get_micro_batch_num_and_index(
+            global_batch_size=self.megatron_config.global_batch_size,
+            micro_batch_size=experience_count,
+            dp_size=self.parallel_state.get_data_parallel_world_size(),
+            dp_rank=self.parallel_state.get_data_parallel_rank()
+        )
+        micro_batch_id = 0
+
+        while micro_batch_id < micro_batch_num:
+            indexes = micro_batch_indexes[micro_batch_id]
+            micro_batch_id += 1
+            data_loader, index = self.dispatch_transfer_dock_data(experience_consumer_stage, experience_columns,
+                                                                  experience_count, self.rl_config.n_samples_per_prompt,
+                                                                  tp_size=self.megatron_config.tensor_model_parallel_size,
+                                                                  indexes=indexes)
+            if data_loader and index:
+                output, batch = self.reference.compute_log_prob(data_loader)
+
+                if self.parallel_state.is_pipeline_last_stage(ignore_virtual=True):
+                    # only on last rank. It should be on every tp rank
+                    log_probs = torch.cat(output, dim=0)  # (bs, seq_size)
+                    log_probs = log_probs.to(torch.float32)
+                    log_probs = truncate_rows(log_probs, batch['response_length'])
+                    output = {'ref_log_prob': log_probs}
+                    self.collect_transfer_dock_data(output, index, self.rl_config.n_samples_per_prompt)
+
+        self.empty_cache()
 
     def compute_log_prob(self):
         experience_consumer_stage = 'ref_log_prob'

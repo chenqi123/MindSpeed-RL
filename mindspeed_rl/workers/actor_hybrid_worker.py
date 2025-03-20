@@ -16,10 +16,14 @@ from mindspeed_rl.config_cls.rl_config import RLConfig
 from mindspeed_rl.config_cls.generate_config import GenerateConfig
 from mindspeed_rl.models.actor_rollout_hybrid import ActorRolloutHybrid
 from mindspeed_rl.models.rollout.vllm_engine import VLLMInferEngine
+from mindspeed_rl.models.rollout.vllm_adapter.vllm_parallel_state import (
+    get_vllm_data_parallel_rank,
+    get_vllm_data_parallel_world_size
+)
 from mindspeed_rl.utils.tokenizer import BaseTokenizer
 from mindspeed_rl.workers.base_worker import BaseWorker
 from mindspeed_rl.workers.resharding.megatron_sharding_manager import MegatronShardingManager
-from mindspeed_rl.utils.utils import num_floating_point_operations
+from mindspeed_rl.utils.utils import num_floating_point_operations, get_micro_batch_num_and_index
 from mindspeed_rl.utils.pad_process import remove_padding_and_split_to_list, truncate_rows
 
 
@@ -100,6 +104,39 @@ class ActorHybridWorker(BaseWorker):
     def get_consumed_train_samples(self):
         return self.args.consumed_train_samples
 
+    def update_sync(self, kl_ctrl=None):
+        experience_consumer_stage = 'actor_train'
+        experience_colums = ['responses', 'advantages', 'old_log_prob',
+                             'ref_log_prob', 'input_ids', 'response_length', 'prompt_length']
+        experience_count = self.megatron_config.global_batch_size // self.parallel_state.get_data_parallel_world_size()
+
+        # calculate micro_batch number and specify indexes for each rank & each micro_batch
+        micro_batch_num, micro_batch_indexes = get_micro_batch_num_and_index(
+            global_batch_size=self.megatron_config.global_batch_size,
+            micro_batch_size=experience_count,
+            dp_size=self.parallel_state.get_data_parallel_world_size(),
+            dp_rank=self.parallel_state.get_data_parallel_rank()
+        )
+        micro_batch_id = 0
+
+        while micro_batch_id < micro_batch_num:
+            indexes = micro_batch_indexes[micro_batch_id]
+            micro_batch_id += 1
+            data_loader, index = self.dispatch_transfer_dock_data(experience_consumer_stage, experience_colums,
+                                                                  experience_count, self.rl_config.n_samples_per_prompt,
+                                                                  self.megatron_config.tensor_model_parallel_size,
+                                                                  indexes=indexes)
+            if data_loader and index:
+                metrics = self.actor_hybrid.update_actor(data_loader, kl_ctrl)
+                self.empty_cache()
+                self.args.consumed_train_samples += self.megatron_config.global_batch_size
+                self.num_floating_point_operations_so_far += num_floating_point_operations(self.args,
+                                                                                           self.megatron_config.global_batch_size)
+                if self.parallel_state.is_pipeline_last_stage() and self.parallel_state.get_tensor_model_parallel_rank() == 0:
+                    return metrics
+                else:
+                    return {}
+
     def update(self, kl_ctrl=None):
         experience_consumer_stage = 'actor_train'
         experience_colums = ['responses', 'advantages', 'old_log_prob',
@@ -124,6 +161,67 @@ class ActorHybridWorker(BaseWorker):
     def save_ckpt(self, iteration: int):
         self.save_checkpoint(iteration, self.model, self.optimizer, self.opt_param_scheduler,
                               self.num_floating_point_operations_so_far)
+
+    def generate_sequences_sync(self):
+        experience_consumer_stage = 'actor_rollout'
+        experience_colums = ['prompts', 'prompt_length']
+        experience_count = self.generate_config.micro_batch_size
+
+        # calculate micro_batch number and specify indexes for each rank & each micro_batch
+        micro_batch_num, micro_batch_indexes = get_micro_batch_num_and_index(
+            global_batch_size=self.megatron_config.global_batch_size,
+            micro_batch_size=experience_count,
+            dp_size=get_vllm_data_parallel_world_size(),
+            dp_rank=get_vllm_data_parallel_rank()
+        )
+        micro_batch_id = 0
+
+        self.sharding_manager.reshard_to_infer_mode()
+        pad_token_id = self.tokenizer.pad if self.tokenizer.pad else self.tokenizer.eod
+
+        while micro_batch_id < micro_batch_num:
+            indexes = micro_batch_indexes[micro_batch_id]
+            micro_batch_id += 1
+            data_loader, index = self.dispatch_transfer_dock_data(experience_consumer_stage, experience_colums,
+                                                                  experience_count,
+                                                                  n_samples_per_prompt=self.rl_config.n_samples_per_prompt,
+                                                                  tp_size=self.megatron_config.tensor_model_parallel_size,
+                                                                  use_vllm=True,
+                                                                  indexes=indexes)
+            if data_loader and index:
+                batch_data = next(iter(data_loader))
+                indexes = list(range(0, experience_count * self.rl_config.n_samples_per_prompt,
+                                     self.rl_config.n_samples_per_prompt))
+                prompts_data = batch_data['prompts'][indexes]
+                prompt_length_data = batch_data['prompt_length'][indexes]
+                # preprocess, remove padding
+                prompts = truncate_rows(prompts_data, prompt_length_data)
+                prompts_list = [prompt.numpy().tolist() for prompt in prompts]
+
+                # inference
+                responses_pad_right = self.actor_hybrid.generate_sequences(copy.deepcopy(prompts_list))
+                responses = remove_padding_and_split_to_list(responses_pad_right, self.tokenizer.eod, pad_token_id)
+
+                responses_length = [torch.tensor([len(response)]) for response in responses]
+                # copy prompts (from 1 to n_samples_per_prompt)
+                prompts_data = prompts
+                prompts = []
+                for prompt in prompts_data:
+                    for _ in range(self.rl_config.n_samples_per_prompt):
+                        prompts.append(copy.deepcopy(prompt))
+
+                input_ids_list = []
+                for prompt, response in zip(prompts, responses):
+                    input_ids_list.append(torch.cat((prompt, response), dim=0))
+
+                outputs = {
+                    'responses': responses,
+                    'input_ids': input_ids_list,
+                    'response_length': responses_length
+                }
+                self.collect_transfer_dock_data(outputs, index, self.rl_config.n_samples_per_prompt, use_vllm=True)
+        self.sharding_manager.reshard_to_train_mode()
+        self.empty_cache()
 
     def generate_sequences(self):
         experience_consumer_stage = 'actor_rollout'
@@ -172,6 +270,39 @@ class ActorHybridWorker(BaseWorker):
                 }
                 self.collect_transfer_dock_data(outputs, index, self.rl_config.n_samples_per_prompt, use_vllm=True)
         self.sharding_manager.reshard_to_train_mode()
+        self.empty_cache()
+
+    def compute_log_prob_sync(self):
+        experience_consumer_stage = 'actor_log_prob'
+        experience_colums = ['input_ids', 'responses', 'response_length', 'prompt_length']
+        experience_count = self.megatron_config.micro_batch_size
+
+        # calculate micro_batch number and specify indexes for each rank & each micro_batch
+        micro_batch_num, micro_batch_indexes = get_micro_batch_num_and_index(
+            global_batch_size=self.megatron_config.global_batch_size,
+            micro_batch_size=experience_count,
+            dp_size=self.parallel_state.get_data_parallel_world_size(),
+            dp_rank=self.parallel_state.get_data_parallel_rank()
+        )
+        micro_batch_id = 0
+
+        while micro_batch_id < micro_batch_num:
+            indexes = micro_batch_indexes[micro_batch_id]
+            micro_batch_id += 1
+            data_loader, index = self.dispatch_transfer_dock_data(experience_consumer_stage, experience_colums,
+                                                                  experience_count, self.rl_config.n_samples_per_prompt,
+                                                                  tp_size=self.megatron_config.tensor_model_parallel_size,
+                                                                  indexes=indexes)
+            if data_loader and index:
+                output, batch = self.actor_hybrid.compute_log_prob(data_loader)
+                if self.parallel_state.is_pipeline_last_stage(ignore_virtual=True):
+                    # only on last rank. It should be on every tp rank
+                    log_probs = torch.cat(output, dim=0)  # (bs, seq_size)
+                    log_probs = log_probs.to(torch.float32)
+                    log_probs = truncate_rows(log_probs, batch['response_length'])
+                    output = {'old_log_prob': log_probs}
+                    self.collect_transfer_dock_data(output, index, self.rl_config.n_samples_per_prompt)
+
         self.empty_cache()
 
     def compute_log_prob(self):
