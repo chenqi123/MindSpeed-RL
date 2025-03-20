@@ -72,6 +72,8 @@ class GenerateConfig(BaseConfig):
 
         # 采样配置的默认值，用于生成文本时的采样策略设置
         self.sampling_config = {
+            "num_completions": 1 # 输出的样本数
+            "best_of": 2 # 生成的样本个数
             "logprobs": 1,  # 返回的 top token 的对数概率数量
             "max_tokens": 128,  # 生成输出的最大 token 数量
             "top_p": 1.0,  # 核采样的累积概率阈值
