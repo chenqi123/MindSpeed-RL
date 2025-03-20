@@ -262,6 +262,13 @@ class MegatronStyleVllmWeightContainer:
         name_pairs = sorted(list(set([(name, _replace_name_v2m(normal_layer_func(name), self.params_mapping))
                                       for name in weight_buffer.weight_names])))
         for hf_name, megatron_name in name_pairs:
+            if megatron_name.endswith("linear_fc1.weight"):
+                fc2_name = megatron_name.replace("linear_fc1", "linear_fc2")
+                megatron_param_fc1 = dict(true_megatron_model.named_parameters())[megatron_name]
+                megatron_param_fc2 = dict(true_megatron_model.named_parameters())[fc2_name]
+                if megatron_param_fc1.shape[0] * megatron_param_fc1.shape[1] != megatron_param_fc2.shape[0] * megatron_param_fc2.shape[1] * 2:
+                    raise ValueError("Only implemented for Llama model which linear_fc1 contains gate and up params.")
+        for hf_name, megatron_name in name_pairs:
             megatron_param = dict(true_megatron_model.named_parameters())[megatron_name]
             param = _transfer_from_megatron_division(megatron_param, megatron_name)
             weight_buffer[hf_name].copy_(param)
