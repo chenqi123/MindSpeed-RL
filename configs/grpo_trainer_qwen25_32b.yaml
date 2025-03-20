@@ -71,6 +71,8 @@ reward_config:
   no_load_rng: true
 
 rl_config:
+  blocking: false
+  experience_count: 2
   gamma: 1.0
   lam: 0.95
   adv_estimator: group_norm
@@ -91,6 +93,7 @@ rl_config:
   verifier_parallel: 4
   colocate_actor_ref: false
   colocate_all_models: false
+  num_cpus_for_local_task: 1.0
   actor_resource:
     num_npus: 16
   reference_resource:
@@ -99,6 +102,7 @@ rl_config:
     num_npus: 8
 
 generate_config:
+  micro_batch_size: 1
   # tokenizer相关配置
   trust_remote_code: true
 
