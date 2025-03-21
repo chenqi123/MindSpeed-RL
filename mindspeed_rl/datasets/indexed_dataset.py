@@ -1,4 +1,5 @@
 # coding=utf-8
+# Copyright (c) Facebook; Inc. and its affiliates
 # Copyright (c) 2025, HUAWEI CORPORATION. All rights reserved.
 
 import os

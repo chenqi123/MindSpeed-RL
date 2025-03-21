@@ -78,7 +78,8 @@ class InstructionDataset(BaseDataset):
                                                        num_samples=self.num_samples,
                                                        seed=self.seed,
                                                        full_shuffle_instruction_dataset=full_shuffle_instruction_dataset,
-                                                       parallel_state=self.parallel_state)
+                                                       parallel_state=self.parallel_state,
+                                                       dataset_length= len(dataset))
 
             self.dataset_type = "Preference_DS_Packed"
         else:
@@ -92,10 +93,6 @@ class InstructionDataset(BaseDataset):
     def __getitem__(self, idx):
         if self.is_packed_data:
             doc_idx = self.shuffle_index[idx]
-
-            if self.no_shuffle:
-                doc_idx = idx % len(self.dataset)
-
             item = self.dataset[doc_idx]
 
             # pack模式下固定长度为seq_length，不需要cut
