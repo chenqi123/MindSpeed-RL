@@ -103,7 +103,8 @@ def _build_index_mappings(
         num_samples: int,
         seed,
         full_shuffle_instruction_dataset,
-        parallel_state
+        parallel_state,
+        dataset_length
 ):
     """
     - `shuffle_index` is [num_epoch * len(self.mtf)]
@@ -135,7 +136,7 @@ def _build_index_mappings(
 
             if full_shuffle_instruction_dataset:
                 random.shuffle(shuffle_idx)
-
+            shuffle_idx = [elem % dataset_length for elem in shuffle_idx]
             np.save(shuffle_idx_filename, shuffle_idx, allow_pickle=True)
 
     # This should be a barrier but nccl barrier assumes
