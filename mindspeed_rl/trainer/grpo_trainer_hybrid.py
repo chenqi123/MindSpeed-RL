@@ -169,15 +169,14 @@ class RayGRPOTrainer(RayBaseTrainer):
                 metrics_result = ray.get(self.transfer_dock.get_metrics.remote())
 
             metrics_result = get_batch_metrices_mean_(metrics_result)
-            if self.tensorboard is not None:
-                self.tensorboard.add_scalars("Actor_Metrics", metrics_result, iteration)
-                self.tensorboard.add_scalars("GRPO_Data_Metrics", grpo_data_metrics, iteration)
-
             metrics.update(value=grpo_data_metrics)
             metrics.update(value=metrics_result)
             metrics.update("timing/all", all_timer.last)
             iteration += 1
             logger.info(metrics.metric, iteration, self.train_iters)
+            if self.tensorboard is not None:
+                for k, v in metrics.metric.items():
+                    self.tensorboard.add_scalar(f"train/{k}", v, iteration)
             if self.wandb is not None:
                 self.wandb.log_metrics(metrics.metric, iteration)
             if iteration % self.save_interval == 0:
