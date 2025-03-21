@@ -131,6 +131,27 @@ class MegatronConfig(BaseConfig):
 
     inference_parameters:
     use_kv_cache: Use kv cache to accelerate inference
+ 
+    memory_parameters:
+    recompute_activation_function: Recompute the activation function in MLP layers (default: False)
+    recompute_granularity: 'Checkpoint activations to allow for training '
+                           'with larger models, sequences, and batch sizes. '
+                           'It is supported at two granularities 1) full: '
+                           'whole transformer layer is recomputed, '
+                           '2) selective: core attention part of the transformer '
+                           'layer is recomputed.' (default: None) choices=['full', 'selective'],
+    recompute_method:  '1) uniform: uniformly divide the total number of '
+                       'Transformer layers and recompute the input activation of '
+                       'each divided chunk at specified granularity, '
+                       '2) recompute the input activations of only a set number of '
+                       'individual Transformer layers per pipeline stage and do the '
+                       'rest without any recomputing at specified granularity'  (default: None)  choices=['uniform', 'block'],
+    recompute_num_layers: '1) uniform: the number of Transformer layers in each '
+                       'uniformly divided recompute unit, '
+                       '2) block: the number of individual Transformer layers '
+                       'to recompute within each pipeline stage.'  (default: None)
+    swap_attention: switch to open swap-attention feature (default: False)
+    reuse_fp32_param: The distributed training optimizer frees up 'param copies of FP32 to save memory. (default: False)
     '''
 
     def __init__(self, training_config: Dict, model_config: Dict):
@@ -247,4 +268,11 @@ class MegatronConfig(BaseConfig):
         self.num_layer_list = None
         self.dataset_additional_keys = []
 
+        self.recompute_activation_function = False
+        self.recompute_granularity = None
+        self.recompute_method = None
+        self.recompute_num_layers = None
+        self.swap_attention = False
+        self.reuse_fp32_param = False
+ 
         self.update(training_config, model_config)

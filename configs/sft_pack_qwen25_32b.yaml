@@ -1,0 +1,25 @@
+defaults:
+  - model:
+      - qwen25_32b
+ 
+sft:
+  swap_attention: true
+  recompute_granularity: full
+  recompute_method: block
+  recompute_num_layers: 4
+  recompute_activation_function: true
+  finetune: true
+  stage: sft
+  is_instruction_dataset: true
+  variable_seq_lengths: false
+  tokenizer_not_use_fast: true
+  prompt_type: qwen
+  use_deter_comp: true
+  reuse_fp32_param: true
+  norm_epsilon: 1e-6
+  micro_batch_size: 4
+  global_batch_size: 128
+  tokenizer_type: PretrainedFromHF
+  tokenizer_name_or_path: /data/for_dt/tokenizer/Qwen25-32B
+  train_iters: 2000
+  lr: 1.25e-6
