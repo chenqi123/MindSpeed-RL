@@ -103,7 +103,7 @@ class TransferDock(ABC):
 
         """
         if max(indexes) >= self.max_len:
-            raise ValueError("Put experience index exceeds the data structure range.")
+            raise ValueError(f"Put experience index {max(indexes)} exceeds the Transfer Dock range {self.max_len}.")
 
         for column_idx, single_column in enumerate(experience_columns):
             for i, index in enumerate(indexes):
@@ -175,7 +175,7 @@ class TransferDock(ABC):
 
         """
         if max(indexes) >= self.max_len:
-            raise ValueError("Get experience index exceeds the data structure range.")
+            raise ValueError(f"Get experience index {max(indexes)} exceeds the Transfer Dock range {self.max_len}.")
 
         experience = []
         for single_column in experience_columns:
@@ -341,10 +341,16 @@ class GRPOTransferDock(TransferDock):
         for experience_column in experience_columns:
             if experience_column not in self.experience_columns:
                 raise ValueError(f"get experience ERROR: {experience_column} not in TD experience_column {self.experience_columns}")
-
+        
         if indexes is None:
-            if self.max_len % experience_count != 0:
+            # If experience_count > the number of TD (self.max_len), raise ValueError
+            if experience_count > self.max_len:
                 raise ValueError(f"max_len:{self.max_len} need >= experience_count: {experience_count}")
+
+            # If max_len is not divisible by experience_count, raise ValueError
+            if self.max_len % experience_count != 0:
+                raise ValueError(f"max_len:{self.max_len} need be divisible by experience_count: {experience_count}")
+                
             indexes = self._sample_ready_index(consumer, experience_count, experience_columns)
             if not indexes:
                 return None, None
