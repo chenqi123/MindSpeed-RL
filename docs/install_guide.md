@@ -5,15 +5,15 @@
 ### 驱动固件安装
 
 ```shell
-bash Ascend-hdk-910b-npu-firmware_*.run --full
-bash Ascend-hdk-910b-npu-driver_*.run --full
+bash Ascend-hdk-*-npu-firmware_*.run --full
+bash Ascend-hdk-*-npu-driver_*.run --full
 ```
 
 ### CANN安装
 
 ```shell
 bash Ascend-cann-toolkit_8.1.RC1_linux-aarch64.run --install
-bash Ascend-cann-kernels-910b_8.1.RC1_linux-aarch64.run --install
+bash Ascend-cann-kernels-*_8.1.RC1_linux-aarch64.run --install
 bash Ascend-cann-nnal_8.1.RC1_linux-aarch64.run --install
 # 设置环境变量
 source /usr/local/Ascend/ascend-toolkit/set_env.sh
