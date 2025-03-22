@@ -68,4 +68,5 @@ git clone https://gitee.com/ascend/MindSpeed-LLM.git
 cp -r MindSpeed-LLM/mindspeed-llm ./MindSpeed-RL/
 
 cd ./MindSpeed-RL
+pip install -r requirements.txt 
 ```
