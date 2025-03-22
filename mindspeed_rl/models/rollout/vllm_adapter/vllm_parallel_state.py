@@ -31,6 +31,22 @@ _DEVICE_MESH = None
 _TP = None
 # Pipeline model parallel group that the current rank belongs to.
 _PP = None
+# Data parallel group that the current rank belongs to.
+_DP = None
+
+
+def get_vllm_data_parallel_group():
+    if _DP is None:
+        raise ValueError("vllm data parallel group is not initialized")
+    return _DP
+
+
+def get_vllm_data_parallel_rank():
+    return get_vllm_data_parallel_group().rank_in_group
+
+
+def get_vllm_data_parallel_world_size():
+    return get_vllm_data_parallel_group().world_size
 
 
 # This method is for initializing the ParallelGroup when using HybridEngine
@@ -199,6 +215,20 @@ def initialize_model_parallel_for_vllm(
         use_message_queue_broadcaster=True,
     )
     ps._TP = _TP
+    # since currently vllm only support infer pp=1 (only tp + dp),
+    # so we can simply transpose tp groups to get dp groups, for example:
+    # train tp2pp2 infer tp2pp1 infer tp groups: [[0,1], [2,3]], infer dp groups: [[0,2], [1,3]]
+    # train tp4pp1 infer tp2pp1 infer tp groups: [[0,2], [1,3]], infer dp groups: [[0,1], [2,3]]
+    # train_tp4pp2 infer_tp2pp1 infer tp groups: [[0,2], [1,3], [4,6], [5,7]], infer dp groups: [[0,1,4,5], [2,3,6,7]]
+    # this DP group construct process need to be rewrite while infer pp > 1
+    global _DP
+    dp_group_ranks = list(map(list, zip(*get_tp_group_ranks())))
+    _DP = init_model_parallel_group(
+        group_ranks=dp_group_ranks,
+        local_rank=get_world_group().local_rank,
+        backend=backend,
+        use_message_queue_broadcaster=True,
+    )
     num_pipeline_model_parallel_groups: int = world_size // infer_pipeline_model_parallel_size
     global _PP
     if _PP is not None:
@@ -269,6 +299,18 @@ def initialize_model_parallel(
         use_message_queue_broadcaster=True,
     )
     ps._TP = _TP
+    # since currently vllm only support infer pp=1 (only tp + dp),
+    # so we can simply transpose tp groups to get dp groups,
+    # refer to the example in initialize_model_parallel_for_vllm
+    # this DP group construct process need to be rewrite while infer pp > 1
+    global _DP
+    dp_group_ranks = list(map(list, zip(*group_ranks)))
+    _DP = init_model_parallel_group(
+        group_ranks=dp_group_ranks,
+        local_rank=get_world_group().local_rank,
+        backend=backend,
+        use_message_queue_broadcaster=True,
+    )
     # Build the pipeline model-parallel groups.
     num_pipeline_model_parallel_groups: int = world_size // pipeline_model_parallel_size
     global _PP

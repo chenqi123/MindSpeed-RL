@@ -27,6 +27,7 @@ def train(config):
     from mindspeed_rl.datasets.dataloader import PromptDataLoader
     from mindspeed_rl.workers.rule_reward import RuleReward
     from mindspeed_rl.trainer.grpo_trainer_hybrid import RayGRPOTrainer
+    from mindspeed_rl.trainer.grpo_trainer_hybrid_sync import RayGRPOTrainerSync
     from mindspeed_rl.workers.scheduler.launcher import RayActorGroup
     from mindspeed_rl.workers.actor_hybrid_worker import ActorHybridWorker
     from mindspeed_rl.workers.reference_woker import ReferenceWorker
@@ -106,7 +107,8 @@ def train(config):
         if hasattr(reward, 'wait_all_ref_objs_run_over'):
             reward.wait_all_ref_objs_run_over()
 
-    trainer = RayGRPOTrainer(
+    trainer_class = RayGRPOTrainerSync if rl_config.sync_mode else RayGRPOTrainer
+    trainer = trainer_class(
         actor_worker,
         reference_worker,
         reward_list,
