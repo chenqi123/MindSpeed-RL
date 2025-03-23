@@ -13,7 +13,7 @@ from mindspeed_rl.trainer.utils.compute_utils import compute_advantage, compute_
 from mindspeed_rl.workers.scheduler.launcher import RayActorGroup
 from mindspeed_rl.utils.loggers import Loggers
 from mindspeed_rl.utils.metrics import Metric
-from mindspeed_rl.utils.utils import get_batch_metrices_mean, get_batch_metrices_mean_
+from mindspeed_rl.utils.utils import metrics_post_processing
 
 
 class RayGRPOTrainer(RayBaseTrainer):
@@ -165,7 +165,7 @@ class RayGRPOTrainer(RayBaseTrainer):
                                                               self.tokenizer_name_or_path)
                 metrics_result = ray.get(self.transfer_dock.get_metrics.remote())
 
-            metrics_result = get_batch_metrices_mean_(metrics_result)
+            metrics_result = metrics_post_processing(metrics_result)
             metrics.update(value=grpo_data_metrics)
             metrics.update(value=metrics_result)
             metrics.update("timing/all", all_timer.last)

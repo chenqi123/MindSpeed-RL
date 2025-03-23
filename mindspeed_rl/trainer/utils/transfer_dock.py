@@ -315,8 +315,8 @@ class GRPOTransferDock(TransferDock):
     def get_metrics(self):
         return self.metrics
 
-    def update_metrics(self, key="", value=None):
-        self.metrics.update(key, value)
+    def update_metrics(self, key="", value=None, cumulate=False):
+        self.metrics.update(key, value, cumulate=cumulate)
 
     def get_experience(
             self,
