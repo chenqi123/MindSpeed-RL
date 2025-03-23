@@ -163,7 +163,7 @@ def get_batch_metrices_mean(metrics_list: List[Dict]) -> Dict[str, Tensor]:
     return metrics_mean
 
 
-def get_batch_metrices_mean_(metrics) -> Dict[str, Tensor]:
+def metrics_post_processing(metrics) -> Dict[str, Tensor]:
     """
     Calculate the mean of each metric across a list of metric dictionaries.
 
@@ -176,7 +176,13 @@ def get_batch_metrices_mean_(metrics) -> Dict[str, Tensor]:
     """
     new_metrics = {}
     for key, value in metrics.metric.items():
-        if isinstance(value, list):
+        if "timing" in key:
+            if isinstance(value, list):
+                new_metrics[key] = metrics.compute_max(key, value) - metrics.compute_min(key, value)
+            else:
+                new_metrics[key] = value
+
+        elif isinstance(value, list):
             new_metrics[key] = metrics.compute_mean(key, value)
         else:
             new_metrics[key] = value
