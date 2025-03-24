@@ -21,6 +21,7 @@ launch remote worker task:
 from types import ModuleType
 from typing import Type, Dict, Callable
 from dataclasses import dataclass
+import acl
 
 import ray
 from ray.util.placement_group import PlacementGroup
@@ -114,6 +115,7 @@ class RayActorGroup:
         self.num_resources_per_node = num_resources_per_node
         self.actor_handlers = []
         self.temp_actor_ref_objs = []
+        self.card_count_per_node, self.node_count = self.get_device_information()
         self.initialize_actor_handlers(placement_group)
 
     def initialize_actor_handlers(self, placement_group):
@@ -124,17 +126,33 @@ class RayActorGroup:
         if world_size > 1:
             self.build_worker_actor(master_actor, placement_group, world_size)
 
+    def get_device_information(self):
+        try:
+            card_count_per_node, ret = acl.rt.get_device_count()
+            if ret != 0:
+                card_count_per_node = 8
+            if card_count_per_node > self.num_npus:
+                card_count_per_node = self.num_npus
+        except Exception:
+            card_count_per_node = 8
+
+        node_count = self.num_npus // card_count_per_node
+        if self.num_npus % card_count_per_node != 0:
+            node_count += 1
+        return card_count_per_node, node_count
+
     def get_placement_group(self, placement_group: PlacementGroup = None) -> PlacementGroup:
         if placement_group is not None:
             return placement_group
 
-        tp_size = self.megatron_config.tensor_model_parallel_size
-        tp_group_size = self.num_npus // tp_size
-        assert self.num_npus % tp_size == 0, \
-            f"npu numbers should be a multiple of tp size: {tp_size}"
         placement_groups = []
-        for _ in range(tp_group_size):
-            bundles = [{"NPU": 1, "CPU": 1} for _ in range(tp_size)]
+        # default cpu 192 cores, npu 8/16
+        default_cpu_per_npu = 8
+        for index in range(self.node_count):
+            if self.num_npus % self.card_count_per_node != 0 and index == self.node_count - 1:
+                bundles = [{"NPU": 1, "CPU": default_cpu_per_npu} for _ in range(self.num_npus % self.card_count_per_node)]
+            else:
+                bundles = [{"NPU": 1, "CPU": default_cpu_per_npu} for _ in range(self.card_count_per_node)]
             placement_group = ray.util.placement_group(bundles, strategy="STRICT_PACK")
             ray.get(placement_group.ready())
             placement_groups.append(placement_group)
@@ -185,20 +203,18 @@ class RayActorGroup:
                     ActorHandlerParams(placement_group, world_size, rank,
                                        rank, master_addr, master_port)))
         else:
-            tp_size = self.megatron_config.tensor_model_parallel_size
-            tp_group_size = self.num_npus // tp_size
-            # set tp0 group
-            for rank in range(1, tp_size):
+            # set first node device
+            for rank in range(1, self.card_count_per_node):
                 self.actor_handlers.append(self.create_actor_handlers(
                     ActorHandlerParams(placement_group[0], world_size, rank,
                                        rank, master_addr, master_port)))
-            # set other tp groups
-            rank_index = tp_size - 1
-            for tp in range(1, tp_group_size):
-                for bundle_index in range(0, tp_size):
+            # set other node device
+            rank_index = self.card_count_per_node - 1
+            for node_index in range(1, self.node_count):
+                for bundle_index in range(0, self.card_count_per_node):
                     rank_index += 1
                     self.actor_handlers.append(self.create_actor_handlers(
-                        ActorHandlerParams(placement_group[tp], world_size, rank_index,
+                        ActorHandlerParams(placement_group[node_index], world_size, rank_index,
                                            bundle_index, master_addr, master_port)))
 
     def execute_async_command(self, method_name: str, *args, **kwargs):
