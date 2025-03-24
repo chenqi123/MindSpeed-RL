@@ -30,7 +30,7 @@ from mindspeed_rl.workers.resharding.memory_buffer import build_model_weight_buf
 import mindspeed_rl.workers.resharding.utils
 from mindspeed_rl.workers.resharding.utils import get_tensor_parallel_partition_dim, tp_md5_validate, \
     update_md5_by_rank, compute_md5, validate_md5, _replace_name_v2m, _build_infer_param_dict, get_tp_allgather_group, \
-    get_tp_allgather_world_size, is_tensor_parallel_param
+    get_tp_allgather_world_size, is_tensor_parallel_param, get_tp_group
 
 
 class MegatronStyleVllmWeightContainer:
