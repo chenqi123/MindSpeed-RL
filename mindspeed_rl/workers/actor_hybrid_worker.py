@@ -240,10 +240,6 @@ class ActorHybridWorker(BaseWorker):
             self.megatron_config.iteration = 0
             self.megatron_config.num_floating_point_operations_so_far = 0
 
-        for param_group in optimizer.optimizer.param_groups:
-            for param in param_group['params']:
-                param.data = param.data.to("cpu", non_blocking=True)
-
         return actor_module, optimizer, opt_param_scheduler
 
     def _build_rollout(self):

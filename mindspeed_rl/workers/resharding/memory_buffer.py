@@ -53,15 +53,7 @@ class MemoryBuffer:
 
     def copy_by_name(self, param_name: str, param):
         """Copy buffer_tensor"""
-        if param_name not in self.tensor_indices:
-            raise KeyError(f"Parameter {param_name} not found in the buffer.")
-
-        start_index, shape = self.tensor_indices[param_name]
-        end_index = start_index + shape.numel()
-        if end_index > self.numel:
-            raise ValueError(f'requested tensor {param_name} is out of the buffer range.')
-        buffer_tensor = self.data[start_index:end_index]
-        buffer_tensor = buffer_tensor.view(param.shape)
+        buffer_tensor = self.get_by_name(param_name)
         buffer_tensor.copy_(param)
 
     def get_by_name(self, param_name: str):
