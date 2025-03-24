@@ -13,7 +13,7 @@ from mindspeed_rl.trainer.utils.compute_utils import compute_advantage, compute_
 from mindspeed_rl.workers.scheduler.launcher import RayActorGroup
 from mindspeed_rl.utils.loggers import Loggers
 from mindspeed_rl.utils.metrics import Metric
-from mindspeed_rl.utils.utils import get_batch_metrices_mean
+from mindspeed_rl.utils.utils import get_batch_metrices_mean, get_batch_metrices_mean_
 
 
 class RayGRPOTrainer(RayBaseTrainer):
@@ -56,6 +56,8 @@ class RayGRPOTrainer(RayBaseTrainer):
             n_samples_per_prompt: int = 1,
             tokenizer_name_or_path: str = None,
             dataset_additional_keys: List[str] = None,
+            blocking: bool = False,
+            num_cpus_for_local_task: float = 0.1,
             **kwargs
     ):
         super().__init__(
@@ -74,14 +76,17 @@ class RayGRPOTrainer(RayBaseTrainer):
             n_samples_per_prompt=n_samples_per_prompt,
             tokenizer_name_or_path=tokenizer_name_or_path,
             dataset_additional_keys=dataset_additional_keys,
+            blocking=blocking,
+            num_cpus_for_local_task=num_cpus_for_local_task,
             **kwargs
         )
 
         self.transfer_dock = None
+        self.metrics = Metric()
         self.transfer_dock_init()
 
     def transfer_dock_init(self):
-        self.transfer_dock = GRPOTransferDock.remote(self.global_batch_size)
+        self.transfer_dock = GRPOTransferDock.remote(self.global_batch_size, self.metrics, addition_columns=self.dataset_additional_keys)
         self.actor_worker.sync_init_transfer_dock(self.transfer_dock)
         self.ref_worker.sync_init_transfer_dock(self.transfer_dock)
         for reward in self.reward_list:
@@ -132,43 +137,37 @@ class RayGRPOTrainer(RayBaseTrainer):
 
             with Timer(name='iteration', logger=None) as all_timer:
                 # generate sequences
-                self.actor_worker.generate_sequences(blocking=True)
+                self.actor_worker.generate_sequences(blocking=self.blocking)
 
                 # compute reference log_prob
-                self.ref_worker.compute_log_prob(blocking=True)
+                self.ref_worker.compute_log_prob(blocking=self.blocking)
 
                 # compute rm scores.
                 for reward_worker in self.reward_list:
                     if isinstance(reward_worker, RayActorGroup):
-                        reward_worker.compute_rm_score(blocking=True)
+                        reward_worker.compute_rm_score(blocking=self.blocking)
                     else:
-                        ray.get(reward_worker.compute_rm_score.remote())
+                        self.rule_reward_compute_rm_score(reward_worker, blocking=self.blocking)
 
                 # compute advantages, executed on the driver process
-                compute_advantage(
-                    self.transfer_dock,
-                    self.gamma,
-                    self.lam,
-                    adv_estimator=self.adv_estimator,
-                    experience_count=self.micro_batch_size,
-                    tokenizer_name_or_path=self.tokenizer_name_or_path,
-                    n_samples_per_prompt=self.n_samples_per_prompt,
-                )
+                self.compute_advantage(blocking=self.blocking)
 
+                self.actor_worker.wait_all_ref_objs_run_over()
                 # compute old log_prob
-                self.actor_worker.compute_log_prob(blocking=True)
+                self.actor_worker.compute_log_prob(blocking=self.blocking)
 
                 # update actor
-                actor_metrics = self.actor_worker.update(self.kl_ctrl)
+                self.actor_worker.update(self.kl_ctrl)
 
                 # collect metrics
                 grpo_data_metrics = compute_grpo_data_metrics(self.transfer_dock,
                                                               self.global_batch_size,
                                                               self.tokenizer_name_or_path)
+                metrics_result = ray.get(self.transfer_dock.get_metrics.remote())
 
-            actor_metrics = get_batch_metrices_mean(actor_metrics)
-            metrics.update(value=actor_metrics)
+            metrics_result = get_batch_metrices_mean_(metrics_result)
             metrics.update(value=grpo_data_metrics)
+            metrics.update(value=metrics_result)
             metrics.update("timing/all", all_timer.last)
             iteration += 1
             logger.info(metrics.metric, iteration, self.train_iters)
@@ -179,6 +178,25 @@ class RayGRPOTrainer(RayBaseTrainer):
                 self.wandb.log_metrics(metrics.metric, iteration)
             if iteration % self.save_interval == 0:
                 self.save_checkpoint(iteration)
+
+    def compute_advantage(self, blocking=False):
+        compute_advantage_ref = compute_advantage.options(num_cpus=self.num_cpus_for_local_task).remote(
+            self.transfer_dock,
+            self.gamma,
+            self.lam,
+            adv_estimator=self.adv_estimator,
+            experience_count=self.micro_batch_size,
+            tokenizer_name_or_path=self.tokenizer_name_or_path,
+            n_samples_per_prompt=self.n_samples_per_prompt,
+        )
+        if blocking:
+            ray.get(compute_advantage_ref)
+
+    @staticmethod
+    def rule_reward_compute_rm_score(reward_worker, blocking=False):
+        rule_reward_compute_rm_score_ref = reward_worker.compute_rm_score.remote()
+        if blocking:
+            ray.get(rule_reward_compute_rm_score_ref)
 
     def save_checkpoint(self, iteration: int):
         self.actor_worker.save_checkpoint(iteration)
