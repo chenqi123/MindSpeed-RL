@@ -1,3 +1,4 @@
+# Copyright 2024 Alibaba Group Holding Limited. All Rights Reserved.
 # Copyright (c) 2025, HUAWEI CORPORATION.  All rights reserved.
 from typing import TypeVar, Iterable, List, Union, Any, Dict
 import re

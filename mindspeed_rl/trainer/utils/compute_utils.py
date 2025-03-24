@@ -1,3 +1,4 @@
+# Copyright 2024 Alibaba Group Holding Limited. All Rights Reserved.
 # Copyright 2022 The HuggingFace Team. All rights reserved.
 # Copyright (c) 2025, HUAWEI CORPORATION. All rights reserved.
 #

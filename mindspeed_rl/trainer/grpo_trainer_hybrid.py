@@ -107,7 +107,10 @@ class RayGRPOTrainer(RayBaseTrainer):
 
         iteration = self.actor_worker.get_iteration()
 
-        logger.info('start grpo training at iteration: {}/{} ...'.format(iteration, self.train_iters))
+        if self.blocking:
+            logger.info('sync start grpo training at iteration: {}/{} ...'.format(iteration, self.train_iters))
+        else:
+            logger.info('async start grpo training at iteration: {}/{} ...'.format(iteration, self.train_iters))
 
         while iteration < self.train_iters:
 

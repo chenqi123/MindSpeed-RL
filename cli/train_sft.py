@@ -1,3 +1,5 @@
+# Copyright 2020 The HuggingFace Inc. team. All rights reserved.
+# Copyright (c) 2023; NVIDIA CORPORATION. All rights reserved.
 # Copyright (c) 2024, HUAWEI CORPORATION.  All rights reserved.
 import sys
 from datetime import timedelta
@@ -77,7 +79,8 @@ def sft_train(args):
         reset_position_ids=args.reset_position_ids,
         prompt_type=args.prompt_type,
         prompt_type_path=args.prompt_type_path,
-        seed=args.seed)
+        seed=args.seed
+    )
     logger.info('after datasets are built')
 
     # Backward compatibility, assume fixed batch size.
