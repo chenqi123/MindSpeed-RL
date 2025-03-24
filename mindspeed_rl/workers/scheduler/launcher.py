@@ -131,10 +131,10 @@ class RayActorGroup:
             card_count_per_node, ret = acl.rt.get_device_count()
             if ret != 0:
                 card_count_per_node = 8
-            if card_count_per_node > self.num_npus:
-                card_count_per_node = self.num_npus
         except Exception:
             card_count_per_node = 8
+        if card_count_per_node > self.num_npus:
+            card_count_per_node = self.num_npus
 
         node_count = self.num_npus // card_count_per_node
         if self.num_npus % card_count_per_node != 0:
