@@ -27,9 +27,9 @@ cd dataset/
 wget https://huggingface.co/datasets/Intel/orca_dpo_pairs/blob/main/orca_rlhf.jsonl
 cd ..
 ```
-Pairwise格式数据预处理脚本：
 
-注：数据集都会用到preprocess_data.py，建议有个专门的页面讲下数据处理。：
+使用MindSpeed-LLM仓库中的preprocess_data.py对数据进行预处理
+
 ```shell
 # 请按照您的真实环境 source set_env.sh 环境变量
 source /usr/local/Ascend/ascend-toolkit/set_env.sh
@@ -48,13 +48,13 @@ python ./preprocess_data.py \
     --map-keys '{"prompt":"question", "query":"", "system":"system"}'
 ```
 
-## 模型
+## 模型准备
 
 目前仓上已包含Qwen2.5-7B的ORM模型训练脚本，相应模型的权重可以从huggingface获得
 - [Qwen2.5-7B](https://huggingface.co/Qwen/Qwen2.5-7B)
 - [Qwen2.5-32B](https://huggingface.co/Qwen/Qwen2.5-32B)
 
-对权重进行转换
+使用MindSpeed-LLM仓库中的convert_ckpt.py对权重进行转换。
 ```shell
 # 请按照您的真实环境 source set_env.sh 环境变量
 source /usr/local/Ascend/ascend-toolkit/set_env.sh
