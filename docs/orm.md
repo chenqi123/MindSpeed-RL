@@ -54,6 +54,27 @@ python ./preprocess_data.py \
 - [Qwen2.5-7B](https://huggingface.co/Qwen/Qwen2.5-7B)
 - [Qwen2.5-32B](https://huggingface.co/Qwen/Qwen2.5-32B)
 
+对权重进行转换
+```shell
+# 请按照您的真实环境 source set_env.sh 环境变量
+source /usr/local/Ascend/ascend-toolkit/set_env.sh
+
+# 设置需要的权重转换参数
+python convert_ckpt.py \
+       --use-mcore-models \
+       --model-type GPT \
+       --load-model-type hf \
+       --save-model-type mg \
+       --target-tensor-parallel-size 4 \
+       --target-pipeline-parallel-size 2 \
+       --add-qkv-bias \
+       --load-dir ./model_from_hf/qwen2.5_7b_hf/ \
+       --save-dir ./model_weights/qwen2.5_mcore/ \
+       --tokenizer-model ./model_from_hf/qwen2.5_7b_hf/tokenizer.json \
+       --model-type-hf llama2 \
+       --params-dtype bf16 \
+       --orm
+```
 ## 启动训练方法
 
 以 Qwen2.5-7B 为例。进入项目目录下，修改orm_trainer_qwen25_7b.yaml中的`tokenizer_name_or_path`， `data_path`，`load` 字段为相应路径。
