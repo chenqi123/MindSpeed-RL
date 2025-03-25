@@ -46,6 +46,7 @@ class PromptDataset(BaseDataset):
 
         if self.is_packed_data:
             self.res_dataset = get_packed_indexed_dataset(data_prefix=self.data_prefix)
+
             self.shuffle_index = _build_index_mappings(name=name,
                                                        data_prefix=self.data_prefix,
                                                        start_index=documents[0],
@@ -53,7 +54,8 @@ class PromptDataset(BaseDataset):
                                                        num_samples=self.num_samples,
                                                        seed=seed,
                                                        full_shuffle_instruction_dataset=full_shuffle_instruction_dataset,
-                                                       parallel_state=None)
+                                                       parallel_state=None,
+                                                       dataset_length=len(self.res_dataset))
             dataset_type = "Prompt_DS_Packed"
         else:
             raise NotImplementedError('non packed data are not supported yet.')
