@@ -82,11 +82,19 @@ python convert_ckpt.py \
 
 ### 单机
 
-参考[配置](#配置)，根据真实环境填写路径。进入项目目录后通过 examples/grpo_trainer_qwen25_7b.sh 启动训练。
+参考[配置](#配置)，根据真实环境填写路径。进入项目目录后通过 examples/grpo_trainer_qwen25_7b.sh 启动7B模型训练（单机）
 
 ### 多机
 
-待补充
+参考[配置](#配置)，根据真实环境填写路径。 进入项目目录后通过 examples/grpo_trainer_qwen25_7b.sh 启动32B模型训练（多机）
+在运行脚本前需要根据真实环境配置脚本中的环境变量
+
+- MASTER_ADDR 主节点的IP
+- MASTER_PORT 主节点的端口
+- NNODES 参与训练的节点数
+- NODE_RANK 该节点在集群内对应的RANK
+- GLOO_SOCKET_IFNAME 本机IP对应的网卡名
+- TP_SOCKET_IFNAME，HCCL_SOCKET_IFNAME 可与 GLOO_SOCKET_IFNAME 配置成一样的
 
 ### 配置
 
