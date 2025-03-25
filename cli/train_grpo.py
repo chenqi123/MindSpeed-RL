@@ -153,24 +153,52 @@ def parse_training_config(config: Dict):
     return actor_config, ref_config, reward_config, rl_config, generate_config
 
 
-def get_colocate_placement_group(rl_config):
+def validate_colocate_config(rl_config):
+    """
+    校验共置配置
+
+    校验规则：
+        1 如果设置colocate_actor_ref
+          必须ActorHybridWorker和ReferenceWorker的num_npus相等
+        2 如果设置colocate_all_models
+          必须ActorHybridWorker和ReferenceWorker和RewardWorker的num_npus相等
+
+    检验结果失败：
+        程序不再继续执行
+    """
     from mindspeed_rl.workers.actor_hybrid_worker import ActorHybridWorker
     from mindspeed_rl.workers.reference_woker import ReferenceWorker
+    from mindspeed_rl.workers.reward_woker import RewardWorker
     from mindspeed_rl.workers.scheduler.launcher import get_npu_deployment
-    if rl_config.colocate_actor_ref or rl_config.colocate_all_models:
-        actor_num_npus = get_npu_deployment(rl_config, ActorHybridWorker)
-        ref_num_npus = get_npu_deployment(rl_config, ReferenceWorker)
+
+    actor_num_npus = get_npu_deployment(rl_config, ActorHybridWorker)
+    ref_num_npus = get_npu_deployment(rl_config, ReferenceWorker)
+    reward_num_npus = get_npu_deployment(rl_config, RewardWorker)
+
+    if rl_config.colocate_actor_ref:
         if actor_num_npus != ref_num_npus:
             raise ValueError(f"num_npus must be the same when colocate actor and ref model.")
 
-        cpu_nums = 3 if rl_config.colocate_all_models else 2
-        bundles = [{"NPU": 1, "CPU": cpu_nums}
-                   for _ in range(actor_num_npus)]
-        pg = placement_group(bundles, strategy="PACK")
-        ray.get(pg.ready())
-        return pg
-    else:
-        return None
+    # if colocate all models, must set num_npus the same value
+    if rl_config.colocate_all_models:
+        if actor_num_npus != ref_num_npus or actor_num_npus != reward_num_npus:
+            raise ValueError(f"num_npus must be the same when colocate all models.")
+
+
+def get_colocate_placement_group(rl_config) -> Optional[PlacementGroup]:
+    from mindspeed_rl.workers.actor_hybrid_worker import ActorHybridWorker
+    from mindspeed_rl.workers.scheduler.launcher import (get_npu_deployment,
+                                                         get_device_information,
+                                                         construct_placement_groups)
+
+    validate_colocate_config(rl_config)
+    # if colocate models, use the same placement group bundle index
+    if rl_config.colocate_all_models or rl_config.colocate_actor_ref:
+        num_npus = get_npu_deployment(rl_config, ActorHybridWorker)
+        num_devices_per_node, num_nodes = get_device_information(num_npus)
+        return construct_placement_groups(num_npus, num_devices_per_node, num_nodes)
+
+    return None
 
 
 def get_megatron_module():
