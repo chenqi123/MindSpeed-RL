@@ -4,13 +4,13 @@
 Note that we don't combine the main with trainer as trainer is used by other main.
 """
 from datetime import timedelta
-from typing import Dict
+from typing import Dict, Optional
 import sys
 
 import hydra
 import ray
 import torch
-from ray.util.placement_group import placement_group
+from ray.util.placement_group import placement_group, PlacementGroup
 
 from mindspeed_rl.utils import get_tokenizer
 from mindspeed_rl.datasets.build_dataset import build_train_valid_test_datasets
