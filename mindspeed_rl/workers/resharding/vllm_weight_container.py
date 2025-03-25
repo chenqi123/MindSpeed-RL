@@ -90,14 +90,13 @@ class MegatronStyleVllmWeightContainer:
         self.enable_validate = enable_validate
         self.origin_params_for_md5 = None
         self.infer_params_for_md5 = None
-        
+
         self._rank = dist.get_rank()
         self.tp_split_expert = tp_split_expert
         self._init_tensor_model_parallel_allgather_group()
         self._init_pipeline_model_parallel_allgather_group()
         self._init_tensor_model_parallel_split_group()
         self._init_weight_buffers()
-
 
     def _validate_parallel_config(self):
         if self._infer_pp_size != 1:
@@ -118,7 +117,7 @@ class MegatronStyleVllmWeightContainer:
         # For tp increase, train_tp * dp >= infer_tp, train_tp * dp % infer_tp == 0
         if self._tp_size < self._infer_tp_size:
             if (self._world_size // self._pp_size < self._infer_tp_size or
-                (self._world_size // self._pp_size) % self._infer_tp_size != 0):
+                    (self._world_size // self._pp_size) % self._infer_tp_size != 0):
                 raise ValueError(
                     f"Do not support split train tp size {self._tp_size} to infer tp size {self._infer_tp_size} "
                     f"with train dp size {(self._world_size // (self._tp_size * self._pp_size))}.")
@@ -270,13 +269,15 @@ class MegatronStyleVllmWeightContainer:
                                       for name in weight_buffer.weight_names])))
         if self.enable_validate:
             self.origin_params_for_md5 = hashlib.md5()
-            self.infer_params_for_md5 = [hashlib.md5() for _ in range(get_tp_allgather_world_size())]
+            hash_list_count = get_tp_allgather_world_size() if self._tp_size > self._infer_tp_size else self._tp_size
+            self.infer_params_for_md5 = [hashlib.md5() for _ in range(hash_list_count)]
         for hf_name, megatron_name in name_pairs:
             if megatron_name.endswith("linear_fc1.weight"):
                 fc2_name = megatron_name.replace("linear_fc1", "linear_fc2")
                 megatron_param_fc1 = dict(true_megatron_model.named_parameters())[megatron_name]
                 megatron_param_fc2 = dict(true_megatron_model.named_parameters())[fc2_name]
-                if megatron_param_fc1.shape[0] * megatron_param_fc1.shape[1] != megatron_param_fc2.shape[0] * megatron_param_fc2.shape[1] * 2:
+                if megatron_param_fc1.shape[0] * megatron_param_fc1.shape[1] != megatron_param_fc2.shape[0] * \
+                        megatron_param_fc2.shape[1] * 2:
                     raise ValueError("Only implemented for Llama model which linear_fc1 contains gate and up params.")
         for hf_name, megatron_name in name_pairs:
             megatron_param = dict(true_megatron_model.named_parameters())[megatron_name]
@@ -284,8 +285,9 @@ class MegatronStyleVllmWeightContainer:
             weight_buffer[hf_name].copy_(param)
         # tp md5 validate
         if self.enable_validate:
+            allgether_group = get_tp_allgather_group() if self._tp_size > self._infer_tp_size else get_tp_group()
             tp_md5_validate(self.infer_params_for_md5, self.origin_params_for_md5,
-                            f"rank[{self._rank}] tp params allgather")
+                            f"rank[{self._rank}] tp params allgather", allgether_group)
 
     def _update_weight_buffers_inter_pp(self):
         """
@@ -372,7 +374,7 @@ class MegatronStyleVllmWeightContainer:
             raise RuntimeError("Group for tensor model parallel weight is already initialized")
         if self._infer_tp_size > self._tp_size:
             mindspeed_rl.workers.resharding.utils._TP_GROUP = self.parallel_state.get_tensor_model_parallel_group()
-            
+
     def _default_tp_concat_fn(self, name, param, infer_params):
         """
         name: name of the parameter
@@ -419,6 +421,8 @@ class MegatronStyleVllmWeightContainer:
                 # allocate a new tensor with proper size
                 infer_params = [torch.empty_like(param) for _ in range(self._tp_size)]
                 torch.distributed.all_gather(infer_params, param, group=tp_group)
+                if self.enable_validate:
+                    update_md5_by_rank(infer_params, param, self.origin_params_for_md5, self.infer_params_for_md5)
             else:
                 infer_params = [param]
             if "linear_fc1.weight" in name:
