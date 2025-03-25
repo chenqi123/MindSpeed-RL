@@ -101,12 +101,12 @@ def get_tensor_parallel_partition_dim(param):
     return param.partition_dim
 
 
-def tp_md5_validate(infer_params_for_md5, origin_params_for_md5, log_prefix):
+def tp_md5_validate(infer_params_for_md5, origin_params_for_md5, log_prefix, allgather_group):
     md5_tensor = bytes_to_tensor(origin_params_for_md5)
     origin_params_md5_allgather_tensor = []
-    for _ in range(get_tp_allgather_world_size()):
+    for _ in range(len(infer_params_for_md5)):
         origin_params_md5_allgather_tensor.append(torch.empty_like(md5_tensor))
-    torch.distributed.all_gather(origin_params_md5_allgather_tensor, md5_tensor, group=get_tp_allgather_group())
+    torch.distributed.all_gather(origin_params_md5_allgather_tensor, md5_tensor, group=allgather_group)
     for index, params in enumerate(infer_params_for_md5):
         recv_md5_tensor = bytes_to_tensor(params)
         validate_md5(origin_params_md5_allgather_tensor[index], recv_md5_tensor, log_prefix)
