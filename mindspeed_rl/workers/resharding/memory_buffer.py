@@ -54,6 +54,7 @@ class MemoryBuffer:
     def copy_by_name(self, param_name: str, param):
         """Copy buffer_tensor"""
         buffer_tensor = self.get_by_name(param_name)
+        buffer_tensor = buffer_tensor.view(param.shape)
         buffer_tensor.copy_(param)
 
     def get_by_name(self, param_name: str):
