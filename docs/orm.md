@@ -50,6 +50,7 @@ bash examples/data/preprocess_data.sh alpaca_reward
 - pack 是否将数据转为Pack格式。
 - seq_length 指定Pack数据集每条数据的长度。在pack为True时，必须指定seq_length
 - append_eod 是否在每个输入序列的末尾添加一个特殊的标记来表示输入序列的结束
+
 ## 模型准备
 
 目前仓上已包含Qwen2.5-7B/32B的ORM模型训练脚本，相应模型的权重可以从huggingface获得
@@ -72,6 +73,7 @@ bash examples/ckpt/ckpt_convert_qwen25_hf2mcore_orm.sh
 - --load-dir 需配置为待转换的权重路径 
 - --save-dir 需配置为转换后保存权重的路径
 - --tokenizer-model 对应的分词器路径
+
 ## 启动训练方法
 
 ### 单机
