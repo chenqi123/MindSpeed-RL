@@ -90,7 +90,7 @@ class MegatronStyleVllmWeightContainer:
         self.enable_validate = enable_validate
         self.origin_params_for_md5 = None
         self.infer_params_for_md5 = None
-
+        
         self._rank = dist.get_rank()
         self.tp_split_expert = tp_split_expert
         self._init_tensor_model_parallel_allgather_group()
@@ -374,7 +374,7 @@ class MegatronStyleVllmWeightContainer:
             raise RuntimeError("Group for tensor model parallel weight is already initialized")
         if self._infer_tp_size > self._tp_size:
             mindspeed_rl.workers.resharding.utils._TP_GROUP = self.parallel_state.get_tensor_model_parallel_group()
-
+            
     def _default_tp_concat_fn(self, name, param, infer_params):
         """
         name: name of the parameter
