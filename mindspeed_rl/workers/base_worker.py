@@ -34,8 +34,8 @@ logger = Loggers("base_worker")
 
 class BaseRayWorker:
     def __init__(self):
-        self._world_size = os.environ.get("WORLD_SIZE", 1)
-        self._rank = os.environ.get("RANK", 0)
+        self._world_size = int(os.environ.get("WORLD_SIZE", 1))
+        self._rank = int(os.environ.get("RANK", 0))
         self._local_rank = int(ray.get_runtime_context().get_accelerator_ids()["NPU"][0])
         torch.npu.set_device(self._local_rank)
         current_device = torch.npu.current_device()
