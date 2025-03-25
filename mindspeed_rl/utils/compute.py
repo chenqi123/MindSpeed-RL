@@ -46,5 +46,5 @@ def compute_log_probs(
     """
     vocab_parallel_cross_entropy = get_vocab_parallel()
     labels = labels.clone()
-    log_probs = vocab_parallel_cross_entropy(vocab_parallel_logits=logits, target=labels)
+    log_probs = -vocab_parallel_cross_entropy(vocab_parallel_logits=logits, target=labels)
     return log_probs
