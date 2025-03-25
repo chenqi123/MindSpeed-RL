@@ -36,6 +36,20 @@ cd ..
 bash examples/data/preprocess_data.sh alpaca_reward
 ```
 
+数据预处理的文件在configs/datasets目录下，一般只需要配置输入和输出参数
+- input 需配置为数据集目录或具体文件。如果是目录，则处理全部文件, 支持.parquet/.csv/.json/.jsonl/.txt/.arrow 格式
+- output_prefix 输出文件名的路径和前缀
+
+其他可配置参数含义如下
+- map_keys 用于配置字段映射来使用数据集
+- handler_name 数据处理器的名称，该处理器负责执行某些特定的任务
+- log_interval 日志间隔，表示每处理多少个样本后记录一次日志信息
+- tokenizer_name_or_path 指定分词器（tokenizer）的名称或路径
+- tokenizer_type 分词器类型，当前仅支持'HuggingFaceTokenizer'
+- prompt_type 用于指定模型模板，能够让base模型微调后能具备更好的对话能力
+- pack 是否将数据转为Pack格式。
+- seq_length 指定Pack数据集每条数据的长度。在pack为True时，必须指定seq_length
+- append_eod 是否在每个输入序列的末尾添加一个特殊的标记来表示输入序列的结束
 ## 模型准备
 
 目前仓上已包含Qwen2.5-7B/32B的ORM模型训练脚本，相应模型的权重可以从huggingface获得
