@@ -53,8 +53,6 @@ def get_rl_resource_by_worker_type(rl_config: RLConfig, worker: Type[BaseWorker]
 
 def get_npu_deployment(rl_config: RLConfig, worker: Type[BaseWorker]):
     resource = get_rl_resource_by_worker_type(rl_config, worker)
-    if resource is None:
-        return 1
     return resource.num_npus
 
 
