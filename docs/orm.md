@@ -82,11 +82,7 @@ python convert_ckpt.py \
 
 ### 单机
 
-参考进行项目目录后通过 examples/grpo_trainer_qwen25_7b.sh 启动训练。
-
-```bash
-python "$PROJECT_PATH"/cli/train_grpo.py --config-dir="$PROJECT_PATH"/configs --config-name=grpo_trainer_qwen25_7b
-```
+参考[配置](#配置)，根据真实环境填写路径。进入项目目录后通过 examples/grpo_trainer_qwen25_7b.sh 启动训练。
 
 ### 多机
 
