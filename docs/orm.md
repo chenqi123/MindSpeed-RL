@@ -30,54 +30,34 @@ wget https://huggingface.co/datasets/Intel/orca_dpo_pairs/blob/main/orca_rlhf.js
 cd ..
 ```
 
-使用MindSpeed-LLM仓库中的preprocess_data.py对数据进行预处理
+使用MindSpeed-LLM仓库中的preprocess_data.sh对数据进行预处理
 
 ```shell
-# 请按照您的真实环境 source set_env.sh 环境变量
-source /usr/local/Ascend/ascend-toolkit/set_env.sh
-mkdir ./pairwise_dataset
-
-python ./preprocess_data.py \
-    --input ./dataset/orca_rlhf.jsonl \
-    --tokenizer-type PretrainedFromHF \
-    --tokenizer-not-use-fast \
-    --tokenizer-name-or-path ./model_from_hf/Meta-Llama-3-8B-Instruct/ \
-    --output-prefix ./pairwise_dataset/orca_rlhf_llama3 \
-    --workers 4 \
-    --log-interval 1000 \
-    --handler-name AlpacaStylePairwiseHandler \
-    --prompt-type llama3 \
-    --map-keys '{"prompt":"question", "query":"", "system":"system"}'
+bash examples/data/preprocess_data.sh alpaca_reward
 ```
 
 ## 模型准备
 
-目前仓上已包含Qwen2.5-7B的ORM模型训练脚本，相应模型的权重可以从huggingface获得
+目前仓上已包含Qwen2.5-7B/32B的ORM模型训练脚本，相应模型的权重可以从huggingface获得
 - [Qwen2.5-7B](https://huggingface.co/Qwen/Qwen2.5-7B)
 - [Qwen2.5-32B](https://huggingface.co/Qwen/Qwen2.5-32B)
 
-Reward 模型使用奖励模型训练后的模型进行初始化。模型权重使用Megatron-mcore格式，其他格式的权重需要进行模型权重转换。以qwen2.5_7b为例
+Reward 模型使用奖励模型训练后的模型进行初始化。模型权重使用Megatron-mcore格式，其他格式的权重需要进行模型权重转换。
 
+将 Huggingface 格式转化为 Megatron 格式
 ```shell
-# 请按照您的真实环境 source set_env.sh 环境变量
-source /usr/local/Ascend/ascend-toolkit/set_env.sh
-
-# 设置需要的权重转换参数
-python convert_ckpt.py \
-       --use-mcore-models \
-       --model-type GPT \
-       --load-model-type hf \
-       --save-model-type mg \
-       --target-tensor-parallel-size 4 \
-       --target-pipeline-parallel-size 2 \
-       --add-qkv-bias \
-       --load-dir ./model_from_hf/qwen2.5_7b_hf/ \
-       --save-dir ./model_weights/qwen2.5_mcore/ \
-       --tokenizer-model ./model_from_hf/qwen2.5_7b_hf/tokenizer.json \
-       --model-type-hf llama2 \
-       --params-dtype bf16 \
-       --orm
+bash examples/ckpt/ckpt_convert_qwen25_hf2mcore_orm.sh
 ```
+
+将 Megatron 格式转化为 Huggingface 格式
+```shell
+bash examples/ckpt/ckpt_convert_qwen25_hf2mcore_orm.sh
+```
+
+在脚本内需要根据真实环境配置
+- --load-dir 需配置为待转换的权重路径 
+- --save-dir 需配置为转换后保存权重的路径
+- --tokenizer-model 对应的分词器路径
 ## 启动训练方法
 
 ### 单机
@@ -96,8 +76,8 @@ python convert_ckpt.py \
 - GLOO_SOCKET_IFNAME 本机IP对应的网卡名
 - TP_SOCKET_IFNAME，HCCL_SOCKET_IFNAME 可与 GLOO_SOCKET_IFNAME 配置成一样的
 
-### 配置
 
+在脚本内需要根据真实环境配置
 - tokenizer_name_or_path 需配置为 tokenizer对应路径
 - data_path 需配置为 \<path\>/\<data prefix\> 的形式，需要保证加载的 bin 文件的文件名为`<data_prefix>_packed_(.*)_document(.*)`
 
