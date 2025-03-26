@@ -1,5 +1,5 @@
 # DeepSeek-R1-Zero(qwen25-7b)
-该特性是基于GPRO+ORM基础上扩展打分器进行混合打分而来，可用于在Qwen25-7B模型上复现DeepSeek-R1-Zero在Math领域的工作
+R1-Zero模型是使用base模型，基于GPRO+规则奖励打分进行训练，本篇工作使用Qwen25-7B模型复现DeepSeek-R1-Zero在Math领域的工作
 
 ## 整体流程示意图
 ![](../../sources/images/R1-Zero/r1_zero_roadmap.png)
@@ -87,14 +87,14 @@ python cli/convert_ckpt.py \
 
 ## 模板构造
 
-**Qwen2.5-Math-7B**
+**Qwen2.5-Math-7B** [[**下载**]](https://huggingface.co/Qwen/Qwen2.5-Math-7B)
 
 * 本身指令遵从度低，仅使用官方系统模板，不做格式要求
   ```
   <|im_start|>system\nPlease reason step by step, and put your final answer within \\boxed{}.<|im_end|>\n<|im_start|>user\n{你真正的问题}<|im_end|>\n<|im_start|>assistant\n{模型真正的回答}
   ```
 
-**Qwen2.5-7B**
+**Qwen2.5-7B** [[**下载**]](https://huggingface.co/Qwen/Qwen2.5-7B)
 
 * 需要编写prompt模板激发`<think>...</think><answer>...$\boxed{}</answer>`
   ```
@@ -145,7 +145,7 @@ python cli/convert_ckpt.py \
   ```
 
 ## 打分器
-DeepSeek-R1-Zero训练的过程中仅使用了基于程序的打分器而没有使用ORM，我们在数学领域上参考OpenR1的打分逻辑分为以下几个部分：
+DeepSeek-R1-Zero训练的过程中仅使用了基于程序的打分器而没有使用ORM，我们在数学领域上的打分逻辑分为以下几个部分：
 
 ![](../../sources/images/R1-Zero/rule_reward.png)
 
@@ -275,12 +275,12 @@ python cli/train_grpo.py --config-name grpo_trainer_qwen25_7b_r1_zero.yaml | tee
 
 ```shell
 # 主节点
-bash examples/grpo/qwen25_7b/grpo_trainer_qwen25_7b_master.sh grpo_trainer_qwen25_7b_r1_zero.yaml
+bash examples/r1/qwen25/r1_zero_qwen25_7b_master.sh grpo_trainer_qwen25_7b_r1_zero.yaml
 ```
 
 ```shell
 # 其余子节点
-bash examples/grpo/qwen25_7b/grpo_trainer_qwen25_7b_worker.sh grpo_trainer_qwen25_7b_r1_zero.yaml
+bash examples/r1/qwen25/r1_zero_qwen25_7b_worker.sh
 ```
 
 

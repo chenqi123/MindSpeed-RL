@@ -114,7 +114,6 @@ generate_config:
   max_model_len: 4096
   dtype: "bfloat16"
   gpu_memory_utilization: 0.9
-  enable_prefix_caching: false
   num_scheduler_steps: 1
 
   # 采样配置
