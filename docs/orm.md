@@ -16,7 +16,7 @@ $$
 
 ## 数据集
 
-ORM 训练使用 [Pairwise](./pairwise_dataset.md) 数据集，每条数据包含一个问题及配对的两条回答，一条是相对符合人类偏好的回答（chosen），一条是相对不符合人类偏好的回答（reject）。
+ORM 训练使用 Pairwise 数据集，每条数据包含一个问题及配对的两条回答，一条是相对符合人类偏好的回答（chosen），一条是相对不符合人类偏好的回答（reject）。
 常用Pairwise数据集有：
 
 - [orca_dpo_pairs](https://huggingface.co/datasets/Intel/orca_dpo_pairs)
@@ -40,16 +40,12 @@ bash examples/data/preprocess_data.sh alpaca_reward
 - input 需配置为数据集目录或具体文件。如果是目录，则处理全部文件, 支持.parquet/.csv/.json/.jsonl/.txt/.arrow 格式
 - output_prefix 输出文件名的路径和前缀
 
-其他可配置参数含义如下
-- map_keys 用于配置字段映射来使用数据集
+其他常用可配置参数含义如下
 - handler_name 数据处理器的名称，该处理器负责执行某些特定的任务
 - log_interval 日志间隔，表示每处理多少个样本后记录一次日志信息
 - tokenizer_name_or_path 指定分词器（tokenizer）的名称或路径
 - tokenizer_type 分词器类型，当前仅支持'HuggingFaceTokenizer'
 - prompt_type 用于指定模型模板，能够让base模型微调后能具备更好的对话能力
-- pack 是否将数据转为Pack格式。
-- seq_length 指定Pack数据集每条数据的长度。在pack为True时，必须指定seq_length
-- append_eod 是否在每个输入序列的末尾添加一个特殊的标记来表示输入序列的结束
 
 ## 模型准备
 
@@ -73,6 +69,8 @@ bash examples/ckpt/ckpt_convert_qwen25_hf2mcore_orm.sh
 - --load-dir 需配置为待转换的权重路径 
 - --save-dir 需配置为转换后保存权重的路径
 - --tokenizer-model 对应的分词器路径
+- --target-tensor-parallel-size 转换目标的张量并行数
+- --target-pipeline-parallel-size 转换目标的流水线并行数
 
 ## 启动训练方法
 
@@ -89,14 +87,22 @@ bash examples/ckpt/ckpt_convert_qwen25_hf2mcore_orm.sh
 - MASTER_PORT 主节点的端口
 - NNODES 参与训练的节点数
 - NODE_RANK 该节点在集群内对应的RANK
-- GLOO_SOCKET_IFNAME 本机IP对应的网卡名
+- GLOO_SOCKET_IFNAME 可以通过 ifconfig 命令，找到本机IP对应的网卡名
 - TP_SOCKET_IFNAME，HCCL_SOCKET_IFNAME 可与 GLOO_SOCKET_IFNAME 配置成一样的
+
+在所有需要启动的机器内配置好脚本，在命令行统一运行即可启动多机训练。
 
 ### 配置
 
-在脚本内需要根据真实环境配置
+脚本使用的是configs下的orm_trainer_qwen25_7b.yaml，orm_trainer_qwen25_32b.yaml配置文件
+
+在文件内需要根据真实环境配置
 - tokenizer_name_or_path 需配置为 tokenizer对应路径
 - data_path 需配置为 \<path\>/\<data prefix\> 的形式，需要保证加载的 bin 文件的文件名为`<data_prefix>_packed_(.*)_document(.*)`
+- tensor_model_parallel_size 张量并行数
+- pipeline_model_parallel_size 流水线并行数
+- 需要保证并行数乘积能整除总卡数
+- 并行配置要与[模型准备](#模型准备)中转换目标的并行配置一致
 
 ## 参考文献
 
