@@ -21,7 +21,6 @@ reward:
   prompt_type: qwen
   load_checkpoint_loosely: true
   sequence_parallel: True
-  rotary_base: 1000000
   bf16: true
   lr: 1.25e-6
   lr-decay-style: cosine
