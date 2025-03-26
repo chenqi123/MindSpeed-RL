@@ -108,7 +108,10 @@ def train(config):
     actor_worker.wait_all_ref_objs_run_over()
 
     consumed_train_samples = actor_worker.get_consumed_train_samples()
-    data_loader = PromptDataLoader(actor_config, train_ds, consumed_train_samples)
+    data_loader = PromptDataLoader(
+        train_ds, consumed_train_samples, actor_config.global_batch_size,
+        actor_config.num_workers, actor_config.seed, actor_config.dataset_additional_keys
+    )
     logger.info('after dataloader is built')
 
     reference_worker.wait_all_ref_objs_run_over()
@@ -122,7 +125,6 @@ def train(config):
         reward_list,
         tokenizer=tokenizer,
         global_batch_size=actor_config.global_batch_size,
-        micro_batch_size=actor_config.micro_batch_size,
         train_iters=actor_config.train_iters,
         save_interval=actor_config.save_interval,
         dataset_additional_keys=actor_config.dataset_additional_keys,
