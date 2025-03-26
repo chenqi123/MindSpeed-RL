@@ -11,7 +11,7 @@ import hydra
 from mindspeed_rl.config_cls.data_handler_config import DataHandlerConfig
 from mindspeed_rl.config_cls.validate_config import validate_data_handler_config
 from mindspeed_rl.datasets.indexed_dataset import IndexedDatasetBuilder
-from mindspeed_rl.datasets.preprocess_data import  merge_datasets, build_splitter, cut_range_to_subs, \ 
+from mindspeed_rl.datasets.preprocess_data import merge_datasets, build_splitter, cut_range_to_subs, \
     handle_subset
 from mindspeed_rl.utils.tokenizer import get_tokenizer
 from mindspeed_rl.datasets.data_handler import build_dataset, get_dataset_handler
@@ -21,7 +21,6 @@ logger = Loggers(name="process_data")
 cur_file_dir = Path(__file__).absolute().parent
 
 TEMPLATES_DIR = os.path.join(cur_file_dir, "./configs/templates.json")
-
 
 config_name = sys.argv.pop(1)
 
