@@ -11,6 +11,7 @@ class RLConfig(BaseConfig):
     rule_reward: Whether to use rule-based rewards in addition to model-based rewards (default: True)
     beta: Weight coefficient for balancing rule-based and model-based rewards (default: 0.1)
     actor_resource: Resource configuration for the actor model (e.g., GPU/CPU allocation) (default: None)
+    rollout_resource: Resource configuration for the rollout model (e.g., GPU/CPU allocation) (default: None)
     reference_resource: Resource configuration for the reference model (e.g., GPU/CPU allocation) (default: None)
     reward_resource: Resource configuration for the reward model (e.g., GPU/CPU allocation) (default: None)
     mini_batch_size: Mini batch size (default: 1)
@@ -39,6 +40,7 @@ class RLConfig(BaseConfig):
     n_samples_per_prompt: Number of samples per prompt (default: 1)
     enable_sharding_validate: Whether to enable sharding validation (default: False)
     tp_split_expert:
+    colocate_actor_rollout: Whether to colocate actor and rollout (default: True)
     use_tensorboard: Whether to use tensorboard (default: False)
     use_wandb: Whether to use wandb (default: False)
     wandb_project: The wandb project name. Ignore wandb by default. If use_wandb is True, you need to set the wandb project name (default: "")
@@ -51,6 +53,7 @@ class RLConfig(BaseConfig):
         self.rule_reward = True
         self.beta = 0.1
         self.actor_resource = None
+        self.rollout_resource = None
         self.reference_resource = None
         self.reward_resource = None
         self.mini_batch_size = 1
@@ -83,6 +86,7 @@ class RLConfig(BaseConfig):
         self.n_samples_per_prompt = 1
         self.enable_sharding_validate = False
         self.tp_split_expert = False
+        self.colocate_actor_rollout = True
 
         self.use_tensorboard = False
         self.use_wandb = False

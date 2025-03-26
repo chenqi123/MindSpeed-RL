@@ -19,6 +19,7 @@ from mindspeed_rl.utils import seed_all
 from mindspeed_rl.utils.loggers import Loggers
 from mindspeed_rl.utils.utils import parse_args_from_config
 
+
 logger = Loggers("grpo_train")
 
 
@@ -29,9 +30,11 @@ def train(config):
     from mindspeed_rl.workers.rule_reward import RuleReward
     from mindspeed_rl.trainer.grpo_trainer_hybrid import RayGRPOTrainer
     from mindspeed_rl.workers.scheduler.launcher import RayActorGroup
+    from mindspeed_rl.workers.actor_worker import ActorWorker
     from mindspeed_rl.workers.actor_hybrid_worker import ActorHybridWorker
     from mindspeed_rl.workers.reference_woker import ReferenceWorker
     from mindspeed_rl.workers.reward_woker import RewardWorker
+    from mindspeed_rl.workers.rollout_worker import RolloutWorker
 
     actor_config, ref_config, reward_config, rl_config, generate_config = parse_training_config(config)
 
@@ -40,18 +43,43 @@ def train(config):
 
     logger.info('start async initializing ray actor groups')
 
-    actor_worker = RayActorGroup(
-        worker=ActorHybridWorker,
-        placement_group=None,
-        megatron_config=actor_config,
-        rl_config=rl_config,
-        generate_config=generate_config,
-        model_provider=gpt_model_provider,
-        tokenizer=tokenizer,
-        initialize_func=initialize_megatron,
-        get_megatron_module=get_megatron_module,
-        global_batch_size=actor_config.global_batch_size * rl_config.n_samples_per_prompt
-    ).initialize()
+    if not rl_config.colocate_actor_rollout:
+        actor_worker = RayActorGroup(
+            worker=ActorWorker,
+            placement_group=None,
+            megatron_config=actor_config,
+            rl_config=rl_config,
+            generate_config=generate_config,
+            model_provider=gpt_model_provider,
+            tokenizer=tokenizer,
+            initialize_func=initialize_megatron,
+            get_megatron_module=get_megatron_module,
+            global_batch_size=actor_config.global_batch_size * rl_config.n_samples_per_prompt
+        ).initialize()
+
+        rollout_worker = RayActorGroup(
+            worker=RolloutWorker,
+            placement_group=None,
+            megatron_config=actor_config,
+            rl_config=rl_config,
+            generate_config=generate_config,
+            tokenizer=tokenizer,
+        ).initialize()
+    else:
+        actor_worker = RayActorGroup(
+            worker=ActorHybridWorker,
+            placement_group=None,
+            megatron_config=actor_config,
+            rl_config=rl_config,
+            generate_config=generate_config,
+            model_provider=gpt_model_provider,
+            tokenizer=tokenizer,
+            initialize_func=initialize_megatron,
+            get_megatron_module=get_megatron_module,
+            global_batch_size=actor_config.global_batch_size * rl_config.n_samples_per_prompt
+        ).initialize()
+
+        rollout_worker = None
 
     reference_worker = RayActorGroup(
         worker=ReferenceWorker,
@@ -102,6 +130,8 @@ def train(config):
     logger.info('after dataset is built')
 
     actor_worker.wait_all_ref_objs_run_over()
+    if not rl_config.colocate_actor_rollout:
+        rollout_worker.wait_all_ref_objs_run_over()
 
     consumed_train_samples = actor_worker.get_consumed_train_samples()
     data_loader = PromptDataLoader(
@@ -119,6 +149,7 @@ def train(config):
         actor_worker,
         reference_worker,
         reward_list,
+        rollout_worker=rollout_worker,
         tokenizer=tokenizer,
         global_batch_size=actor_config.global_batch_size,
         train_iters=actor_config.train_iters,

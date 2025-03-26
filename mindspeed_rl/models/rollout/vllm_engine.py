@@ -29,7 +29,6 @@ from vllm import LLM, SamplingParams
 
 from mindspeed_rl.utils.loggers import Loggers
 from mindspeed_rl.models.base.base_inference_engine import BaseInferEngine
-from mindspeed_rl.config_cls.megatron_config import MegatronConfig
 from mindspeed_rl.models.rollout.vllm_adapter.vllm_parallel_state import initialize_parallel_state
 from mindspeed_rl.models.rollout.vllm_adapter.megatron_weight_loaders import (
     load_megatron_weights,
@@ -51,7 +50,6 @@ class VLLMInferEngine(BaseInferEngine):
             infer_tensor_parallel_size: int,
             infer_pipeline_parallel_size: int,
             infer_expert_parallel_size: int,
-            megatron_config: MegatronConfig,
             sampling_config: dict,
             prompt_type: str = None,
             prompt_type_path: str = None,

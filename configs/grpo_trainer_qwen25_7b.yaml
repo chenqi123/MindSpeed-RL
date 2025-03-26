@@ -36,7 +36,7 @@ megatron_training:
 actor_config:
   model: qwen25_7b
   micro_batch_size: 1
-  tensor_model_parallel_size: 4
+  tensor_model_parallel_size: 2
   pipeline_model_parallel_size: 1
   lr: 1e-7
   lr_decay_style: constant
@@ -72,7 +72,7 @@ reward_config:
   no_load_rng: true
 
 rl_config:
-  blocking: false
+  blocking: true
   experience_count: 2
   gamma: 1.0
   lam: 0.95
@@ -89,8 +89,11 @@ rl_config:
   n_samples_per_prompt: 2
   rule_reward: false
   num_cpus_for_local_task: 1.0
+  colocate_actor_rollout: false
   actor_resource:
-    num_npus: 4
+    num_npus: 2
+  rollout_resource:
+    num_npus: 2
   reference_resource:
     num_npus: 2
   reward_resource:
@@ -102,7 +105,7 @@ generate_config:
   trust_remote_code: true
 
   # 推理时的并行配置
-  infer_tensor_parallel_size: 4
+  infer_tensor_parallel_size: 2
   infer_pipeline_parallel_size: 1
   infer_expert_parallel_size: 1
 

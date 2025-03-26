@@ -25,6 +25,7 @@ class RayGRPOTrainer(RayBaseTrainer):
         actor_worker: RayActorGroup The actor worker group.
         ref_worker: RayActorGroup The reference worker group.
         reward_list: List[Union[RayActorGroup, RuleReward]] List of reward workers or rule-based rewards.
+        rollout_worker: RayActorGroup The rollout worker group.
         train_iters: int = 1 The number of training iterations.
         save_interval: int = 1 The interval (in iterations) for saving checkpoints.
         kl_ctrl_type: str = 'fixed' The type of KL divergence control (e.g., 'fixed', 'adaptive').
@@ -45,6 +46,7 @@ class RayGRPOTrainer(RayBaseTrainer):
             actor_worker: RayActorGroup,
             ref_worker: RayActorGroup,
             reward_list: List[Union[RayActorGroup, RuleReward]],
+            rollout_worker: RayActorGroup = None,
             train_iters: int = 1,
             save_interval: int = 1,
             kl_ctrl_type: str = 'fixed',
@@ -65,6 +67,7 @@ class RayGRPOTrainer(RayBaseTrainer):
             actor_worker,
             ref_worker,
             reward_list,
+            rollout_worker=rollout_worker,
             train_iters=train_iters,
             save_interval=save_interval,
             kl_ctrl_type=kl_ctrl_type,
@@ -90,6 +93,8 @@ class RayGRPOTrainer(RayBaseTrainer):
     def transfer_dock_init(self):
         self.transfer_dock = GRPOTransferDock.remote(self.global_batch_size, self.metrics, addition_columns=self.dataset_additional_keys)
         self.actor_worker.sync_init_transfer_dock(self.transfer_dock)
+        if not self.colocate_actor_rollout:
+            self.rollout_worker.sync_init_transfer_dock(self.transfer_dock)
         self.ref_worker.sync_init_transfer_dock(self.transfer_dock)
         for reward in self.reward_list:
             if hasattr(reward, 'sync_init_transfer_dock'):
@@ -144,7 +149,10 @@ class RayGRPOTrainer(RayBaseTrainer):
 
             with Timer(name='iteration', logger=None) as all_timer:
                 # generate sequences
-                self.actor_worker.generate_sequences(blocking=self.blocking)
+                if not self.colocate_actor_rollout:
+                    self.rollout_worker.generate_sequences(blocking=self.blocking)
+                else:
+                    self.actor_worker.generate_sequences(blocking=self.blocking)
 
                 # compute reference log_prob
                 self.ref_worker.compute_log_prob(blocking=self.blocking)
@@ -159,6 +167,8 @@ class RayGRPOTrainer(RayBaseTrainer):
                 # compute advantages, executed on the driver process
                 self.compute_advantage(blocking=self.blocking)
 
+                if not self.colocate_actor_rollout:
+                    self.rollout_worker.wait_all_ref_objs_run_over()
                 self.actor_worker.wait_all_ref_objs_run_over()
                 # compute old log_prob
                 self.actor_worker.compute_log_prob(blocking=self.blocking)
