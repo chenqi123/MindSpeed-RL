@@ -2,6 +2,7 @@
 # Copyright (c) 2025, HUAWEI CORPORATION. All rights reserved.
 
 import time
+import threading
 from abc import ABC
 from typing import List, Dict, Union, Optional
 from operator import itemgetter
@@ -44,7 +45,7 @@ class TransferDock(ABC):
         self.experience_data_status = {
             key: torch.zeros(self.max_len, dtype=torch.int32) for key in self.experience_columns
         }
-        self.index_dispatch_stop_signal = False
+        self.index_dispatch_lock = threading.Lock()
         self.timeout = timeout if timeout is not None else 300 # waite over 300s to log
         self.timeout_interval = timeout_interval if timeout_interval is not None else 5 # logger ever 5s
 
@@ -121,35 +122,27 @@ class TransferDock(ABC):
         Returns: None
 
         """
-        start_time = time.time()
-        while self.index_dispatch_stop_signal:
-            elapsed_time = time.time() - start_time
-            if elapsed_time > self.timeout and elapsed_time % self.timeout_interval < 0.1: # 每隔2s打印一次
-                logger.warning(f"TIMEOUT: index_dispatch_stop_signal has slept {elapsed_time} second")
-            # put_without_index to the TD. Only one process can sample the index at a time. The others are waiting.
-            time.sleep(0.1)
-        
-        self.index_dispatch_stop_signal = True
-        writable_indexes = (
-            torch.all(
-                torch.stack(
-                    [self.experience_data_status[single_column] == 0 for single_column in experience_columns],
+        with self.index_dispatch_lock:
+            writable_indexes = (
+                torch.all(
+                    torch.stack(
+                        [self.experience_data_status[single_column] == 0 for single_column in experience_columns],
+                        dim=0,
+                    ),
                     dim=0,
-                ),
-                dim=0,
-                keepdim=True,
+                    keepdim=True,
+                )
+                .reshape(-1)
+                .nonzero(as_tuple=True)[0]
             )
-            .reshape(-1)
-            .nonzero(as_tuple=True)[0]
-        )
-        sampled_indexes_idx = torch.multinomial(
-            torch.ones(len(writable_indexes)), len(experience[0]), replacement=False
-        ).tolist()
-        sampled_indexes = [int(writable_indexes[i]) for i in sampled_indexes_idx]
+            sampled_indexes_idx = torch.multinomial(
+                torch.ones(len(writable_indexes)), len(experience[0]), replacement=False
+            ).tolist()
+            sampled_indexes = [int(writable_indexes[i]) for i in sampled_indexes_idx]
 
-        for single_column in experience_columns:
-            self.experience_data_status[single_column][sampled_indexes] = -1
-        self.index_dispatch_stop_signal = False
+            for single_column in experience_columns:
+                self.experience_data_status[single_column][sampled_indexes] = -1
+
         self._put_with_index(experience_columns, experience, sampled_indexes)
 
     def _get(self, experience_columns: List[str], indexes: List[int]):
@@ -308,7 +301,7 @@ class GRPOTransferDock(TransferDock):
         self.experience_consumer_status = {
             key: torch.zeros(self.max_len, dtype=torch.int32) for key in self.experience_consumers
         }
-        self.consumer_sampling_signal = {key: False for key in self.experience_consumers}
+        self.consumer_sampling_lock = {key: threading.Lock() for key in self.experience_consumers}
         self.metrics = metrics
         super().__init__(self.max_len, self.experience_columns, timeout, timeout_interval)
 
@@ -400,30 +393,20 @@ class GRPOTransferDock(TransferDock):
 
         """
 
-        start_time = time.time()
-        while self.consumer_sampling_signal[consumer]:
-            elapsed_time = time.time() - start_time
-            if elapsed_time > self.timeout and elapsed_time % self.timeout_interval < 0.1:
-                logger.warning(f"TIMEOUT: consumer_sampling_signal has slept {elapsed_time} second")
-            # only one process can sampele index. The others are waiting.
-            time.sleep(0.1)
+        with self.consumer_sampling_lock[consumer]:
+            not_consumed_indexes = self.experience_consumer_status[consumer] == 0
+            data_ready_indexes = torch.all(
+                torch.stack([self.experience_data_status[single_column] == 1 for single_column in experience_columns]),
+                dim=0,
+            )
+            usable_indexes = (not_consumed_indexes & data_ready_indexes).nonzero(as_tuple=True)[0]
 
-        self.consumer_sampling_signal[consumer] = True
-        not_consumed_indexes = self.experience_consumer_status[consumer] == 0
-        data_ready_indexes = torch.all(
-            torch.stack([self.experience_data_status[single_column] == 1 for single_column in experience_columns]),
-            dim=0,
-        )
-        usable_indexes = (not_consumed_indexes & data_ready_indexes).nonzero(as_tuple=True)[0]
+            if len(usable_indexes) < mbs:
+                return None
 
-        if len(usable_indexes) < mbs:
-            self.consumer_sampling_signal[consumer] = False
-            return None
-
-        sampled_indexes_idx = torch.multinomial(torch.ones(len(usable_indexes)), mbs, replacement=False).tolist()
-        sampled_indexes = [int(usable_indexes[i]) for i in sampled_indexes_idx]
-        self.experience_consumer_status[consumer][sampled_indexes] = 1
-        self.consumer_sampling_signal[consumer] = False
+            sampled_indexes_idx = torch.multinomial(torch.ones(len(usable_indexes)), mbs, replacement=False).tolist()
+            sampled_indexes = [int(usable_indexes[i]) for i in sampled_indexes_idx]
+            self.experience_consumer_status[consumer][sampled_indexes] = 1
 
         return sampled_indexes
 
