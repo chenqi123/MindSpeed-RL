@@ -13,4 +13,5 @@ for script in $test_scripts; do
         echo "脚本执行失败: $script"
         exit 1
     fi
+    echo "================$script 执行成功================="
 done
