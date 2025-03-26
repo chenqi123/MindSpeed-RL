@@ -1,3 +1,5 @@
+# Copyright 2024 Alibaba Group Holding Limited. All Rights Reserved.
+# Copyright 2022 The HuggingFace Team. All rights reserved.
 # Copyright (c) 2025, HUAWEI CORPORATION. All rights reserved.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
@@ -20,8 +22,9 @@ import torch
 import numpy as np
 
 import mindspeed_rl.utils.torch_functional as F
+from mindspeed_rl.utils.pad_process import truncate_rows
 from mindspeed_rl.utils.utils import generate_mask
-from mindspeed_rl.utils import get_tokenizer
+from mindspeed_rl.utils.tokenizer import get_tokenizer
 
 
 class AdaptiveKLController:
@@ -44,19 +47,19 @@ class AdaptiveKLController:
 class FixedKLController:
     """Fixed KL trainer."""
 
-    def __init__(self, kl_coef):
-        self.value = kl_coef
+    def __init__(self, init_kl_coef):
+        self.value = init_kl_coef
 
     def update(self, current_kl, n_steps):
         pass
 
 
 def compute_gae_advantage_return(
-    token_level_rewards: torch.Tensor,
-    values: torch.Tensor,
-    eos_mask: torch.Tensor,
-    gamma: torch.Tensor,
-    lam: torch.Tensor,
+        token_level_rewards: torch.Tensor,
+        values: torch.Tensor,
+        eos_mask: torch.Tensor,
+        gamma: torch.Tensor,
+        lam: torch.Tensor,
 ):
     """
     Compute advantage
@@ -121,7 +124,8 @@ def compute_group_norm_advantage_return(token_level_rewards: torch.Tensor, eos_m
     return advantages, returns
 
 
-def compute_advantage(rb, gamma, lam, adv_estimator, experience_count, tokenizer_name_or_path, n_samples_per_prompt):
+@ray.remote
+def compute_advantage(rb, gamma, lam, adv_estimator, experience_count, tokenizer, n_samples_per_prompt):
     """
     Compute the advantage function based on different adv_estimator
 
@@ -131,7 +135,7 @@ def compute_advantage(rb, gamma, lam, adv_estimator, experience_count, tokenizer
         lam: The lambda parameter in advantage estimation
         adv_estimator:  The type of advantage estimator, which can be "gae" or "group_norm"
         experience_count: The number of experiences to retrieve from the experience rb
-        tokenizer_name_or_path: The name or path of the pre-trained tokenizer
+        tokenizer: The pre-trained tokenizer
         n_samples_per_prompt: The number of samples per prompt
 
     Returns:
@@ -139,8 +143,7 @@ def compute_advantage(rb, gamma, lam, adv_estimator, experience_count, tokenizer
     """
     experience_consumer_stage = "compute_advantage"
     experience_colums = ["responses", "token_level_rewards", "response_length"]
-    tokenizer = get_tokenizer(tokenizer_name_or_path)
-    pad_token_id = tokenizer.pad_token if tokenizer.pad_token is not None else tokenizer.eod_token
+    pad_token_id = tokenizer.pad if tokenizer.pad is not None else tokenizer.eod
     while not ray.get(rb.all_consumed.remote(experience_consumer_stage)):
         batch_data, index = ray.get(
             rb.get_experience.remote(
@@ -151,22 +154,23 @@ def compute_advantage(rb, gamma, lam, adv_estimator, experience_count, tokenizer
             response_mask = generate_mask(batch_data["responses"], batch_data["response_length"])
             token_level_rewards = batch_data["token_level_rewards"]
 
-            output = {}
             if adv_estimator == "gae":
                 values = batch_data["values"]
                 advantages, returns = compute_gae_advantage_return(
                     token_level_rewards=token_level_rewards, values=values, eos_mask=response_mask, gamma=gamma, lam=lam
                 )
-                output["advantages"] = advantages
-                output["returns"] = returns
             elif adv_estimator == "group_norm":
                 advantages, returns = compute_group_norm_advantage_return(
                     token_level_rewards=token_level_rewards, eos_mask=response_mask
                 )
-                output["advantages"] = advantages
-                output["returns"] = returns
             else:
                 raise NotImplementedError
+            advantages = truncate_rows(advantages, batch_data['response_length'])
+            returns = truncate_rows(returns, batch_data['response_length'])
+            output = {
+                "advantages": advantages,
+                "returns": returns,
+            }
             rb.put_experience.remote(data_dict=output, indexes=index, num_responses=n_samples_per_prompt)
 
 
@@ -188,7 +192,7 @@ def get_last_reward(rm_scores, n_sample_batch: int):
 
 
 def compute_grpo_data_metrics(
-    rb, experience_count, tokenizer_name_or_path
+        rb, experience_count, tokenizer
 ):
     """
     Calculate various metrics for GRPO data
@@ -196,7 +200,7 @@ def compute_grpo_data_metrics(
     Args:
         rb: A data queue object
         experience_count: Number of experiences to retrieve
-        tokenizer_name_or_path: Name or path of the pre-trained tokenizer
+        tokenizer: The pre-trained tokenizer
 
     Returns:
         Dictionary containing various metric values
@@ -211,8 +215,7 @@ def compute_grpo_data_metrics(
         "prompt_length",
         "response_length",
     ]
-    tokenizer = get_tokenizer(tokenizer_name_or_path)
-    pad_id = tokenizer.pad_token if tokenizer.pad_token is not None else tokenizer.eod_token
+    pad_id = tokenizer.pad if tokenizer.pad is not None else tokenizer.eod
     while not ray.get(rb.all_consumed.remote(experience_consumer_stage)):
         batch, index = ray.get(
             rb.get_experience.remote(experience_consumer_stage, experience_colums, experience_count, pad_id=pad_id)

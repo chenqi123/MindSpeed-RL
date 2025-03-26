@@ -1,13 +1,25 @@
 # coding=utf-8
+# Copyright (c) 2020; NVIDIA CORPORATION. All rights reserved.
 # Copyright (c) 2025, HUAWEI CORPORATION.  All rights reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
 
 from typing import Optional, Any, Tuple
 
 import numpy as np
 
 from mindspeed_rl.datasets.indexed_dataset import get_packed_indexed_dataset
-from mindspeed_rl.utils import Loggers
-
+from mindspeed_rl.utils.loggers import Loggers
 
 logger = Loggers('build_train_valid_test_datasets')
 
@@ -18,10 +30,10 @@ def build_train_valid_test_datasets(
         seq_length: int,
         train_valid_test_num_samples: Tuple,
         dataset_cls: Any,
-        tokenizer: Any,
-        parallel_state: Any,
-        full_shuffle_index: bool = False,
-        get_item_in_order: bool = False,
+        tokenizer: Any = None,
+        parallel_state: Any = None,
+        full_shuffle_instruction_dataset: bool = False,
+        no_shuffle: bool = False,
         reset_position_ids: bool = False,
         prompt_type: str = None,
         prompt_type_path: str = None,
@@ -39,8 +51,8 @@ def build_train_valid_test_datasets(
         dataset_cls: An class implemented based on BaseDataset
         tokenizer: tokenizer by get_tokenizer
         parallel_state: megatron parallel state
-        full_shuffle_index: full shuffle for all index
-        get_item_in_order: do not use shuffle index
+        full_shuffle_instruction_dataset: full shuffle for all index
+        no_shuffle: do not use shuffle index
         reset_position_ids: support for TND Training
         prompt_type: for instruction training, model related
         prompt_type_path: the path to templates.json
@@ -63,8 +75,8 @@ def build_train_valid_test_datasets(
         tokenizer=tokenizer,
         dataset_cls=dataset_cls,
         parallel_state=parallel_state,
-        full_shuffle_index=full_shuffle_index,
-        get_item_in_order=get_item_in_order,
+        full_shuffle_instruction_dataset=full_shuffle_instruction_dataset,
+        no_shuffle=no_shuffle,
         reset_position_ids=reset_position_ids,
         prompt_type=prompt_type,
         prompt_type_path=prompt_type_path,
@@ -83,8 +95,8 @@ def _build_train_valid_test_datasets(
         tokenizer=None,
         dataset_cls=None,
         parallel_state=None,
-        full_shuffle_index=None,
-        get_item_in_order=None,
+        full_shuffle_instruction_dataset=None,
+        no_shuffle=False,
         reset_position_ids=None,
         prompt_type=None,
         prompt_type_path=None,
@@ -96,6 +108,9 @@ def _build_train_valid_test_datasets(
     # 设置默认数据集类，保持向后兼容
     if dataset_cls is None:
         raise ValueError("dataset_cls must be provided.")
+
+    if isinstance(data_prefix, list):
+        data_prefix = data_prefix[0]
 
     # Target indexed dataset.
     packed_indexed_dataset = get_packed_indexed_dataset(data_prefix=data_prefix)
@@ -127,8 +142,8 @@ def _build_train_valid_test_datasets(
                 name=name,
                 documents=documents,
                 seed=seed,
-                full_shuffle_index=full_shuffle_index,
-                get_item_in_order=get_item_in_order,
+                full_shuffle_instruction_dataset=full_shuffle_instruction_dataset,
+                no_shuffle=no_shuffle,
                 reset_position_ids=reset_position_ids,
                 prompt_type=prompt_type,
                 prompt_type_path=prompt_type_path,

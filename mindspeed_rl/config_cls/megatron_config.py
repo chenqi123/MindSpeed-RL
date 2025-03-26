@@ -1,9 +1,15 @@
 # Copyright (c) 2025, HUAWEI CORPORATION. All rights reserved.
 
+import os
+from pathlib import Path
+
 from typing import Dict
 
 from mindspeed_rl.config_cls.base_config import BaseConfig
-from mindspeed_rl.datasets.templates import TEMPLATES_DIR
+
+
+cur_file_dir = Path(__file__).absolute().parent
+TEMPLATES_DIR = os.path.join(cur_file_dir.parent.parent, "configs/templates.json")
 
 
 class MegatronConfig(BaseConfig):
@@ -62,6 +68,8 @@ class MegatronConfig(BaseConfig):
     save_interval: Interval for saving models (default: None)
     no_load_optim: Whether to skip loading optimizer (default: None)
     no_load_rng: Whether to skip loading RNG state (default: None)
+    no_save_optim: Whether to skip saving optimizer (default: None)
+    no_save_rng: Whether to skip saving RNG state (default: None)
     bf16: Whether to use BF16 (default: False)
     use_distributed_optimizer: Use distributed optimizer (default: False)
     is_instruction_dataset: Whether the dataset is instruction-based (default: False)
@@ -71,7 +79,7 @@ class MegatronConfig(BaseConfig):
     no_shuffle: Whether to shuffle the dataset (default: False)
     stage: Stage of the model (default: None)
     sequence_parallel: Whether to use sequence parallelism (default: False)
-    micro_batch_size: Micro batch size for actor rollout (default: 1)
+    micro_batch_size: Micro batch size for actor (default: 1)
     tensor_model_parallel_size: Size of tensor model parallelism (default: 1)
     pipeline_model_parallel_size: Size of pipeline model parallelism (default: 1)
     expert_model_parallel_size: Degree of expert model parallelism (default: 1)
@@ -181,6 +189,8 @@ class MegatronConfig(BaseConfig):
         self.save_interval = None
         self.no_load_optim = None
         self.no_load_rng = None
+        self.no_save_optim = None
+        self.no_save_rng = None
         self.is_instruction_dataset = False
         self.is_pairwise_dataset = False
         self.variable_seq_lengths = False

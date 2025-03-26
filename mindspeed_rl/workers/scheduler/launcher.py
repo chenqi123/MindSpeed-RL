@@ -19,7 +19,9 @@ launch remote worker task:
 """
 
 from types import ModuleType
-from typing import Type, Dict, Callable
+from typing import Type, Dict, Callable, Tuple, List, Optional
+from dataclasses import dataclass
+import acl
 
 import ray
 from ray.util.placement_group import PlacementGroup
@@ -27,7 +29,8 @@ from ray.util.scheduling_strategies import PlacementGroupSchedulingStrategy
 
 from mindspeed_rl.config_cls.megatron_config import MegatronConfig
 from mindspeed_rl.config_cls.rl_config import RLConfig
-from mindspeed_rl.config_cls.vllm_config import vLLMConfig
+from mindspeed_rl.config_cls.generate_config import GenerateConfig
+from mindspeed_rl.utils.tokenizer import BaseTokenizer
 from mindspeed_rl.workers.base_worker import BaseWorker
 from mindspeed_rl.workers.actor_hybrid_worker import ActorHybridWorker
 from mindspeed_rl.workers.reference_woker import ReferenceWorker
@@ -51,8 +54,102 @@ def get_rl_resource_by_worker_type(rl_config: RLConfig, worker: Type[BaseWorker]
 def get_npu_deployment(rl_config: RLConfig, worker: Type[BaseWorker]):
     resource = get_rl_resource_by_worker_type(rl_config, worker)
     if resource is None:
-        return 1
+        return 0
     return resource.num_npus
+
+
+def get_device_information(num_npus: int) \
+        -> Tuple[int, int]:
+    try:
+        num_devices_per_node, ret = acl.rt.get_device_count()
+        if ret != 0:
+            num_devices_per_node = 8
+    except Exception:
+        num_devices_per_node = 8
+
+    if num_devices_per_node > num_npus:
+        num_devices_per_node = num_npus
+
+    return (num_devices_per_node,
+            (num_npus + num_devices_per_node - 1) // num_devices_per_node)
+
+
+def construct_placement_groups(num_npus, num_devices_per_node, num_nodes) \
+        -> List[PlacementGroup]:
+    """
+    构造ray placement group
+
+    构造原则：
+        1 基于节点连续分配资源
+        2 共置情形，相同rank索引使用相同placement group索引
+        3 STRICT_PACK部署策略，强制一个placement group部署在同一节点上
+        4 默认运行环境CPU有192核，NPU卡数量为8/16，允许NPU:CPU为1:8
+    """
+    placement_groups = []
+    # default cpu 192 cores, npu 8/16
+    default_cpu_per_npu = 8
+    for index in range(num_nodes):
+        if (num_npus % num_devices_per_node != 0 and
+                index == num_nodes - 1):
+            bundles = [{"NPU": 1, "CPU": default_cpu_per_npu}
+                       for _ in range(num_npus % num_devices_per_node)]
+        else:
+            bundles = [{"NPU": 1, "CPU": default_cpu_per_npu}
+                       for _ in range(num_devices_per_node)]
+
+        placement_group = ray.util.placement_group(bundles, strategy="STRICT_PACK")
+        ray.get(placement_group.ready())
+        placement_groups.append(placement_group)
+
+    return placement_groups
+
+
+def validate_colocate_config(rl_config):
+    """
+    校验共置配置
+
+    校验规则：
+        1 如果设置colocate_actor_ref
+          必须ActorHybridWorker和ReferenceWorker的num_npus相等
+        2 如果设置colocate_all_models
+          必须ActorHybridWorker和ReferenceWorker和RewardWorker的num_npus相等
+
+    检验结果失败：
+        程序不再继续执行
+    """
+    actor_num_npus = get_npu_deployment(rl_config, ActorHybridWorker)
+    ref_num_npus = get_npu_deployment(rl_config, ReferenceWorker)
+    reward_num_npus = get_npu_deployment(rl_config, RewardWorker)
+
+    if rl_config.colocate_actor_ref:
+        if actor_num_npus != ref_num_npus:
+            raise ValueError(f"num_npus must be the same when colocate actor and ref model.")
+
+    # if colocate all models, must set num_npus the same value
+    if rl_config.colocate_all_models:
+        if actor_num_npus != ref_num_npus or actor_num_npus != reward_num_npus:
+            raise ValueError(f"num_npus must be the same when colocate all models.")
+
+
+def get_colocate_placement_group(rl_config) -> Optional[PlacementGroup]:
+    validate_colocate_config(rl_config)
+    # if colocate models, use the same placement group bundle index
+    if rl_config.colocate_all_models or rl_config.colocate_actor_ref:
+        num_npus = get_npu_deployment(rl_config, ActorHybridWorker)
+        num_devices_per_node, num_nodes = get_device_information(num_npus)
+        return construct_placement_groups(num_npus, num_devices_per_node, num_nodes)
+
+    return None
+
+
+@dataclass
+class ActorHandlerParams:
+    placement_group: PlacementGroup
+    world_size: int
+    rank_index: int
+    bundle_index: int
+    master_addr: str
+    master_port: int
 
 
 class RayActorGroup:
@@ -64,18 +161,11 @@ class RayActorGroup:
             rl_config: RLConfig,
             model_provider: Callable,
             initialize_func: Callable,
-            parallel_state: ModuleType,
-            get_model: Callable = None,
-            get_megatron_optimizer: Callable = None,
-            get_optimizer_param_scheduler: Callable = None,
-            load_checkpoint: Callable = None,
-            save_checkpoint: Callable = None,
-            get_args: Callable = None,
-            get_tokenizer: Callable = None,
-            get_forward_backward_func: Callable = None,
-            generate_config: vLLMConfig = None,
+            tokenizer: BaseTokenizer = None,
+            generate_config: GenerateConfig = None,
             resources: Dict[str, float] = None,
             num_resources_per_node: int = None,
+            get_megatron_module: Callable = None,
             **kwargs
     ):
         """
@@ -89,15 +179,7 @@ class RayActorGroup:
         rl_config           : reinforcement learning config data
         model_provider      : model provider function
         initialize_func     : model initialization function
-        parallel_state      : parallel state of actor
-        get_model           : model getter
-        get_megatron_optimizer          : model megatron optimizer
-        get_optimizer_param_scheduler   : model optimizer
-        load_checkpoint     : model checkpoint load function
-        save_checkpoint     : model checkpoint save function
-        get_args            : model args getter
-        get_tokenizer       : model tokenizer getter
-        get_forward_backward_func       : model forward backward function
+        tokenizer           : tokenizer
         generate_config     : vllm config data
         resources           : user defined ray resource
         num_resources_per_node  : number of resources per node
@@ -109,21 +191,16 @@ class RayActorGroup:
         self.generate_config = generate_config
         self.model_provider = model_provider
         self.initialize_func = initialize_func
-        self.parallel_state = parallel_state
-        self.get_model = get_model
-        self.get_megatron_optimizer = get_megatron_optimizer
-        self.get_optimizer_param_scheduler = get_optimizer_param_scheduler
-        self.load_checkpoint = load_checkpoint
-        self.save_checkpoint = save_checkpoint
-        self.get_args = get_args
-        self.get_tokenizer = get_tokenizer
-        self.get_forward_backward_func = get_forward_backward_func
+        self.tokenizer = tokenizer
+        self.get_megatron_module = get_megatron_module
         self.kwargs = kwargs
         self.num_npus = get_npu_deployment(rl_config, worker)
         self.resources = resources
         self.num_resources_per_node = num_resources_per_node
         self.actor_handlers = []
         self.temp_actor_ref_objs = []
+        self.num_devices_per_node, self.num_nodes = (
+            get_device_information(self.num_npus))
         self.initialize_actor_handlers(placement_group)
 
     def initialize_actor_handlers(self, placement_group):
@@ -137,26 +214,22 @@ class RayActorGroup:
     def get_placement_group(self, placement_group: PlacementGroup = None) -> PlacementGroup:
         if placement_group is not None:
             return placement_group
+        return construct_placement_groups(self.num_npus, self.num_devices_per_node, self.num_nodes)
 
-        bundles = [{"NPU": 1, "CPU": 1} for _ in range(self.num_npus)]
-        placement_group = ray.util.placement_group(bundles, strategy="PACK")
-        ray.get(placement_group.ready())
-        return placement_group
-
-    def create_actor_handlers(self, placement_group, world_size, rank_index, master_addr, master_port) \
+    def create_actor_handlers(self, param: ActorHandlerParams) \
             -> ray.actor.ActorHandle:
         runtime_env = {
             "env_vars": {
-                "MASTER_ADDR": master_addr if master_addr else "localhost",
-                "MASTER_PORT": str(master_port) if master_port else "",
-                "WORLD_SIZE": str(world_size),
-                "RANK": str(rank_index),
+                "MASTER_ADDR": param.master_addr if param.master_addr else "localhost",
+                "MASTER_PORT": str(param.master_port) if param.master_port else "",
+                "WORLD_SIZE": str(param.world_size),
+                "RANK": str(param.rank_index),
             }
         }
         return self.worker.options(
             scheduling_strategy=PlacementGroupSchedulingStrategy(
-                placement_group=placement_group,
-                placement_group_bundle_index=rank_index
+                placement_group=param.placement_group,
+                placement_group_bundle_index=param.bundle_index
             ),
             runtime_env=runtime_env
         ).remote(
@@ -164,30 +237,33 @@ class RayActorGroup:
             self.rl_config,
             self.generate_config,
             model_provider=self.model_provider,
+            get_megatron_module=self.get_megatron_module,
             initialize_func=self.initialize_func,
-            parallel_state=self.parallel_state,
-            get_model=self.get_model,
-            get_megatron_optimizer=self.get_megatron_optimizer,
-            get_optimizer_param_scheduler=self.get_optimizer_param_scheduler,
-            load_checkpoint=self.load_checkpoint,
-            save_checkpoint=self.save_checkpoint,
-            get_args=self.get_args,
-            get_tokenizer=self.get_tokenizer,
-            get_forward_backward_func=self.get_forward_backward_func,
+            tokenizer=self.tokenizer,
             **self.kwargs
         )
 
     def build_master_actor(self, placement_group, world_size) -> ray.actor.ActorHandle:
         actor_handle = self.create_actor_handlers(
-            placement_group, world_size, 0, None, None)
+            ActorHandlerParams(placement_group[0], world_size, 0, 0, None, None))
         self.actor_handlers.append(actor_handle)
         return actor_handle
 
     def build_worker_actor(self, master_handler, placement_group, world_size) -> None:
         master_addr, master_port = ray.get(master_handler.get_master_addr_port.remote())
-        for rank in range(1, world_size):
+        # set first node device
+        for rank in range(1, self.num_devices_per_node):
             self.actor_handlers.append(self.create_actor_handlers(
-                placement_group, world_size, rank, master_addr, master_port))
+                ActorHandlerParams(placement_group[0], world_size, rank,
+                                   rank, master_addr, master_port)))
+        # set other node device
+        rank_index = self.num_devices_per_node - 1
+        for node_index in range(1, self.num_nodes):
+            for bundle_index in range(0, self.num_devices_per_node):
+                rank_index += 1
+                self.actor_handlers.append(self.create_actor_handlers(
+                    ActorHandlerParams(placement_group[node_index], world_size, rank_index,
+                                       bundle_index, master_addr, master_port)))
 
     def execute_async_command(self, method_name: str, *args, **kwargs):
         ray_objs = []
@@ -208,8 +284,7 @@ class RayActorGroup:
             ray.get(actor.init_transfer_dock.remote(transfer_dock))
 
     def wait_all_ref_objs_run_over(self):
-        for ref_obj in self.temp_actor_ref_objs:
-            ray.get(ref_obj)
+        ray.get(self.temp_actor_ref_objs)
         self.temp_actor_ref_objs.clear()
 
     def get_iteration(self):
@@ -242,7 +317,7 @@ class RayActorGroup:
     def save_checkpoint(self, iteration):
         actor_train_objs = []
         for actor in self.actor_handlers:
-            actor_train_objs.append(actor.save_checkpoint.remote(iteration))
+            actor_train_objs.append(actor.save_ckpt.remote(iteration))
         return ray.get(actor_train_objs)
 
     def initialize(self):

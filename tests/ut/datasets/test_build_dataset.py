@@ -4,7 +4,7 @@
 from megatron.core import parallel_state
 
 from mindspeed_rl import get_tokenizer, build_train_valid_test_datasets
-from mindspeed_rl import InstructionDataset, DataLoader
+from mindspeed_rl import InstructionDataset, InstructionDataLoader
 
 from tests.test_tools.dist_test import DistributedTest
 
@@ -26,8 +26,8 @@ class TestBuildTrainValidTestDataset(DistributedTest):
             dataset_cls=InstructionDataset,
             tokenizer=hf_tokenizer,
             parallel_state=parallel_state,
-            full_shuffle_index=False,
-            get_item_in_order=False,
+            full_shuffle_instruction_dataset=False,
+            no_shuffle=False,
             reset_position_ids=False,
             prompt_type='llama2',
             prompt_type_path='./configs/templates.json',
@@ -35,7 +35,7 @@ class TestBuildTrainValidTestDataset(DistributedTest):
             extra_param=None
         )
 
-        train_dl = DataLoader(
+        train_dl = InstructionDataLoader(
             dataset=train_ds,
             parallel_state=parallel_state,
             tokenizer=None,
@@ -68,8 +68,8 @@ class TestBuildTrainValidTestDataset(DistributedTest):
             dataset_cls=InstructionDataset,
             tokenizer=hf_tokenizer,
             parallel_state=parallel_state,
-            full_shuffle_index=False,
-            get_item_in_order=False,
+            full_shuffle_instruction_dataset=False,
+            no_shuffle=False,
             reset_position_ids=True,
             prompt_type='llama2',
             prompt_type_path='./configs/templates.json',
@@ -77,7 +77,7 @@ class TestBuildTrainValidTestDataset(DistributedTest):
             extra_param=None
         )
 
-        train_dl = DataLoader(
+        train_dl = InstructionDataLoader(
             dataset=train_ds,
             parallel_state=parallel_state,
             tokenizer=None,

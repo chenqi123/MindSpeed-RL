@@ -1,12 +1,27 @@
 # Copyright (c) 2025, HUAWEI CORPORATION. All rights reserved.
+# Copyright (c) 2025, NVIDIA CORPORATION. All rights reserved.
+
 import os
+import sys
+
+import time
 import random
 from typing import Dict, List
 
+import omegaconf
 import numpy as np
 import torch
 import torch_npu
 from torch import Tensor
+
+
+def synchronize_time():
+    """Synchronize training start time across all distributed processes."""
+    cur_time = time.time()
+    start_time_tensor = torch.tensor([cur_time], dtype=torch.float, device='cuda')
+    torch.distributed.all_reduce(start_time_tensor, op=torch.distributed.ReduceOp.MIN)
+    min_time = time.asctime(time.localtime(start_time_tensor.item()))
+    return min_time
 
 
 def generate_position_ids(input_ids: Tensor):
@@ -28,6 +43,40 @@ def generate_mask(data_pad: Tensor, seq_lengths: Tensor):
             seq_mask[-seq_pad_length:] = 0
         seq_masks.append(seq_mask.numpy().tolist())
     return torch.tensor(seq_masks, dtype=torch.int64)
+
+
+def get_tune_attention_mask(attention_mask_1d, reset_attention_mask=True, tokenizer_padding_side="right"):
+    """
+    Generate the final attention mask based on the input parameters and attention mask.
+
+    Args:
+        reset_attention_mask: Indicating whether to reset the attention mask.
+        tokenizer_padding_side: Indicating the padding direction of the tokenizer, which can be "left" or "right".
+        attention_mask_1d: A 1D attention mask tensor.
+
+    Returns:
+        The final attention mask tensor.
+    """
+    micro_batch_size, seq_length = attention_mask_1d.size()
+    if reset_attention_mask:
+        att_mask_batch = micro_batch_size
+    else:
+        att_mask_batch = 1
+
+    if tokenizer_padding_side == "left":
+        attention_mask = torch.tril(
+            torch.ones(seq_length, seq_length, device=attention_mask_1d.device, dtype=torch.bool)).view(1, 1,
+                                                                                                        seq_length,
+                                                                                                        seq_length)
+        attention_mask_tran = attention_mask_1d.view(seq_length, 1, -1)
+        attention_mask = attention_mask.masked_fill((attention_mask_tran < 0.5).view(-1, 1, 1, seq_length), value=0)
+    else:
+        attention_mask = torch.tril(torch.ones(
+            (att_mask_batch, seq_length, seq_length), device=attention_mask_1d.device)).view(
+            att_mask_batch, 1, seq_length, seq_length)
+    attention_mask = attention_mask.masked_fill((attention_mask_1d < 0.5).view(-1, 1, 1, seq_length), value=0)
+    attention_mask = (attention_mask < 0.5)
+    return attention_mask
 
 
 def append_to_dict(data: Dict, new_data: Dict):
@@ -114,6 +163,47 @@ def get_batch_metrices_mean(metrics_list: List[Dict]) -> Dict[str, Tensor]:
     return metrics_mean
 
 
+def metrics_post_processing(metrics) -> Dict[str, Tensor]:
+    """
+    Calculate the mean of each metric across a list of metric dictionaries.
+
+    Args:
+        metrics_list: A list of dictionaries, where each dictionary contains metrics as key-value pairs.
+
+    Returns:
+        metrics_mean: A dictionary where each key is a metric name and 
+                      each value is the mean of that metric across all batches.
+    """
+    new_metrics = {}
+    for key, value in metrics.metric.items():
+        if "timing" in key:
+            if isinstance(value, list):
+                new_metrics[key] = metrics.compute_max(key, value) - metrics.compute_min(key, value)
+            else:
+                new_metrics[key] = value
+
+        elif isinstance(value, list):
+            new_metrics[key] = metrics.compute_mean(key, value)
+        else:
+            new_metrics[key] = value
+    return new_metrics
+
+
+def compute_tps(kwargs, metrics_result, gbs, time):
+    
+    actor_resource = kwargs.get('actor_resource', {})
+    reference_resource = kwargs.get('reference_resource', {})
+    reward_resource = kwargs.get('reward_resource', None)
+
+    actor_npus = actor_resource.get('num_npus', 0)
+    reference_npus = reference_resource.get('num_npus', 0)
+    reward_npus = reward_resource.get('num_npus', 0) if reward_resource is not None else 0
+
+    world_size = actor_npus + reference_npus + reward_npus
+    tps = (metrics_result['response_length/mean'] + metrics_result['prompt_length/mean']) * gbs / world_size / time
+    return tps
+
+
 def seed_all(seed=1234):
     random.seed(seed)
     os.environ['PYTHONHASHSEED'] = str(seed)
@@ -123,3 +213,20 @@ def seed_all(seed=1234):
 
     torch_npu.npu.manual_seed_all(seed)
     torch_npu.npu.manual_seed(seed)
+
+
+def parse_args_from_config(config):
+    # model configs
+    # Parsing utils parameters.
+    for key, value in config.items():  # config is transformed into a dict
+        if isinstance(value, omegaconf.listconfig.ListConfig):
+            sys.argv.append(f"--{key.replace('_', '-')}")
+            for i in value:
+                sys.argv.append(f"{i}")
+        elif isinstance(value, bool):
+            if value:
+                sys.argv.append(f"--{key.replace('_', '-')}")
+        elif value is None:
+            continue
+        else:
+            sys.argv.append(f"--{key.replace('_', '-')}={value}")

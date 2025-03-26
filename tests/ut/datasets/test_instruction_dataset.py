@@ -4,7 +4,7 @@
 import numpy as np
 
 from mindspeed_rl import get_tokenizer
-from mindspeed_rl import InstructionDataset, DataLoader
+from mindspeed_rl import InstructionDataset, InstructionDataLoader
 
 from tests.test_tools.dist_test import DistributedTest
 
@@ -33,14 +33,14 @@ class TestInstructionDataset(DistributedTest):
             documents=documents,
             seed=42,
             extra_param=None,
-            full_shuffle_index=False,
-            get_item_in_order=False,
+            full_shuffle_instruction_dataset=False,
+            no_shuffle=False,
             reset_position_ids=False,
             prompt_type='llama2',
             prompt_type_path='./configs/templates.json'
         )
 
-        dataloader = DataLoader(
+        dataloader = InstructionDataLoader(
             dataset=dataset,
             parallel_state=parallel_state,
             tokenizer=None,
@@ -80,15 +80,15 @@ class TestInstructionDataset(DistributedTest):
             documents=documents,
             seed=42,
             extra_param=None,
-            full_shuffle_index=False,
-            get_item_in_order=False,
+            full_shuffle_instruction_dataset=False,
+            no_shuffle=False,
             reset_position_ids=True,
             prompt_type='llama2',
             prompt_type_path='./configs/templates.json',
         )
 
 
-        dataloader = DataLoader(
+        dataloader = InstructionDataLoader(
             dataset=dataset,
             parallel_state=parallel_state,
             tokenizer=None,
