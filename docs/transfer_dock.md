@@ -24,7 +24,7 @@ TransferDock在LLM后训练系统中连接了推理框架与训练框架，扮�
 
 
 ### 具体实现
-TransferDock在实现时采用分层设计，基类TransferDock通过index+信号量进行异步并发操作，避免线程锁的引入，实现高性能读写；上层提供与RL算法耦合的PPOTransferDock、GRPOTransferDock等派生类，维护各个RL角色的生产/消费状态，为用户提供友好的数据读写接口，实现各个RL角色间的无阻塞读写。
+TransferDock在实现时采用分层设计，基类TransferDock通过index+信号量进行异步并发操作，避免线程锁的引入，实现高性能读写；上层提供与RL算法耦合的GRPOTransferDock派生类，维护各个RL角色的生产/消费状态，为用户提供友好的数据读写接口，实现各个RL角色间的无阻塞读写。
 
 ![TransferDock分层设计](../sources/images/transfer_dock/TransferDock_arch.png)
 
@@ -51,8 +51,15 @@ TransferDock在实现时采用分层设计，基类TransferDock通过index+信�
 
 ![TransferDock高并发读写](../sources/images/transfer_dock/TransferDock_high_concurrency.png)
 
+> 特别地，使能异步模式时需将`configs/XXX.yaml`中的blocking设置为false
 
-## 使用方法
+以`grpo_trainer_qwen25_7b.yaml`为例，line 74-75
+```yaml
+rl_config:
+  blocking: true # 设置为true，可开启异步模式以允许不同RL角色无阻塞启动
+```
+
+## 开发原理
 ### 初始化
 TransferDock在Trainer类中进行初始化，其引用作为参数传递给后训练过程中的各个Worker。
 
