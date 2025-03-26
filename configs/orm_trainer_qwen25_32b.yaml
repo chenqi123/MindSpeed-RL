@@ -40,10 +40,9 @@ reward:
   data_path: /data/for_dt/datasets/convert/orca_rlhf
   split: 12659,200,0
   log_interval: 1
-  save_interval: 1000
-  eval_interval: 1000
+  save_interval: 100
+  eval_interval: 100
   eval_iters: 0
-  group_query_attention: true
   no_gradient_accumulation_fusion: true
   no_masked_softmax_fusion: true
   use_distributed_optimizer: true
