@@ -32,6 +32,12 @@ class BaseConfig:
         '''Represent the model config as a string for easy reading'''
         return f"<{self.__class__.__name__} {vars(self)}>"
 
+    def __add__(self, other):
+        result = BaseConfig()
+        result.__dict__ = {**self.__dict__, **other.__dict__}
+        return result
+
+
     def items(self):
         return self.__dict__.items()
 

@@ -122,6 +122,7 @@ class MegatronConfig(BaseConfig):
     ddp_bucket_size: Bucket size for data-parallel communication (default: None)
     no_check_for_nan_in_loss_and_grad: no check for NaNs in loss and grad (default: False)
     overlap_grad_reduce: If set, overlap DDP grad reduce (default: False)
+    overlap_param_gather: If set, overlap DDP param gather (default: False)
     accumulate_allreduce_grads_in_fp32: Gradient accumulation and all-reduce in fp32 (default: False)
     pretrained_checkpoint: Directory containing a pretrained model checkp oint for finetuning (default: None)
     moe_router_topk: Number of experts to route to for each token (default: 2)
@@ -130,9 +131,13 @@ class MegatronConfig(BaseConfig):
          args.num_attention_heads if not provided (default: None)
     num_layer_list: a list of number of layers, seperated by comma; e.g., 4,4,4,4 (default: None)
     dataset_additional_keys: Additional keys need to be add from dataset (default: [])
+    use_deter_comp: Use deterministic computation mode (default: False)
 
     inference_parameters:
     use_kv_cache: Use kv cache to accelerate inference
+
+    log_parameters:
+    log_throughput: If set, calculate throughput per GPU (default: False)
     '''
 
     def __init__(self, training_config: Dict, model_config: Dict):
@@ -142,7 +147,6 @@ class MegatronConfig(BaseConfig):
         # Default values can still be defined if no config is provided
         self.use_mcore_models = False
         self.sequence_parallel = False
-        self.use_mc2 = False
         self.use_flash_attn = False
         self.use_rotary_position_embeddings = False
         self.use_fused_rmsnorm = False
@@ -161,6 +165,7 @@ class MegatronConfig(BaseConfig):
         self.num_query_groups = 1
         self.untie_embeddings_and_output_weights = False
 
+        self.log_throughput = False
         self.make_vocab_size_divisible_by = 128
         self.padded_vocab_size = None
         self.add_qkv_bias = False
@@ -242,8 +247,10 @@ class MegatronConfig(BaseConfig):
         self.ddp_bucket_size = None
         self.no_check_for_nan_in_loss_and_grad = False
         self.overlap_grad_reduce = False
+        self.overlap_param_gather = False
         self.accumulate_allreduce_grads_in_fp32 = False
         self.pretrained_checkpoint = None
+        self.use_deter_comp = False
 
         self.moe_router_topk = 2
         self.num_experts = None
