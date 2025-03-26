@@ -117,7 +117,7 @@ class MegatronStyleVllmWeightContainer:
         # For tp increase, train_tp * dp >= infer_tp, train_tp * dp % infer_tp == 0
         if self._tp_size < self._infer_tp_size:
             if (self._world_size // self._pp_size < self._infer_tp_size or
-                    (self._world_size // self._pp_size) % self._infer_tp_size != 0):
+                (self._world_size // self._pp_size) % self._infer_tp_size != 0):
                 raise ValueError(
                     f"Do not support split train tp size {self._tp_size} to infer tp size {self._infer_tp_size} "
                     f"with train dp size {(self._world_size // (self._tp_size * self._pp_size))}.")
@@ -276,8 +276,7 @@ class MegatronStyleVllmWeightContainer:
                 fc2_name = megatron_name.replace("linear_fc1", "linear_fc2")
                 megatron_param_fc1 = dict(true_megatron_model.named_parameters())[megatron_name]
                 megatron_param_fc2 = dict(true_megatron_model.named_parameters())[fc2_name]
-                if megatron_param_fc1.shape[0] * megatron_param_fc1.shape[1] != megatron_param_fc2.shape[0] * \
-                        megatron_param_fc2.shape[1] * 2:
+                if megatron_param_fc1.shape[0] * megatron_param_fc1.shape[1] != megatron_param_fc2.shape[0] * megatron_param_fc2.shape[1] * 2:
                     raise ValueError("Only implemented for Llama model which linear_fc1 contains gate and up params.")
         for hf_name, megatron_name in name_pairs:
             megatron_param = dict(true_megatron_model.named_parameters())[megatron_name]
