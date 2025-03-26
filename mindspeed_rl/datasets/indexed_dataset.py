@@ -1,4 +1,5 @@
 # coding=utf-8
+# Copyright (c) Facebook; Inc. and its affiliates
 # Copyright (c) 2025, HUAWEI CORPORATION. All rights reserved.
 
 import os
@@ -7,7 +8,7 @@ import struct
 import glob
 import re
 from enum import Enum
-from functools import lru_cache
+from functools import lru_cache, reduce
 from abc import ABC, abstractmethod
 from itertools import accumulate
 from types import TracebackType
@@ -19,7 +20,7 @@ import numpy
 _INDEX_HEADER = b"MMIDIDX\x00\x00"
 
 
-def get_packed_indexed_dataset(data_prefix: str):
+def get_packed_indexed_dataset(data_prefix: str, max_len: Optional[int] = None):
     index_dataset_name = f"{data_prefix}_packed_*_document*"
     names = glob.glob(index_dataset_name)
     template = f"{data_prefix}_packed_(.*)_document(.*)"
@@ -29,7 +30,7 @@ def get_packed_indexed_dataset(data_prefix: str):
         all_field.add(fields.group(1))
     packed_dataset = dict()
     for field in all_field:
-        packed_dataset[field] = IndexedDataset(f"{data_prefix}_packed_{field}_document")
+        packed_dataset[field] = IndexedDataset(f"{data_prefix}_packed_{field}_document", max_len)
 
     combine_dataset = CombinedDataset(packed_dataset)
     return combine_dataset
@@ -49,6 +50,7 @@ class IndexedDataset(torch.utils.data.Dataset):
     def __init__(
             self,
             path_prefix: str,
+            max_len: Optional[int] = None,
             multimodal: bool = False,
             mmap: bool = True,
     ) -> None:
@@ -56,6 +58,7 @@ class IndexedDataset(torch.utils.data.Dataset):
         self.path_prefix = None
         self.multimodal = None
         self.mmap = None
+        self.max_len = max_len
 
         self.index = None
         self.bin_reader = None
@@ -93,7 +96,7 @@ class IndexedDataset(torch.utils.data.Dataset):
         else:
             self.bin_reader = _FileBinReader(bin_path)
 
-        self.index = _IndexReader(idx_path, self.multimodal)
+        self.index = _IndexReader(idx_path, self.multimodal, self.max_len)
 
     def __getstate__(self) -> Tuple[str, bool, bool]:
         """Get the state during pickling
@@ -231,6 +234,12 @@ class IndexedDataset(torch.utils.data.Dataset):
         """
         self.index.document_indices = document_indices
 
+    def get_filter_mask(self):
+        return self.index.get_filter_mask()
+
+    def do_filter(self, mask):
+        self.index.do_filter(mask)
+
     @property
     def sequence_modes(self) -> numpy.ndarray:
         """Get the sequence modes
@@ -262,6 +271,12 @@ class CombinedDataset(torch.utils.data.Dataset):
 
     def __init__(self, datasets: dict):
         # check input dataset info
+        filter_masks = [dataset.get_filter_mask() for dataset in datasets.values()]
+        if filter_masks[0] is not None:
+            result_mask = reduce(numpy.logical_and, filter_masks)
+            for dataset in datasets.values():
+                dataset.do_filter(result_mask)
+
         self.length = len(list(datasets.values())[0])
         for dataset in datasets.values():
             if len(dataset) != self.length:
@@ -471,8 +486,7 @@ class _IndexReader(object):
         multimodal (bool): Whether the dataset is multimodal
     """
 
-    def __init__(self, idx_path: str, multimodal: bool) -> None:
-
+    def __init__(self, idx_path: str, multimodal: bool, max_len: Optional[int] = None) -> None:
         with open(idx_path, "rb") as stream:
             header = stream.read(9)
             if header != _INDEX_HEADER:
@@ -524,6 +538,10 @@ class _IndexReader(object):
                        + self.document_indices.nbytes,
             )
 
+        self.filter_mask = None
+        if max_len is not None:
+            self.filter_mask = self.sequence_lengths < max_len
+
         if self.sequence_lengths.shape[0] != len(self) or self.sequence_lengths.shape[0] != self.sequence_count \
                 or self.sequence_lengths.shape[0] != self.document_indices[-1]:
             raise ValueError("sequence_lengths is error")
@@ -557,6 +575,17 @@ class _IndexReader(object):
             self.sequence_lengths[idx],
             self.sequence_modes[idx] if self.sequence_modes is not None else None,
         )
+
+    def get_filter_mask(self):
+        return self.filter_mask
+
+    def do_filter(self, mask):
+        self.sequence_lengths = self.sequence_lengths[mask]
+        self.sequence_pointers = self.sequence_pointers[mask]
+        self.sequence_count = len(self.sequence_lengths)
+        self.sequence_modes = self.sequence_modes[mask] if self.sequence_modes else None
+        self.document_indices = numpy.arange(self.sequence_count + 1)
+        del self.filter_mask
 
 
 class BufferWriter:

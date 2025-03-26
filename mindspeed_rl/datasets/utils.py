@@ -103,7 +103,8 @@ def _build_index_mappings(
         num_samples: int,
         seed,
         full_shuffle_instruction_dataset,
-        parallel_state
+        parallel_state,
+        dataset_len: int
 ):
     """
     - `shuffle_index` is [num_epoch * len(self.mtf)]

@@ -45,7 +45,8 @@ class PromptDataset(BaseDataset):
         self.args = extra_param
 
         if self.is_packed_data:
-            self.res_dataset = get_packed_indexed_dataset(data_prefix=self.data_prefix)
+            self.res_dataset = get_packed_indexed_dataset(data_prefix=self.data_prefix,
+                                                          max_len=extra_param.max_prompt_length)
             self.shuffle_index = _build_index_mappings(name=name,
                                                        data_prefix=self.data_prefix,
                                                        start_index=documents[0],
@@ -53,7 +54,8 @@ class PromptDataset(BaseDataset):
                                                        num_samples=self.num_samples,
                                                        seed=seed,
                                                        full_shuffle_instruction_dataset=full_shuffle_instruction_dataset,
-                                                       parallel_state=None)
+                                                       parallel_state=None,
+                                                       dataset_len=len(self.res_dataset))
             dataset_type = "Prompt_DS_Packed"
         else:
             raise NotImplementedError('non packed data are not supported yet.')
@@ -62,7 +64,6 @@ class PromptDataset(BaseDataset):
 
     def __getitem__(self, index):
         doc_idx = self.shuffle_index[index]
-
         item = self.res_dataset[doc_idx]
         return self._cut_instruction_token(item, np.int64)
 
