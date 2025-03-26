@@ -16,7 +16,6 @@ reward:
   variable_seq_lengths: false
   no_save_optim: true
   no_save_rng: true
-  no_shuffle: true
   stage: orm
   prompt_type: qwen
   load_checkpoint_loosely: true
