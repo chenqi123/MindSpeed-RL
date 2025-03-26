@@ -30,7 +30,7 @@ wget https://huggingface.co/datasets/Intel/orca_dpo_pairs/blob/main/orca_rlhf.js
 cd ..
 ```
 
-使用MindSpeed-LLM仓库中的preprocess_data.sh对数据进行预处理
+使用MindSpeed-RL仓库中的preprocess_data.sh对数据进行预处理
 
 ```shell
 bash examples/data/preprocess_data.sh alpaca_reward
