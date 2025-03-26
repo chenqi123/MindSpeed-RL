@@ -1,4 +1,6 @@
 # Copyright (c) 2025, HUAWEI CORPORATION. All rights reserved.
+
+
 def validate_rl_args(actor_config, ref_config, reward_config, rl_config, generate_config):
     # 校验序列长度与模型最大长度
     if generate_config.max_model_len < actor_config.seq_length:
