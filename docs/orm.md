@@ -92,6 +92,7 @@ bash examples/ckpt/ckpt_convert_qwen25_hf2mcore_orm.sh
 - GLOO_SOCKET_IFNAME 本机IP对应的网卡名
 - TP_SOCKET_IFNAME，HCCL_SOCKET_IFNAME 可与 GLOO_SOCKET_IFNAME 配置成一样的
 
+### 配置
 
 在脚本内需要根据真实环境配置
 - tokenizer_name_or_path 需配置为 tokenizer对应路径
