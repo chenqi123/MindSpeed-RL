@@ -55,7 +55,6 @@ reward:
   use_rotary_position_embeddings: false
   rope_scaling_factor: 1.0
   rotary_percent: 1.0
-  use_kv_cache: False
   pad_to_multiple_of: 8
   load: ./ckpt
   save: ./ckpt
