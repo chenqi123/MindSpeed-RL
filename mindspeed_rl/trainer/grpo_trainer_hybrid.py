@@ -6,6 +6,7 @@ import torch
 from codetiming import Timer
 from torch.utils.data import DataLoader
 
+from mindspeed_rl.utils.tokenizer import BaseTokenizer
 from mindspeed_rl.workers.rule_reward import RuleReward
 from mindspeed_rl.trainer.base import RayBaseTrainer
 from mindspeed_rl.trainer.utils.transfer_dock import GRPOTransferDock
@@ -13,7 +14,7 @@ from mindspeed_rl.trainer.utils.compute_utils import compute_advantage, compute_
 from mindspeed_rl.workers.scheduler.launcher import RayActorGroup
 from mindspeed_rl.utils.loggers import Loggers
 from mindspeed_rl.utils.metrics import Metric
-from mindspeed_rl.utils.utils import get_batch_metrices_mean, get_batch_metrices_mean_
+from mindspeed_rl.utils.utils import metrics_post_processing, compute_tps
 
 
 class RayGRPOTrainer(RayBaseTrainer):
@@ -54,7 +55,7 @@ class RayGRPOTrainer(RayBaseTrainer):
             global_batch_size: int = 32,
             micro_batch_size: int = 1,
             n_samples_per_prompt: int = 1,
-            tokenizer_name_or_path: str = None,
+            tokenizer: BaseTokenizer = None,
             dataset_additional_keys: List[str] = None,
             blocking: bool = False,
             num_cpus_for_local_task: float = 0.1,
@@ -74,7 +75,7 @@ class RayGRPOTrainer(RayBaseTrainer):
             global_batch_size=global_batch_size,
             micro_batch_size=micro_batch_size,
             n_samples_per_prompt=n_samples_per_prompt,
-            tokenizer_name_or_path=tokenizer_name_or_path,
+            tokenizer=tokenizer,
             dataset_additional_keys=dataset_additional_keys,
             blocking=blocking,
             num_cpus_for_local_task=num_cpus_for_local_task,
@@ -84,6 +85,7 @@ class RayGRPOTrainer(RayBaseTrainer):
         self.transfer_dock = None
         self.metrics = Metric()
         self.transfer_dock_init()
+        self.kwargs = kwargs
 
     def transfer_dock_init(self):
         self.transfer_dock = GRPOTransferDock.remote(self.global_batch_size, self.metrics, addition_columns=self.dataset_additional_keys)
@@ -105,6 +107,11 @@ class RayGRPOTrainer(RayBaseTrainer):
         data_iters = iter(data_loader)
 
         iteration = self.actor_worker.get_iteration()
+
+        if self.blocking:
+            logger.info('sync start grpo training at iteration: {}/{} ...'.format(iteration, self.train_iters))
+        else:
+            logger.info('async start grpo training at iteration: {}/{} ...'.format(iteration, self.train_iters))
 
         while iteration < self.train_iters:
 
@@ -162,13 +169,16 @@ class RayGRPOTrainer(RayBaseTrainer):
                 # collect metrics
                 grpo_data_metrics = compute_grpo_data_metrics(self.transfer_dock,
                                                               self.global_batch_size,
-                                                              self.tokenizer_name_or_path)
+                                                              self.tokenizer)
                 metrics_result = ray.get(self.transfer_dock.get_metrics.remote())
 
-            metrics_result = get_batch_metrices_mean_(metrics_result)
+            metrics_result = metrics_post_processing(metrics_result)
+            tps = compute_tps(self.kwargs, grpo_data_metrics, self.global_batch_size, all_timer.last)
+
             metrics.update(value=grpo_data_metrics)
             metrics.update(value=metrics_result)
             metrics.update("timing/all", all_timer.last)
+            metrics.update("tokens/p/s", tps)
             iteration += 1
             logger.info(metrics.metric, iteration, self.train_iters)
             if self.tensorboard is not None:
@@ -179,6 +189,8 @@ class RayGRPOTrainer(RayBaseTrainer):
             if iteration % self.save_interval == 0:
                 self.save_checkpoint(iteration)
 
+        logger.info('after grpo training is done')
+
     def compute_advantage(self, blocking=False):
         compute_advantage_ref = compute_advantage.options(num_cpus=self.num_cpus_for_local_task).remote(
             self.transfer_dock,
@@ -186,7 +198,7 @@ class RayGRPOTrainer(RayBaseTrainer):
             self.lam,
             adv_estimator=self.adv_estimator,
             experience_count=self.micro_batch_size,
-            tokenizer_name_or_path=self.tokenizer_name_or_path,
+            tokenizer=self.tokenizer,
             n_samples_per_prompt=self.n_samples_per_prompt,
         )
         if blocking:
