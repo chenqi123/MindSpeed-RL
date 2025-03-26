@@ -27,7 +27,7 @@ config_name = sys.argv.pop(1)
 
 def preprocess(config):
     args = DataHandlerConfig(config)
-    validate_args(args)
+    validate_data_handler_config(args)
 
     if args.merge_group_keys is not None:
         merge_datasets(args)
