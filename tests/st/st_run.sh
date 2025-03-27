@@ -14,3 +14,5 @@ for script in $test_scripts; do
         exit 1
     fi
 done
+
+echo "st end"

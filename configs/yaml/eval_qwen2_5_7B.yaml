@@ -1,0 +1,17 @@
+eval_config:
+  model_path: your model path
+  task_data_path: ["your evaluation dataset path"]
+  task: "mmlu"
+  num_vllm_instances: 2
+  evaluation_batch_size: 1
+  instruction_template: ""
+  eval_language: "en"
+ 
+  # vllm
+  infer_tensor_parallel_size: 2
+  max_new_tokens: 1
+  seed: 1234
+  temperature: 0.5
+  top_p: 0.9
+  top_k: 5
+  repetition_penalty: 1.0

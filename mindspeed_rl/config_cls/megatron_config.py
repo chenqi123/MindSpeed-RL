@@ -13,7 +13,7 @@ TEMPLATES_DIR = os.path.join(cur_file_dir.parent.parent, "configs/templates.json
 
 
 class MegatronConfig(BaseConfig):
-    '''
+    """  
     Model configuration class.
     Initialize model configuration from the provided config dictionary.
     All instance attributes are initialized using the dictionary keys.
@@ -173,7 +173,7 @@ class MegatronConfig(BaseConfig):
 
     inference_parameters:
     use_kv_cache: Use kv cache to accelerate inference
-    '''
+    """
 
     def __init__(self, training_config: Dict, model_config: Dict):
         '''
