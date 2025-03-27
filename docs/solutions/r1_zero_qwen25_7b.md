@@ -7,7 +7,7 @@ R1-Zero模型是使用base模型，基于GPRO+规则奖励打分进行训练，�
 
 ## 复现效果
 ### 训练细节
-    我们使用Qwen-2.5-7B base模型在deepscaler数据集上训练，使用标准的格式奖励和准确性奖励，训练超参如下：
+    我们使用Qwen-2.5-7B base模型在orz数据集上训练，使用标准的格式奖励和准确性奖励，训练超参如下：
 |  迭代  | 学习率 |  gbs  |  采样数 | 温度 |  kl-coef | 输入长度 | 输出长度 | 规则奖励 | 奖励模型 |
 |:----:|:----:|:----:|:----:|:----:|:----:|:----:|:----:|:----:|:----:|
 | 280 | 5e-7 (cosine) |  64  |  8  |  0.8  |  0.0001  |  1024  |  2048  |  base_acc  | - |
@@ -39,67 +39,33 @@ R1-Zero模型是使用base模型，基于GPRO+规则奖励打分进行训练，�
 配置MindSpeed-RL基础环境以及准备代码，参考[安装指南](../install_guide.md)
 
 ## 模型选择
-* Qwen2.5-Math-7B
-我们先尝试了该模型，发现模型在初始prompt上对数学类问题的回复存在代码文字混用，中英文混杂的情况；当加了回复格式的约束指令后，没法引导出模型按`<think></think><answer></answer>`格式回复，且回复变得容易重复且难以读懂。
-
-* Qwen2.5-7B
+* Qwen2.5-7B [[**下载**]](https://huggingface.co/Qwen/Qwen2.5-7B)
 该模型指令遵从度高，有一定概率能引导模型输出`<think>...</think><answer>...$\boxed{}</answer>`格式回复，训练曲线符合预期，在评测集上提升较大。
 
 ### 权重转换
-在进行RL训练之前，模型需要从HuggingFace权重转换为megatron权重
+在进行RL训练之前，模型需要从HuggingFace权重转换为megatron权重，可参考[**权重转换部分**](../grpo.md)
 
 ```bash
 source /usr/local/Ascend/ascend-toolkit/set_env.sh
 
 # 设置需要的权重转换参数
 
-# actor使用TP2PP4
-python cli/convert_ckpt.py \
-       --use-mcore-models \
-       --model-type GPT \
-       --load-model-type hf \
-       --save-model-type mg \
-       --target-tensor-parallel-size 2 \                    <-- tp切分策略
-       --target-pipeline-parallel-size 4 \                  <-- pp切分策略
-       --add-qkv-bias \
-       --load-dir ./ckpt/qwen25-7B \                        <-- 加载hf权重的路径
-       --save-dir ./ckpt \                                  <-- 保存转换后权重的路径
-       --tokenizer-model ./ckpt/qwen25-7B/tokenizer.json \  <-- 分词器
-       --model-type-hf llama2 \
-       --params-dtype bf16 
+# actor使用TP8PP2，将脚本里改成TP8PP2配置
+# reference使用TP8PP1，将脚本里改成TP8PP2配置
+bash examples/ckpt/ckpt_convert_qwen25_hf2mcore.sh
 
-# reference使用TP4PP1
-python cli/convert_ckpt.py \
-       --use-mcore-models \
-       --model-type GPT \
-       --load-model-type hf \
-       --save-model-type mg \
-       --target-tensor-parallel-size 4 \                    <-- tp切分策略
-       --target-pipeline-parallel-size 1 \                  <-- pp切分策略
-       --add-qkv-bias \
-       --load-dir ./ckpt/qwen25-7B \                        <-- 加载hf权重的路径
-       --save-dir ./ckpt \                                   <-- 保存转换后权重的路径
-       --tokenizer-model ./ckpt/qwen25-7B/tokenizer.json \  <-- 分词器
-       --model-type-hf llama2 \
-       --params-dtype bf16 
+# 训练完后如需要转回HF格式
+bash examples/ckpt/ckpt_convert_qwen25_mcore2hf.sh
 ```
-
 
 ## 模板构造
 
-**Qwen2.5-Math-7B** [[**下载**]](https://huggingface.co/Qwen/Qwen2.5-Math-7B)
-
-* 本身指令遵从度低，仅使用官方系统模板，不做格式要求
-  ```
-  <|im_start|>system\nPlease reason step by step, and put your final answer within \\boxed{}.<|im_end|>\n<|im_start|>user\n{你真正的问题}<|im_end|>\n<|im_start|>assistant\n{模型真正的回答}
-  ```
-
-**Qwen2.5-7B** [[**下载**]](https://huggingface.co/Qwen/Qwen2.5-7B)
-
-* 需要编写prompt模板激发`<think>...</think><answer>...$\boxed{}</answer>`
+* R1-Zero复现需要在数据处理时加上prompt模板激发`<think>...</think><answer>...$\boxed{}</answer>`
   ```
   <|im_start|>system\nYou are a helpful assistant.<|im_end|>\n<|im_start|>user\nA conversation between User and Assistant. The user asks a question, and the Assistant solves it. The assistant first thinks about the reasoning process in the mind and then provides the user with the answer. The reasoning process and answer are enclosed within <think> </think> and <answer> </answer> tags, respectively, i.e., <think> reasoning process here </think><answer> answer here </answer>Put your final answer within \\boxed{}.\n{你真正的问题}<|im_end|>\n<|im_start|>assistant\n{模型真正的回答}
   ```
+
+* 以上为默认的qwen_r1模板，根据模型和数据的不同，用户可以在`configs/templates.json`添加自己的**自定义模板**
 
 
 ## 数据集
@@ -107,41 +73,17 @@ python cli/convert_ckpt.py \
 
 * [**Orz**](https://huggingface.co/datasets/pe-nlp/orz_math_57k)
 
-**Qwen2.5-Math-7B**
+### 数据预处理
+需要先配置数据处理的yaml文件(examples\datasets\r1_zero_qwen25_7b.yaml)
+自定义数据集需要设置--map-keys映射，或重写自定义handler；具体参考[**数据集处理部分**](../grpo.md)
 
-* 处理的时候默认使用qwen_math_r1的模板
-
-  ```
-  python ./preprocess_data.py \
-          --input ./dataset/orz/train-00000-of-00001.parquet \
-          --tokenizer-name-or-path ./models/Qwen2.5-Math-7B \
-          --output-prefix ./dataset/orz/data \
-          --handler-name R1AlpacaStyleInstructionHandler \
-          --tokenizer-type PretrainedFromHF \
-          --workers 4 \
-          --log-interval 1000 \
-          --prompt-type qwen_math_r1 \
-          --dataset-additional-keys labels \
-          --map-keys '{"prompt":"problem", "query":"", "response": "answer", "system":""}' \
-
-  ```
 
 **Qwen2.5-7B**
 * 处理的时候默认使用qwen_r1的模板
 
-  ```
-  python ./preprocess_data.py \
-          --input ./dataset/orz/train-00000-of-00001.parquet \
-          --tokenizer-name-or-path ./models/Qwen2.5-7B-Instruct \
-          --output-prefix ./dataset/orz/data \
-          --handler-name R1AlpacaStyleInstructionHandler \
-          --tokenizer-type PretrainedFromHF \
-          --workers 4 \
-          --log-interval 1000 \
-          --prompt-type qwen_r1 \
-          --dataset-additional-keys labels \
-          --map-keys '{"prompt":"problem", "query":"", "response": "answer", "system":""}' \
-
+  ```shell
+  # 启动转换
+  bash examples/data/preprocess_data.sh r1_zero_qwen25_7b
   ```
 
 ## 打分器
@@ -164,7 +106,7 @@ DeepSeek-R1-Zero的训练过程使用GRPO算法，将ORM（结果奖励模型）
 
 ### 配置准备
 
-模型结构的配置文件位于configs/model下，训练配置文件位于configs/目录下，我们以qwen2.5-7b为例[grpo_trainer_qwen25_7b_r1_zero.yaml]，该配置用到了16卡，为了进一步加速可以不断增加推理DP的数量。以下为参数配置：
+模型结构的配置文件位于configs/model下，训练配置文件位于configs/目录下，我们以qwen2.5-7b为例[r1_zero_qwen25_7b.yaml]，该配置用到了16卡，为了进一步加速可以不断增加推理DP的数量。以下为参数配置：
 
 ```yaml
 defaults:
@@ -172,7 +114,7 @@ defaults:
       - qwen25-7b                        <-- 网络结构需要定义在model目录的yaml文件下
 
 megatron_training:
-  global_batch_size: 64                   <-- 经过多少样本后acotr-train和rollout权重同步
+  global_batch_size: 64                   <-- 经过多少样本后actor-train和rollout权重同步
   ...
   dataset_additional_keys: ['labels',]    <-- 使用打分器时需要的额外字段
 
@@ -239,7 +181,7 @@ generate_config:
   sampling_config:                   <-- vllm 采样配置
     max_tokens: 3072                 <-- 单条response最大生成token数量
     logprobs: 1                      <-- 是否生成logprobs
-    max_tokens: 3072
+    max_tokens: 2048
     top_p: 0.9
     top_k: 50
     min_p: 0.01
@@ -268,14 +210,14 @@ ray start --address="IP_ADDRESS:6344"
 export HCCL_CONNECT_TIMEOUT=1800
 export CUDA_DEVICE_MAX_CONNECTIONS=1
 
-python cli/train_grpo.py --config-name grpo_trainer_qwen25_7b_r1_zero.yaml | tee logs/r1_zero_qwen25_7b_full.log
+python cli/train_grpo.py --config-name r1_zero_qwen25_7b.yaml | tee logs/r1_zero_qwen25_7b_full.log
 ```
 
 ### 脚本启动训练
 
 ```shell
 # 主节点
-bash examples/r1/qwen25/r1_zero_qwen25_7b_master.sh grpo_trainer_qwen25_7b_r1_zero.yaml
+bash examples/r1/qwen25/r1_zero_qwen25_7b_master.sh r1_zero_qwen25_7b.yaml
 ```
 
 ```shell

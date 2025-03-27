@@ -93,6 +93,7 @@ rl_config:
   verifier_parallel: 4
   colocate_actor_ref: false
   colocate_all_models: false
+  use_tensorboard: true
   actor_resource:
     num_npus: 8
   reference_resource:
