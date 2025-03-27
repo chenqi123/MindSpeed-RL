@@ -53,17 +53,17 @@ TransferDock在实现时采用分层设计，基类TransferDock通过index+信�
 
 > 特别地，使能异步模式时需将`configs/XXX.yaml`中的blocking设置为false
 
-以`grpo_trainer_qwen25_7b.yaml`为例，line 74-75
+以`grpo_trainer_qwen25_7b.yaml`为例，
 ```yaml
 rl_config:
-  blocking: true # 设置为true，可开启异步模式以允许不同RL角色无阻塞启动
+  blocking: false # 设置为false，可开启异步模式以允许不同RL角色无阻塞启动
 ```
 
 ## 开发原理
 ### 初始化
 TransferDock在Trainer类中进行初始化，其引用作为参数传递给后训练过程中的各个Worker。
 
-`mindspeed_rl/trainer/grpo_trainer_hybrid.py` line 90-98
+`mindspeed_rl/trainer/grpo_trainer_hybrid.py` 
 ```python
 def transfer_dock_init(self):
     self.transfer_dock = GRPOTransferDock.remote(self.global_batch_size, self.metrics, addition_columns=self.dataset_additional_keys)
@@ -79,7 +79,7 @@ def transfer_dock_init(self):
 ### Trainer主控逻辑
 在Trainer的主训练逻辑中，将TransferDock的使用隐式包含在各个Worker的任务中。当各个任务的入参`blocking`设置为`False`时，则开启异步模式，允许各个训练任务间的异步数据读写，使能各个任务之间的流水掩盖。
 
-`mindspeed_rl/trainer/grpo_trainer_hybrid.py` line 146-172
+`mindspeed_rl/trainer/grpo_trainer_hybrid.py` 
 ```python
 # generate sequences
 self.actor_worker.generate_sequences(blocking=self.blocking)
@@ -111,17 +111,25 @@ self.actor_worker.update(self.kl_ctrl)
 
 Worker类中实现了`self.dispatch_transfer_dock_data()`和`self.collect_transfer_dock_data()`两个函数，这两个函数将完成从TransferDock中读写数据的功能。读数据时，令TP0&PP0从TransferDock中完成实际数据读取，并利用HCCL广播至DP域内其他设备；写数据时，令TP0&Last PP将最终结果写回TransferDock，完成数据写入。
 
-`mindspeed_rl/workers/actor_hybrid_worker.py` line 150-203
+`mindspeed_rl/workers/actor_hybrid_worker.py` 
 ```python
 experience_consumer_stage = 'actor_rollout'
-experience_columns = ['prompts', 'prompt_length']
-experience_count = self.generate_config.micro_batch_size
+experience_colums = ['prompts', 'prompt_length']
+experience_count = self.rl_config.experience_count_actor // self.generate_config.data_parallel_size
+
+self.sharding_manager.reshard_to_infer_mode()
+pad_token_id = self.tokenizer.pad if self.tokenizer.pad else self.tokenizer.eod
 
 while self.all_consumed(experience_consumer_stage) > 0:
-    data_loader, index = self.dispatch_transfer_dock_data(experience_consumer_stage,   experience_columns,experience_count,
-     n_samples_per_prompt=self.rl_config.n_samples_per_prompt,
-     tp_size=self.megatron_config.tensor_model_parallel_size,
-     use_vllm=True)
+    batch_data, index = self.dispatch_transfer_dock_data(
+        experience_consumer_stage,
+        experience_colums,
+        experience_count,
+        n_samples_per_prompt=self.rl_config.n_samples_per_prompt,
+        tp_size=self.megatron_config.tensor_model_parallel_size,
+        use_vllm=True
+    )
+
 
     # do inference
     output = None
