@@ -20,7 +20,6 @@ reward:
   no_shuffle: true
   stage: orm
   prompt_type: qwen
-  load_checkpoint_loosely: true
   sequence_parallel: True
   rotary_base: 1000000
   bf16: true

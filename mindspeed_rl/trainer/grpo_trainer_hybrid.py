@@ -32,8 +32,8 @@ class RayGRPOTrainer(RayBaseTrainer):
         kl_horizon: int = 1000 The time horizon for KL divergence control (used in adaptive methods).
         kl_target: float = 100.0 The target value for KL divergence (used in adaptive methods).
         init_kl_coef: float = 0.01 The initial coefficient for KL divergence penalty.
-        global_batch_size: int = 32 The global batch size for training.
-        micro_batch_size: int = 1 The micro batch size for gradient accumulation.
+        global_batch_size: int = 1 The global batch size for training (number of prompts per iteration).
+        experience_count: int = 1 The batch size of prompts per pipeline stage in each data fetch operation from the TransferDock (TD).
         n_samples_per_prompt: int = 1 The number of samples generated per prompt.
         tokenizer_name_or_path: str = None The name or path of the tokenizer to use.
         dataset_additional_keys: List[str] = None Additional keys to include in the dataset.
@@ -52,8 +52,8 @@ class RayGRPOTrainer(RayBaseTrainer):
             kl_horizon: int = 1000,
             kl_target: float = 100.0,
             init_kl_coef: float = 0.01,
-            global_batch_size: int = 32,
-            micro_batch_size: int = 1,
+            global_batch_size: int = 1,
+            experience_count: int = 1,
             n_samples_per_prompt: int = 1,
             tokenizer: BaseTokenizer = None,
             dataset_additional_keys: List[str] = None,
@@ -73,7 +73,7 @@ class RayGRPOTrainer(RayBaseTrainer):
             adv_estimator=adv_estimator,
             init_kl_coef=init_kl_coef,
             global_batch_size=global_batch_size,
-            micro_batch_size=micro_batch_size,
+            experience_count=experience_count,
             n_samples_per_prompt=n_samples_per_prompt,
             tokenizer=tokenizer,
             dataset_additional_keys=dataset_additional_keys,
@@ -163,6 +163,11 @@ class RayGRPOTrainer(RayBaseTrainer):
                 # compute old log_prob
                 self.actor_worker.compute_log_prob(blocking=self.blocking)
 
+                self.ref_worker.wait_all_ref_objs_run_over()
+                for reward in self.reward_list:
+                    if hasattr(reward, 'wait_all_ref_objs_run_over'):
+                        reward.wait_all_ref_objs_run_over()
+
                 # update actor
                 self.actor_worker.update(self.kl_ctrl)
 
@@ -173,7 +178,7 @@ class RayGRPOTrainer(RayBaseTrainer):
                 metrics_result = ray.get(self.transfer_dock.get_metrics.remote())
 
             metrics_result = metrics_post_processing(metrics_result)
-            tps = compute_tps(self.kwargs, grpo_data_metrics, self.global_batch_size, all_timer.last)
+            tps = compute_tps(self.kwargs, grpo_data_metrics, self.global_batch_size, self.n_samples_per_prompt, all_timer.last)
 
             metrics.update(value=grpo_data_metrics)
             metrics.update(value=metrics_result)
@@ -197,7 +202,7 @@ class RayGRPOTrainer(RayBaseTrainer):
             self.gamma,
             self.lam,
             adv_estimator=self.adv_estimator,
-            experience_count=self.micro_batch_size,
+            experience_count=self.experience_count,
             tokenizer=self.tokenizer,
             n_samples_per_prompt=self.n_samples_per_prompt,
         )
