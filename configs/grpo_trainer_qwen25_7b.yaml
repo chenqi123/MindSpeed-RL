@@ -112,6 +112,9 @@ generate_config:
   dtype: "bfloat16"
   gpu_memory_utilization: 0.6
 
+  # vllm 优化特性相关设置
+  enable_prefix_caching: true
+  num_scheduler_steps: 1
   offload_train_optimizer: true
   offload_train_grad: true
   offload_train_param: true

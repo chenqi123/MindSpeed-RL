@@ -116,6 +116,9 @@ generate_config:
   enable_prefix_caching: false
   num_scheduler_steps: 1
 
+  # vllm 优化特性相关设置
+  enable_prefix_caching: true
+  num_scheduler_steps: 1
   offload_train_optimizer: true
   offload_train_grad: false
 
