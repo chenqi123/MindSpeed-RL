@@ -1,3 +1,4 @@
+#!/bin/bash
 export CUDA_DEVICE_MAX_CONNECTIONS=1
 export HYDRA_FULL_ERROR=1
 
@@ -17,4 +18,5 @@ DISTRIBUTED_ARGS="
 "
 
 torchrun $DISTRIBUTED_ARGS cli/train_sft.py \
-    --config-name sft_pack_qwen25_7b
+    --config-name sft_pack_qwen25_7b \
+    | tee logs/sft_pack_qwen25_7b_rank${NODE_RANK}.log
