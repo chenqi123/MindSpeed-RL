@@ -36,7 +36,7 @@ def train(config):
     actor_config, ref_config, reward_config, rl_config, generate_config = parse_training_config(config)
 
     tokenizer = get_tokenizer(tokenizer_model=actor_config.tokenizer_name_or_path,
-                               prompt_type=actor_config.prompt_type, prompt_type_path=actor_config.prompt_type_path)
+                              prompt_type=actor_config.prompt_type, prompt_type_path=actor_config.prompt_type_path)
 
     logger.info('start async initializing ray actor groups')
 
