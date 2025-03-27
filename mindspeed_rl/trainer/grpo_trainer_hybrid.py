@@ -1,6 +1,7 @@
 # Copyright (c) 2025, HUAWEI CORPORATION.  All rights reserved.
 import copy
 from typing import List, Union
+import time
 import ray
 import torch
 from codetiming import Timer
@@ -90,7 +91,8 @@ class RayGRPOTrainer(RayBaseTrainer):
     def transfer_dock_init(self):
         self.transfer_dock = GRPOTransferDock.remote(self.global_batch_size, self.metrics, addition_columns=self.dataset_additional_keys)
         self.actor_worker.sync_init_transfer_dock(self.transfer_dock)
-        self.ref_worker.sync_init_transfer_dock(self.transfer_dock)
+        if self.ref_worker:
+            self.ref_worker.sync_init_transfer_dock(self.transfer_dock)
         for reward in self.reward_list:
             if hasattr(reward, 'sync_init_transfer_dock'):
                 reward.sync_init_transfer_dock(self.transfer_dock)
@@ -147,7 +149,10 @@ class RayGRPOTrainer(RayBaseTrainer):
                 self.actor_worker.generate_sequences(blocking=self.blocking)
 
                 # compute reference log_prob
-                self.ref_worker.compute_log_prob(blocking=self.blocking)
+                if self.ref_worker:
+                    self.ref_worker.compute_log_prob(blocking=self.blocking)
+                else:
+                    self.actor_worker.compute_ref_log_prob(blocking=self.blocking)
 
                 # compute rm scores.
                 for reward_worker in self.reward_list:
