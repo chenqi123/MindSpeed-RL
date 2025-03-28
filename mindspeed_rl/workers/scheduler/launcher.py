@@ -35,6 +35,7 @@ from mindspeed_rl.workers.base_worker import BaseWorker
 from mindspeed_rl.workers.actor_hybrid_worker import ActorHybridWorker
 from mindspeed_rl.workers.reference_woker import ReferenceWorker
 from mindspeed_rl.workers.reward_woker import RewardWorker
+from mindspeed_rl.workers.scheduler.scheduler import create_worker_group_scheduler
 
 
 def get_rl_resource_by_worker_type(rl_config: RLConfig, worker: Type[BaseWorker]):
@@ -289,3 +290,93 @@ class RayActorGroup:
 
     def get_consumed_train_samples(self):
         return ray.get(self.actor_handlers[0].get_consumed_train_samples.remote())
+
+
+@dataclass
+class ActorHandlerParamsMs:
+    placement_group: PlacementGroup
+    world_size: int
+    rank_index: int
+    sched_host: str
+    sched_port: int
+    master_addr: Optional[str] = None
+    master_port: Optional[int] = None
+
+
+class RayActorGroupMs(RayActorGroup):
+
+
+    def create_actor_handlers(self, param: ActorHandlerParamsMs) \
+            -> ray.actor.ActorHandle:
+        runtime_env = {
+            "env_vars": {
+                "MASTER_ADDR": param.master_addr if param.master_addr else "localhost",
+                "MASTER_PORT": str(param.master_port) if param.master_port else "",
+                "WORLD_SIZE": str(param.world_size),
+                "RANK": str(param.rank_index),
+                "MS_ROLE": "MS_WORKER",
+                "MS_WORKER_NUM": str(param.world_size),
+                "MS_NODE_ID": str(param.rank_index),
+                "MS_SCHED_HOST": str(param.sched_host),
+                "MS_SCHED_PORT": str(param.sched_port),
+                "RAY_EXPERIMENTAL_NOSET_ASCEND_RT_VISIBLE_DEVICES": "1",
+                "USE_RAY":"true"
+
+            }
+        }
+        return self.worker.options(
+            scheduling_strategy=PlacementGroupSchedulingStrategy(
+                placement_group=param.placement_group,
+                placement_group_bundle_index=param.rank_index
+            ),
+            runtime_env=runtime_env
+        ).remote(
+            self.megatron_config,
+            self.rl_config,
+            self.generate_config,
+            model_provider=self.model_provider,
+            get_megatron_module=self.get_megatron_module,
+            initialize_func=self.initialize_func,
+            tokenizer=self.tokenizer,
+            **self.kwargs
+        )
+
+
+    @staticmethod
+    def _get_free_port():
+        import socket
+        with socket.socket() as sock:
+            sock.bind(("", 0))
+            return sock.getsockname()[1]
+
+
+    @staticmethod
+    def _get_current_node_ip():
+        address = ray._private.services.get_node_ip_address()
+        # strip ipv6 address
+        return address.strip("[]")
+
+
+    def build_master_actor(self, placement_group, world_size) -> ray.actor.ActorHandle:
+        self.ms_sched_host = self._get_current_node_ip()
+        self.ms_sched_port= self._get_free_port()
+        _scheduler_name = f"my_scheduler_{self.ms_sched_port}"  # TODO 每个资源池要不一样的name
+        scheduler_actor = create_worker_group_scheduler(
+                name=_scheduler_name,
+                world_size=world_size,
+                ms_sched_host=self.ms_sched_host,
+                ms_sched_port=self.ms_sched_port,
+            )
+        scheduler_actor.get_status.remote()
+
+        actor_handle = self.create_actor_handlers(
+            ActorHandlerParamsMs(placement_group, world_size, 0, self.ms_sched_host, self.ms_sched_port, None, None))
+        self.actor_handlers.append(actor_handle)
+        return actor_handle
+
+
+    def build_worker_actor(self, master_handler, placement_group, world_size) -> None:
+        master_addr, master_port = ray.get(master_handler.get_master_addr_port.remote())
+        for rank in range(1, world_size):
+            self.actor_handlers.append(self.create_actor_handlers(
+                ActorHandlerParamsMs(placement_group, world_size, rank, self.ms_sched_host, self.ms_sched_port, master_addr, master_port)))
