@@ -34,7 +34,7 @@ megatron_training:
 
 actor_config:
   model: qwen25_7b
-  micro_batch_size: 1
+  micro_batch_size: 4
   tensor_model_parallel_size: 2
   pipeline_model_parallel_size: 4
   lr: 5e-7
@@ -91,6 +91,7 @@ rl_config:
   verifier_function: ["base_acc"]
   verifier_weight: [1.0]
   verifier_parallel: 4
+  verifier_timeout: 120
   colocate_actor_ref: false
   colocate_all_models: false
   use_tensorboard: true
