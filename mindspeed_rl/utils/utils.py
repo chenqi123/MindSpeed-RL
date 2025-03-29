@@ -280,7 +280,7 @@ def restore_images_from_tensors(flattened_tensors: Tensor, tensor_shapes: Tensor
         channels, height, width = tensor_shapes[i].tolist()
         
         start_idx = split_indices[i]
-        end_idx = split_indices[i+1]
+        end_idx = split_indices[i + 1]
         flat_tensor = flattened_tensors[start_idx:end_idx]
         
         reconstructed_tensor = flat_tensor.reshape(int(channels), int(height), int(width))
@@ -290,9 +290,9 @@ def restore_images_from_tensors(flattened_tensors: Tensor, tensor_shapes: Tensor
     return reconstructed_images
 
 
-def restore_pixel_valaues_from_flattend(flattened_tensors: Tensor, tensor_shapes: Tensor, n_samples_per_prompt: int) -> List[Tensor]:
+def restore_pixel_values_from_flattend(flattened_tensors: Tensor, tensor_shapes: Tensor, n_samples_per_prompt: int) -> List[Tensor]:
     """
-    Restore Ppixel_valaues from tensor shapes and flattened tensors.
+    Restore pixel_values from tensor shapes and flattened tensors.
     
     Args:
         flattened_tensors: A list of flattened tensors, each representing a flattened pixel_values.
@@ -307,7 +307,7 @@ def restore_pixel_valaues_from_flattend(flattened_tensors: Tensor, tensor_shapes
     reconstructed_pixel_values = []
     for i in range(len(tensor_sizes)):        
         start_idx = split_indices[i]
-        end_idx = split_indices[i+1]
+        end_idx = split_indices[i + 1]
 
         reconstructed_tensor = flattened_tensors[start_idx:end_idx, :]
         reconstructed_pixel_values.extend([reconstructed_tensor] * n_samples_per_prompt)
@@ -335,7 +335,7 @@ def multimodal_data_handler(batch_data: Dict[str, Tensor], n_samples_per_prompt:
         batch_data["image"] = restore_images_from_tensors(batch_data["image"], batch_data["image_shape"])
     
     if pixel_values_keys.issubset(batch_data.keys()):
-        batch_data["pixel_values"], batch_data["image_grid_thw"] = restore_pixel_valaues_from_flattend(batch_data["pixel_values"], 
+        batch_data["pixel_values"], batch_data["image_grid_thw"] = restore_pixel_values_from_flattend(batch_data["pixel_values"], 
                                                                                                        batch_data["image_grid_thw"], 
                                                                                                        n_samples_per_prompt)
     

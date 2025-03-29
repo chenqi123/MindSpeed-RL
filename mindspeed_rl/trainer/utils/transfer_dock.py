@@ -461,8 +461,8 @@ class GRPOTransferDock(TransferDock):
 
         """
         for experience_column, experience_list in data_dict.items():
-            for i in range(len(experience_list)):
-                self.mm_experience_data[experience_column][indexes[i]] = experience_list[i]
+            for i, experience in enumerate(experience_list):
+                self.mm_experience_data[experience_column][indexes[i]] = experience
 
     def _sample_ready_index(self, consumer: str, mbs: int, experience_columns: List[str]) -> Optional[List[int]]:
         """Wait for random sampling rows to be ready.
