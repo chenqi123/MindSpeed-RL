@@ -261,9 +261,6 @@ class ActorHybridWorker(BaseWorker):
         return actor_module, optimizer, opt_param_scheduler
 
     def _build_rollout(self):
-        self.actor_model_config = AutoConfig.from_pretrained(
-            self.megatron_config.tokenizer_name_or_path, trust_remote_code=self.generate_config.trust_remote_code)
-
         sampling_config = {"num_completions": self.rl_config.n_samples_per_prompt,
                            "best_of": self.rl_config.n_samples_per_prompt,
                            **self.generate_config.sampling_config}
@@ -276,7 +273,6 @@ class ActorHybridWorker(BaseWorker):
             infer_tensor_parallel_size=self.generate_config.infer_tensor_parallel_size,
             infer_pipeline_parallel_size=self.generate_config.infer_pipeline_parallel_size,
             infer_expert_parallel_size=self.generate_config.infer_expert_parallel_size,
-            megatron_config=self.megatron_config,
             sampling_config=sampling_config,
             enable_prefix_caching=self.generate_config.enable_prefix_caching,
             num_scheduler_steps=self.generate_config.num_scheduler_steps,
@@ -290,6 +286,9 @@ class ActorHybridWorker(BaseWorker):
         return rollout
 
     def _build_sharding_manager(self):
+        self.actor_model_config = AutoConfig.from_pretrained(
+            self.megatron_config.tokenizer_name_or_path, trust_remote_code=self.generate_config.trust_remote_code)
+
         # perform weight resharding between actor and rollout
         sharding_manager = MegatronShardingManager(
             megatron_model=self.model,

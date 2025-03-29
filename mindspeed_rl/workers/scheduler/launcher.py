@@ -33,14 +33,20 @@ from mindspeed_rl.config_cls.generate_config import GenerateConfig
 from mindspeed_rl.utils.tokenizer import BaseTokenizer
 from mindspeed_rl.workers.base_worker import BaseWorker
 from mindspeed_rl.workers.actor_hybrid_worker import ActorHybridWorker
+from mindspeed_rl.workers.actor_worker import ActorWorker
 from mindspeed_rl.workers.reference_woker import ReferenceWorker
 from mindspeed_rl.workers.reward_woker import RewardWorker
+from mindspeed_rl.workers.rollout_worker import RolloutWorker
 
 
 def get_rl_resource_by_worker_type(rl_config: RLConfig, worker: Type[BaseWorker]):
     if (worker.__ray_actor_class__.__name__ ==
-            ActorHybridWorker.__ray_actor_class__.__name__):
+            ActorHybridWorker.__ray_actor_class__.__name__) or (
+                worker.__ray_actor_class__.__name__ == ActorWorker.__ray_actor_class__.__name__):
         return rl_config.actor_resource
+    elif (worker.__ray_actor_class__.__name__ ==
+            RolloutWorker.__ray_actor_class__.__name__):
+        return rl_config.rollout_resource
     elif (worker.__ray_actor_class__.__name__ ==
           RewardWorker.__ray_actor_class__.__name__):
         return rl_config.reward_resource
@@ -121,8 +127,8 @@ class RayActorGroup:
             placement_group: PlacementGroup,
             megatron_config: MegatronConfig,
             rl_config: RLConfig,
-            model_provider: Callable,
-            initialize_func: Callable,
+            model_provider: Callable = None,
+            initialize_func: Callable = None,
             tokenizer: BaseTokenizer = None,
             generate_config: GenerateConfig = None,
             resources: Dict[str, float] = None,
@@ -167,11 +173,33 @@ class RayActorGroup:
 
     def initialize_actor_handlers(self, placement_group):
         world_size = self.num_npus
-        placement_group = self.get_placement_group(placement_group=placement_group)
+        placement_groups = self.get_placement_group(placement_group=placement_group)
 
-        master_actor = self.build_master_actor(placement_group, world_size)
-        if world_size > 1:
-            self.build_worker_actor(master_actor, placement_group, world_size)
+        if self.worker.__ray_actor_class__.__name__ == RolloutWorker.__ray_actor_class__.__name__:
+            # Seperate placement of actor model and rollout model
+            infer_tensor_parallel_size = self.generate_config.infer_tensor_parallel_size
+            # In v0.7.3, the offline inference API of vLLM only supports tensor parallelism
+            mpu_size = infer_tensor_parallel_size
+            assert self.num_npus % mpu_size == 0, f"num_npus must be divisible by mpu_size, got {self.num_npus} and {mpu_size}"
+            dp_master_actor = []
+            for rank in range(world_size):
+                dp_rank = rank // mpu_size
+                if rank % mpu_size == 0:
+                    actor = self.create_actor_handlers(
+                        ActorHandlerParams(placement_groups[rank // self.num_devices_per_node],
+                                           mpu_size, rank, rank % self.num_devices_per_node, None, None))
+                    self.actor_handlers.append(actor)
+                    dp_master_actor.append(actor)
+                    ray.get(dp_master_actor[dp_rank].get_master_addr_port.remote())
+                else:
+                    master_addr, master_port = ray.get(dp_master_actor[dp_rank].get_master_addr_port.remote())
+                    self.actor_handlers.append(self.create_actor_handlers(
+                        ActorHandlerParams(placement_groups[rank // self.num_devices_per_node],
+                                           mpu_size, rank, rank % self.num_devices_per_node, master_addr, master_port)))
+        else:
+            master_actor = self.build_master_actor(placement_groups, world_size)
+            if world_size > 1:
+                self.build_worker_actor(master_actor, placement_groups, world_size)
 
     def get_placement_group(self, placement_group: PlacementGroup = None) -> PlacementGroup:
         if placement_group is not None:
@@ -205,18 +233,18 @@ class RayActorGroup:
             **self.kwargs
         )
 
-    def build_master_actor(self, placement_group, world_size) -> ray.actor.ActorHandle:
+    def build_master_actor(self, placement_groups, world_size) -> ray.actor.ActorHandle:
         actor_handle = self.create_actor_handlers(
-            ActorHandlerParams(placement_group[0], world_size, 0, 0, None, None))
+            ActorHandlerParams(placement_groups[0], world_size, 0, 0, None, None))
         self.actor_handlers.append(actor_handle)
         return actor_handle
 
-    def build_worker_actor(self, master_handler, placement_group, world_size) -> None:
+    def build_worker_actor(self, master_handler, placement_groups, world_size) -> None:
         master_addr, master_port = ray.get(master_handler.get_master_addr_port.remote())
         # set first node device
         for rank in range(1, self.num_devices_per_node):
             self.actor_handlers.append(self.create_actor_handlers(
-                ActorHandlerParams(placement_group[0], world_size, rank,
+                ActorHandlerParams(placement_groups[0], world_size, rank,
                                    rank, master_addr, master_port)))
         # set other node device
         rank_index = self.num_devices_per_node - 1
@@ -224,7 +252,7 @@ class RayActorGroup:
             for bundle_index in range(0, self.num_devices_per_node):
                 rank_index += 1
                 self.actor_handlers.append(self.create_actor_handlers(
-                    ActorHandlerParams(placement_group[node_index], world_size, rank_index,
+                    ActorHandlerParams(placement_groups[node_index], world_size, rank_index,
                                        bundle_index, master_addr, master_port)))
 
     def execute_async_command(self, method_name: str, *args, **kwargs):
