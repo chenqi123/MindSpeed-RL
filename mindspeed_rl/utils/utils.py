@@ -6,13 +6,15 @@ import sys
 
 import time
 import random
-from typing import Dict, List
+from typing import Dict, List, Tuple
 
 import omegaconf
 import numpy as np
 import torch
 import torch_npu
 from torch import Tensor
+from PIL import Image
+import torchvision.transforms as transforms
 
 
 def synchronize_time():
@@ -230,3 +232,111 @@ def parse_args_from_config(config):
             continue
         else:
             sys.argv.append(f"--{key.replace('_', '-')}={value}")
+
+
+def calculate_split_indices(tensor_shapes: Tensor) -> Tuple[List[int], List[int]]:
+    """
+    Calculate tensor sizes and split indices based on tensor shapes.
+    
+    Args:
+        tensor_shapes: A tensor shape
+    
+    Returns:
+        A tuple containing:
+            - tensor_sizes: A list of total elements in each tensor
+            - split_indices: A list of indices to split the flattened tensor
+    """
+    tensor_sizes = []
+    for shape in tensor_shapes:
+        size = shape[0] * shape[1] * shape[2]
+        tensor_sizes.append(size.item())
+    
+    split_indices = [0]
+    for size in tensor_sizes:
+        split_indices.append(split_indices[-1] + size)
+    
+    return tensor_sizes, split_indices
+
+
+def restore_images_from_tensors(flattened_tensors: Tensor, tensor_shapes: Tensor) -> List[Image.Image]:
+    """
+    Restore PIL images from tensor shapes and flattened tensors.
+    
+    Args:
+        flattened_tensors: A list of flattened tensors, each representing a flattened image.
+        tensor_shapes: A tensor of shape [num_images, 3] where each row contains [channels, height, width]
+                      for each image.
+       
+    Returns:
+        A list of PIL Image objects reconstructed from the flattened_tensors.
+    """
+    tensor_sizes, split_indices = calculate_split_indices(tensor_shapes)
+    
+    reconstructed_images = []
+    to_pil = transforms.ToPILImage()
+    
+    flattened_tensors = flattened_tensors.squeeze(0)
+    for i in range(len(tensor_sizes)):
+        channels, height, width = tensor_shapes[i].tolist()
+        
+        start_idx = split_indices[i]
+        end_idx = split_indices[i+1]
+        flat_tensor = flattened_tensors[start_idx:end_idx]
+        
+        reconstructed_tensor = flat_tensor.reshape(int(channels), int(height), int(width))
+        reconstructed_image = to_pil(reconstructed_tensor)
+        reconstructed_images.append(reconstructed_image)
+    
+    return reconstructed_images
+
+
+def restore_pixel_valaues_from_flattend(flattened_tensors: Tensor, tensor_shapes: Tensor, n_samples_per_prompt: int) -> List[Tensor]:
+    """
+    Restore Ppixel_valaues from tensor shapes and flattened tensors.
+    
+    Args:
+        flattened_tensors: A list of flattened tensors, each representing a flattened pixel_values.
+        tensor_shapes: A tensor_shapes of original pixel_values
+       
+    Returns:
+        reconstructed_pixel_values: A list of pixel_values reconstructed from the flattened_tensors.
+        reconstructed_tensor_shapes: tensor_shapes repeat n at dim 0
+    """
+    tensor_sizes, split_indices = calculate_split_indices(tensor_shapes)
+    
+    reconstructed_pixel_values = []
+    for i in range(len(tensor_sizes)):        
+        start_idx = split_indices[i]
+        end_idx = split_indices[i+1]
+
+        reconstructed_tensor = flattened_tensors[start_idx:end_idx, :]
+        reconstructed_pixel_values.extend([reconstructed_tensor] * n_samples_per_prompt)
+    
+    reconstructed_tensor_shapes = tensor_shapes.repeat_interleave(repeats=n_samples_per_prompt, dim=0)
+    
+    return reconstructed_pixel_values, reconstructed_tensor_shapes
+
+
+def multimodal_data_handler(batch_data: Dict[str, Tensor], n_samples_per_prompt: int) -> Dict[str, Tensor]:
+    """
+    Handles multimodal data by restoring images and pixel values from flattened tensors.
+
+    Args:
+        batch_data (Dict[str, Tensor]): A dictionary containing the batch data.
+        n_samples_per_prompt (int): The number of samples per prompt.
+
+    Returns:
+        Dict[str, Tensor]: The processed batch data with restored images and pixel values."
+    """
+    image_keys = {"image", "image_shape"}
+    pixel_values_keys = {"pixel_values", "image_grid_thw"}
+
+    if image_keys.issubset(batch_data.keys()):
+        batch_data["image"] = restore_images_from_tensors(batch_data["image"], batch_data["image_shape"])
+    
+    if pixel_values_keys.issubset(batch_data.keys()):
+        batch_data["pixel_values"], batch_data["image_grid_thw"] = restore_pixel_valaues_from_flattend(batch_data["pixel_values"], 
+                                                                                                       batch_data["image_grid_thw"], 
+                                                                                                       n_samples_per_prompt)
+    
+    return batch_data

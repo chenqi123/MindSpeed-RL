@@ -40,6 +40,7 @@ class DataHandlerConfig(BaseConfig):
 
         # Additional keys need to be added from dataset.
         self.dataset_additional_keys: list = []
+        self.mm_dataset_additional_keys: list = []
 
         # Probabilities to sample data from datasets. Use commas to separate multiple datasets. probabilities should sum to 1. ex: "0.1, 0.2, 0.3, 0.4"
         self.interleave_probs: Optional[str] = None
