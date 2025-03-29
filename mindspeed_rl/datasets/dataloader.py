@@ -213,3 +213,53 @@ class PromptDataLoader(torch.utils.data.DataLoader):
                         collate_fn=collator,
                         pin_memory=True
                          )
+
+
+class MultiModalDataLoader(torch.utils.data.DataLoader):
+    def __init__(self, args, dataset, consumed_samples):
+        batch_sampler = PromptSampler(
+            total_samples=len(dataset),
+            consumed_samples=consumed_samples,
+            batch_size=args.global_batch_size)
+        
+        def collate_fn(features: List[Dict[str, Any]]) -> Dict[str, Any]:
+            tensors = defaultdict(list)
+            non_tensors = defaultdict(list)
+            for feature in features:
+                for key, value in feature.items():
+                    if isinstance(value, torch.Tensor):
+                        tensors[key].append(value)
+                    else:
+                        non_tensors[key].append(value)
+
+            for key, value in tensors.items():
+                if key in ['image', 'pixel_values', 'image_grid_thw', 'image_shape']:
+                    continue
+                else:
+                    tensors[key] = torch.stack(value, dim=0)
+
+            for key, value in non_tensors.items():
+                if key == 'prompts':
+                    non_tensors[key] = [torch.tensor(i) for i in value]
+                    # non_tensors[key].append(torch.tensor(value).squeeze(0))
+                elif key == 'labels':
+                    non_tensors[key] = value
+                else:
+                    non_tensors[key] = np.array(value, dtype=object)
+
+            return {**tensors, **non_tensors}
+        
+        if shuffle:
+            train_dataloader_generator = torch.Generator()
+            train_dataloader_generator.manual_seed(seed)
+            sampler = RandomSampler(data_source=dataset, generator=train_dataloader_generator)
+        else:
+            sampler = SequentialSampler(data_source=dataset)
+
+        super().__init__(dataset,
+                         batch_size=1,
+                         num_workers=args.num_workers,
+                         drop_last=True,
+                         collate_fn=collate_fn,
+                         sampler=batch_sampler
+                         )
