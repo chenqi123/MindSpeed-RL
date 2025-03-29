@@ -204,7 +204,6 @@ class MegatronConfig(BaseConfig):
         '''
         # Default values can still be defined if no config is provided
         self.use_mcore_models = False
-        self.spec = None
         self.sequence_parallel = False
         self.use_flash_attn = False
         self.use_rotary_position_embeddings = False
@@ -348,6 +347,33 @@ class MegatronConfig(BaseConfig):
         self.recompute_granularity = None
         self.recompute_method = None
         self.recompute_num_layers = None
+        self.spec = None
+        self.reuse_fp32_params = False
+        self.shape_order = 'SBH'
+        self.qk_layernorm = False
+
+        # megatron moe
+        self.expert_model_parallel_size = 1
+        self.num_experts = None
+        self.moe_router_load_balancing_type = 'aux_loss'
+        self.moe_router_topk = 2
+        self.moe_router_pre_softmax = False
+        self.moe_grouped_gemm = False
+        self.moe_aux_loss_coeff = 0.0
+        self.moe_z_loss_coeff = None
+        self.moe_input_jitter_eps = None
+        self.moe_token_dispatcher_type = 'allgather'
+        self.moe_per_layer_logging = False
+        self.moe_expert_capacity_factor = None
+        self.moe_pad_expert_input_to_capacity = False
+        self.moe_token_drop_policy = 'probs'
+        self.moe_layer_recompute = False
+        self.moe_extended_tp = False
+
+        # deepseek moe
+
+        self.num_experts = None
+        self.kv_channels = None
         self.num_layer_list = None
         self.dataset_additional_keys = []
         self.use_deter_comp = False
@@ -360,5 +386,37 @@ class MegatronConfig(BaseConfig):
         self.recompute_num_layers = None
         self.swap_attention = False
         self.reuse_fp32_param = False
+        self.moe_router_load_balancing_type = None
+        self.expert_interval = 1
+        self.moe_train_capacity_factor = False
+        self.gemm_gradient_accumulation_fusion = False
+        self.noisy_gate_policy = None
+        self.enable_token_rearrange_opt = False
+        self.embedding_multiplier_scale = 1.0
+        self.input_jitter = True
+        self.post_norm = False
+        self.output_multiplier_scale = None
+        self.shared_expert_gate = False
+        self.shared_expert_gate_output_dimension = 1
+        self.fix_router = False
+        self.moe_alltoall_overlap_comm = False
+        self.cla_share_factor = 1
+        self.moe_revert_type_after_topk = False
+        self.moe_tp_extend_ep = False
+        self.moe_zero_memory = 'disable'
+        self.moe_zero_memory_num_layers = None
 
+        # mla
+        self.padded_base_length = 128
+        self.q_lora_rank = None
+        self.mla_fa_without_pad = False
+        self.mla_mm_split = False
+
+        # deepseek
+        self.moe_device_level_aux_loss_coeff = 0.0
+        self.moe_comm_aux_loss_coeff = 0.0
+        self.router_gating_in_fp32 = False
+        self.moe_router_bias_update_rate = 0.001
+
+        # yarn
         self.update(training_config, model_config)

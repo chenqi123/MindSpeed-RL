@@ -81,6 +81,7 @@ def calc_padded_numel(shape: torch.Size, dtype: torch.dtype):
     return (numel + align_numel - 1) // align_numel * align_numel
 
 
+<<<<<<< Updated upstream
 def get_weight_buffer_meta_from_module(module: nn.Module, valid_names=None) -> Dict[str, Dict]:
     """
     Return a dictionary containing name to a shape and dtype.
@@ -102,6 +103,8 @@ def get_weight_buffer_meta_from_module(module: nn.Module, valid_names=None) -> D
     return weight_buffer_meta
 
 
+=======
+>>>>>>> Stashed changes
 def build_memory_buffer(weight_buffer_meta: Dict[str, Dict]) -> Dict[torch.dtype, MemoryBuffer]:
     """Build the memory buffer given weight_buffer_meta
 
@@ -143,8 +146,8 @@ def build_memory_buffer(weight_buffer_meta: Dict[str, Dict]) -> Dict[torch.dtype
     return memory_buffers
 
 
-def build_model_weight_buffer(model: nn.Module, names_per_pp: List[str]):
-    memory_buffers = [ModelWeightBuffer(model, weight_names) for weight_names in names_per_pp]
+def build_model_weight_buffer(model: nn.Module, names_per_pp: List[str], get_weight_buffer_meta):
+    memory_buffers = [ModelWeightBuffer(model, weight_names, get_weight_buffer_meta) for weight_names in names_per_pp]
     return memory_buffers
 
 
@@ -153,9 +156,14 @@ class ModelWeightBuffer:
     A factory class that processes a model's state_dict and returns memory buffers for the model parameters.
     It also provides a mapping between model parameter names and their corresponding memory buffer view.
     """
-    def __init__(self, model: nn.Module, weight_names: List):
+    def __init__(self, model: nn.Module, weight_names: List, get_weight_buffer_meta):
         self.model = model
+<<<<<<< Updated upstream
         self.weight_buffer_meta = get_weight_buffer_meta_from_module(self.model, weight_names)
+=======
+        self.get_weight_buffer_meta = get_weight_buffer_meta
+        self.weight_buffer_meta = self.get_weight_buffer_meta(self.model, weight_names)
+>>>>>>> Stashed changes
         self.weight_names = list(self.weight_buffer_meta.keys())
         self.memory_buffers = build_memory_buffer(self.weight_buffer_meta)
 
@@ -166,7 +174,11 @@ class ModelWeightBuffer:
         dtype = self.weight_buffer_meta[weight_name]['dtype']
         return self.memory_buffers[dtype].get_by_name(weight_name)
 
+<<<<<<< Updated upstream
     def copy_by_name(self, weight_name: str, param):
+=======
+    def copy_by_name(self, weight_name, param):
+>>>>>>> Stashed changes
         dtype = self.weight_buffer_meta[weight_name]['dtype']
         self.memory_buffers[dtype].copy_by_name(weight_name, param)
 

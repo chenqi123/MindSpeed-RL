@@ -8,6 +8,7 @@ _TP_ALLGATHER_GROUP = None
 _TP_GROUP = None
 
 
+<<<<<<< Updated upstream
 def _replace_name_v2m(vllm_name, name_mapping):
     """
     Transfer state dict names from vllm to megatron.
@@ -36,6 +37,8 @@ def _replace_name_v2m(vllm_name, name_mapping):
             return param_name
 
 
+=======
+>>>>>>> Stashed changes
 def _build_infer_param_dict(params):
     """
     params: List[List[Dict[str, param]]]
@@ -56,14 +59,6 @@ def get_tp_group():
     return _TP_GROUP
 
 
-def get_tp_world_size():
-    return torch.distributed.get_world_size(group=get_tp_group())
-
-
-def get_tp_rank():
-    return torch.distributed.get_rank(group=get_tp_group())
-
-
 def get_tp_allgather_group():
     if _TP_ALLGATHER_GROUP is None:
         raise ValueError("TP AllGather Group is not initialized")
@@ -74,22 +69,10 @@ def get_tp_allgather_world_size():
     return torch.distributed.get_world_size(group=get_tp_allgather_group())
 
 
-def get_tp_allgather_rank():
-    return torch.distributed.get_rank(group=get_tp_allgather_group())
-
-
 def get_pp_allgather_group():
     if _PP_ALLGATHER_GROUP is None:
         raise ValueError("PP AllGather Group is not initialized")
     return _PP_ALLGATHER_GROUP
-
-
-def get_pp_allgather_world_size():
-    return torch.distributed.get_world_size(group=get_pp_allgather_group())
-
-
-def get_pp_allgather_rank():
-    return torch.distributed.get_rank(group=get_pp_allgather_group())
 
 
 def is_tensor_parallel_param(param):
@@ -143,3 +126,7 @@ def validate_md5(md5_tensor_src, md5_tensor, log_prefix):
         logging.info(f"{log_prefix} md5 validate Hash: The weights of the two models match.")
     else:
         logging.info(f"{log_prefix} md5 validate Hash: The weights of the two models do not match.")
+
+
+def is_fake_tp_param(name, moe_tp_extended_ep):
+    return 'mlp.experts.weight' in name and moe_tp_extended_ep
