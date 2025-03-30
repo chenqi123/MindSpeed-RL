@@ -1,19 +1,16 @@
 import os
-from typing import Dict, Optional, Any
-
+from typing import Callable, Optional
 
 import torch
-from datasets import interleave_datasets, load_dataset, load_from_disk
-from transformers import PreTrainedTokenizer, ProcessorMixin
+from datasets import load_dataset
+from transformers import ProcessorMixin
 import torchvision.transforms as transforms
 
-
-from mindspeed_rl.datasets.utils import get_tokenizer, get_processor, process_image, get_rope_index, postprocess_data
+from mindspeed_rl.datasets.utils import process_image, get_rope_index, postprocess_data
 from mindspeed_rl.datasets.base_dataset import BaseDataset
-from mindspeed_rl.datasets.formatter import SYSTEM_PROMPT
 
 
-class MMDataset(BaseDataset):
+class MultiModalDataset(BaseDataset):
     """
     We assume the dataset contains a column that contains prompts and other information
     """
@@ -21,18 +18,18 @@ class MMDataset(BaseDataset):
     def __init__(
         self,
         data_path: str,
-        tokenizer: PreTrainedTokenizer,
+        tokenizer: Callable,
         processor: Optional[ProcessorMixin],
         prompt_key: str = "prompt",
         answer_key: str = "answer",
         image_key: str = "images",
         max_prompt_length: int = 1024,
-        truncation: str = "error",
+        truncation: str = "right",
         system_prompt: str = None,
         max_pixels: int = None,
         min_pixels: int = None,
     ):
-        self.tokenizer = tokenizer
+        self.tokenizer = tokenizer.tokenizer
         self.processor = processor
         self.prompt_key = prompt_key
         self.answer_key = answer_key
@@ -52,7 +49,7 @@ class MMDataset(BaseDataset):
             dataset = load_dataset("parquet", data_dir=data_path, split="train")
         elif os.path.isfile(data_path):
             dataset = load_dataset("parquet", data_files=data_path, split="train")
-        else:  # remote dataset
+        else:
             dataset = load_dataset(data_path, split=data_split)
 
         super().__init__(dataset)
@@ -104,7 +101,7 @@ class MMDataset(BaseDataset):
             left_pad=True,
             truncation=self.truncation,
         )
-        row_dict["input_ids"] = input_ids
+        row_dict["input_ids"] = input_ids.unbind()
         row_dict["attention_mask"] = attention_mask
         row_dict["position_ids"] = position_ids
         row_dict["prompts"] = self.tokenizer.encode(prompt, add_special_tokens=False)
@@ -114,64 +111,3 @@ class MMDataset(BaseDataset):
         del row_dict["multi_modal_inputs"]
         del row_dict["multi_modal_data"]
         return row_dict
-
-# =================以下为测试部分=================
-# data_path = "/home/c30061641/data/dataset/geometry3k"
-# tokenizer = get_tokenizer("/home/c30061641/data/model/Qwen2.5-7B-Instruct", trust_remote_code=False, use_fast=True)
-# processor = get_processor("/home/c30061641/data/model/Qwen2.5-7B-Instruct", trust_remote_code=False, use_fast=True)
-# prompt_key = "problem"
-# answer_key = "answer"
-# image_key = "images"
-# max_prompt_length = 2048
-# max_pixels = 4194304
-# min_pixels = 262144
-
-# other_params = {
-#     "data_path": data_path,
-#     "tokenizer": tokenizer,
-#     "processor": processor,
-#     "prompt_key": prompt_key,
-#     "answer_key": answer_key,
-#     "image_key": image_key,
-#     "max_prompt_length": max_prompt_length,
-#     "truncation": "right",
-#     "system_prompt": SYSTEM_PROMPT,
-#     "min_pixels": min_pixels,
-#     "max_pixels": max_pixels,
-# }
-
-# dataset = MMDataset(**other_params)
-# breakpoint()
-# print("======dataset=======")
-# print(dataset.dataset)
-
-
-# from mindspeed_rl.datasets.data_samplers import PromptSampler
-# class PromptDataLoader(torch.utils.data.DataLoader):
-#     def __init__(self, dataset, consumed_samples):
-#         batch_sampler = PromptSampler(
-#             total_samples=len(dataset),
-#             consumed_samples=consumed_samples,
-#             batch_size= 4)
-
-#         def collator(features, return_tensors=None):
-#             features_dict = {}
-
-#             features_dict["prompts"] = [torch.tensor(value['input_ids']) for value in features]
-
-#             for add_key in ['labels',]:
-#                 features_dict[add_key] = [torch.tensor(value[add_key]) for value in features]
-
-#             return features_dict
-
-#         super().__init__(dataset,
-#                         batch_sampler=batch_sampler,
-#                         num_workers=0,
-#                         generator=torch.Generator().manual_seed(1234),
-#                         collate_fn=collator,
-#                         pin_memory=True
-#                          )
-
-# data_loader = PromptDataLoader(dataset, None)
-
-# print("======FINISH=======")

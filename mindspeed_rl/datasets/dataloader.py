@@ -2,9 +2,11 @@
 # Copyright (c) 2025, HUAWEI CORPORATION. All rights reserved.
 
 from dataclasses import dataclass
-from typing import Sequence, Dict, Any
+from typing import Sequence, Dict, List, Any
+from collections import defaultdict
 
 import torch
+from torch.utils.data import RandomSampler, SequentialSampler
 from transformers import DataCollatorForSeq2Seq
 
 from .data_samplers import PretrainingSampler
@@ -216,38 +218,24 @@ class PromptDataLoader(torch.utils.data.DataLoader):
 
 
 class MultiModalDataLoader(torch.utils.data.DataLoader):
-    def __init__(self, args, dataset, consumed_samples):
-        batch_sampler = PromptSampler(
-            total_samples=len(dataset),
-            consumed_samples=consumed_samples,
-            batch_size=args.global_batch_size)
-        
+    def __init__(self,
+                 dataset,
+                 global_batch_size,
+                 num_workers,
+                 shuffle,
+                 seed):
+
         def collate_fn(features: List[Dict[str, Any]]) -> Dict[str, Any]:
-            tensors = defaultdict(list)
-            non_tensors = defaultdict(list)
+            batch_dict = defaultdict(list)
             for feature in features:
                 for key, value in feature.items():
-                    if isinstance(value, torch.Tensor):
-                        tensors[key].append(value)
-                    else:
-                        non_tensors[key].append(value)
+                    batch_dict[key].append(value)
 
-            for key, value in tensors.items():
-                if key in ['image', 'pixel_values', 'image_grid_thw', 'image_shape']:
-                    continue
-                else:
-                    tensors[key] = torch.stack(value, dim=0)
+            for key, value in batch_dict.items():
+                if key in ['prompts', 'input_ids']:
+                    batch_dict[key] = [torch.tensor(i) for i in value]
 
-            for key, value in non_tensors.items():
-                if key == 'prompts':
-                    non_tensors[key] = [torch.tensor(i) for i in value]
-                    # non_tensors[key].append(torch.tensor(value).squeeze(0))
-                elif key == 'labels':
-                    non_tensors[key] = value
-                else:
-                    non_tensors[key] = np.array(value, dtype=object)
-
-            return {**tensors, **non_tensors}
+            return batch_dict
         
         if shuffle:
             train_dataloader_generator = torch.Generator()
@@ -257,9 +245,9 @@ class MultiModalDataLoader(torch.utils.data.DataLoader):
             sampler = SequentialSampler(data_source=dataset)
 
         super().__init__(dataset,
-                         batch_size=1,
-                         num_workers=args.num_workers,
+                         batch_size=global_batch_size,
+                         num_workers=num_workers,
                          drop_last=True,
                          collate_fn=collate_fn,
-                         sampler=batch_sampler
+                         sampler=sampler
                          )

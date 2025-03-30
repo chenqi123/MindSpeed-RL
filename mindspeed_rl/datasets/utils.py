@@ -179,35 +179,16 @@ def _build_shuffle_idx(nb_documents: int, start_index, np_rng):
     return result
 
 
-
 def get_processor(model_path, **kwargs) -> Optional[ProcessorMixin]:
     try:
         processor = AutoProcessor.from_pretrained(model_path, **kwargs)
     except Exception:
         processor = None
 
-    # Avoid load tokenizer, see:
-    # https://github.com/huggingface/transformers/blob/v4.49.0/src/transformers/models/auto/processing_auto.py#L344
     if processor is not None and "Processor" not in processor.__class__.__name__:
         processor = None
 
     return processor
-
-def get_tokenizer(model_path: str, **kwargs) -> PreTrainedTokenizer:
-    """Create a huggingface pretrained tokenizer."""
-    tokenizer = AutoTokenizer.from_pretrained(model_path, **kwargs)
-
-    if tokenizer.bos_token == "<bos>" and tokenizer.eos_token == "<eos>":
-        # the EOS token in gemma2 & gemma3 is ambiguious, which may worsen RL performance.
-        # https://huggingface.co/google/gemma-2-2b-it/commit/17a01657f5c87135bcdd0ec7abb4b2dece04408a
-        print("Found gemma model. Set eos_token and eos_token_id to <end_of_turn> and 107.")
-        tokenizer.eos_token = "<end_of_turn>"
-
-    if tokenizer.pad_token_id is None:
-        print("Pad token is None. Set it to eos_token.")
-        tokenizer.pad_token = tokenizer.eos_token
-
-    return tokenizer
 
 
 def process_image(image: ImageObject, max_pixels: int, min_pixels: int) -> ImageObject:
@@ -225,6 +206,7 @@ def process_image(image: ImageObject, max_pixels: int, min_pixels: int) -> Image
         image = image.convert("RGB")
 
     return image
+
 
 def pad_sequence_to_length(tensors, max_seq_len, pad_token_id, left_pad=False):
     """
@@ -251,7 +233,6 @@ def get_rope_index(
     """
     Gets the position ids for Qwen2-VL, it should be generated before sharding the sequence.
     The batch dim has been removed and the input_ids should be a 1D tensor representing a single example.
-    https://github.com/huggingface/transformers/blob/v4.49.0/src/transformers/models/qwen2_5_vl/modeling_qwen2_5_vl.py#L1546
     """
     spatial_merge_size = processor.image_processor.merge_size
     tokens_per_second = 2
