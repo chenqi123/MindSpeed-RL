@@ -29,18 +29,21 @@ class TransferDock(ABC):
     providing data storage and retrieval functions.
     """
 
-    def __init__(self, max_len: int, experience_columns: Union[List[str], None],
+    def __init__(self, max_len: int, experience_columns: Union[List[str], None], mm_experience_columns: Union[List[str], None],
                  timeout: Union[int, None], timeout_interval: Union[int, None]) -> None:
         """TransferDock initialize.
 
         Args:
             max_len: The maximum length of data that can be stored in TransferDock.
             experience_columns: Data columns in TransferDock.
+            mm_experience_columns: Data columns in TransferDock for multimodal data.
         """
         super().__init__()
         self.max_len = max_len
         self.experience_columns = experience_columns if experience_columns is not None else []
+        self.mm_experience_columns = mm_experience_columns if mm_experience_columns is not None else []
         self.experience_data = {key: [None for _ in range(self.max_len)] for key in self.experience_columns}
+        self.mm_experience_data = {key: [None for _ in range(self.max_len)] for key in self.mm_experience_columns}
         self.experience_data_status = {
             key: torch.zeros(self.max_len, dtype=torch.int32) for key in self.experience_columns
         }
@@ -73,7 +76,7 @@ class TransferDock(ABC):
             indexes: Rows to put data in.
                 [0, 2]
 
-        Returns: None
+        Returns: Row numbers
 
         """
         # If experience_columns not in TD, raise ValueError
@@ -82,9 +85,9 @@ class TransferDock(ABC):
                 raise ValueError(f"put experience ERROR: {experience_column} not in TD experience_column {self.experience_columns}")
         
         if indexes is not None:
-            self._put_with_index(experience_columns, experience, indexes)
+            return self._put_with_index(experience_columns, experience, indexes)
         else:
-            self._put_without_index(experience_columns, experience)
+            return self._put_without_index(experience_columns, experience)
 
     def _put_with_index(
             self,
@@ -99,7 +102,7 @@ class TransferDock(ABC):
             experience: Data for the corresponding columns.
             indexes: Rows to put data in.
 
-        Returns: None
+        Returns: Row numbers
 
         """
         if max(indexes) >= self.max_len:
@@ -111,6 +114,8 @@ class TransferDock(ABC):
                 self.experience_data[single_column][index] = experience[column_idx][i]
                 self.experience_data_status[single_column][index] = 1
 
+        return indexes
+
     def _put_without_index(self, experience_columns: List[str], experience: List[List[List[torch.Tensor]]]):
         """Put data into specified columns and random rows.
 
@@ -118,7 +123,7 @@ class TransferDock(ABC):
             experience_columns: Columns to put data in.
             experience: Data for the corresponding columns.
 
-        Returns: None
+        Returns: Row numbers
 
         """
         start_time = time.time()
@@ -150,7 +155,8 @@ class TransferDock(ABC):
         for single_column in experience_columns:
             self.experience_data_status[single_column][sampled_indexes] = -1
         self.index_dispatch_stop_signal = False
-        self._put_with_index(experience_columns, experience, sampled_indexes)
+
+        return self._put_with_index(experience_columns, experience, sampled_indexes)
 
     def _get(self, experience_columns: List[str], indexes: List[int]):
         """Get data based on row and column numbers.
@@ -221,6 +227,7 @@ class TransferDock(ABC):
 
         """
         self.experience_data = {key: [None for _ in range(self.max_len)] for key in self.experience_columns}
+        self.mm_experience_data = {key: [None for _ in range(self.max_len)] for key in self.mm_experience_columns}
         self.experience_data_status = {
             key: torch.zeros(self.max_len, dtype=torch.int32) for key in self.experience_columns
         }
@@ -281,6 +288,13 @@ class GRPOTransferDock(TransferDock):
             'advantages',
             'returns'
         ]
+        self.mm_experience_columns = [
+            "image",
+            "pixel_values",
+            "image_grid_thw",
+            "image_shape",
+            "labels",
+        ]
         self.max_len = max_len
         self.experience_consumers = [
             "trainer",
@@ -310,7 +324,7 @@ class GRPOTransferDock(TransferDock):
         }
         self.consumer_sampling_signal = {key: False for key in self.experience_consumers}
         self.metrics = metrics
-        super().__init__(self.max_len, self.experience_columns, timeout, timeout_interval)
+        super().__init__(self.max_len, self.experience_columns, self.mm_experience_columns, timeout, timeout_interval)
 
     def get_metrics(self):
         return self.metrics
@@ -368,6 +382,50 @@ class GRPOTransferDock(TransferDock):
 
         experience_batch = trans_experience_to_output(experience, experience_columns, pad_id, multiple)
         return experience_batch, indexes
+    
+    def get_mm_columns(self, consumer: str):
+        consumer_mm_columns = {
+            "actor_rollout": ["image", "image_shape"],
+            "actor_log_prob": ["pixel_values", "image_grid_thw"],
+            "ref_log_prob": ["pixel_values", "image_grid_thw"],
+            "actor_train": ["pixel_values", "image_grid_thw"],
+            "rule_reward": ["labels"],
+        }
+
+        if consumer not in consumer_mm_columns:
+            return []
+
+        for column in consumer_mm_columns[consumer]:
+            if all(data is None for data in self.mm_experience_data[column]):
+                return []
+            
+        return consumer_mm_columns[consumer]
+
+    def get_mm_experience(
+            self,
+            experience_columns: List[str],
+            indexes: List[int] = None,
+    ):
+        """Get multimodal experience data from GRPOTransferDock.
+
+        Args:
+            experience_columns: Columns from which to get data.
+            indexes: Rows from which to get data.
+
+        Returns: Data dict.
+
+        """
+        if indexes is None:
+            return {}
+        
+        experience = []
+        for single_column in experience_columns:
+            if len(indexes) == 1:
+                experience.append([self.mm_experience_data[single_column][indexes[0]]])
+            else:
+                experience.append(list(itemgetter(*indexes)(self.mm_experience_data[single_column])))
+
+        return trans_mm_experience_to_output(experience, experience_columns)
 
     def put_experience(
             self,
@@ -382,11 +440,29 @@ class GRPOTransferDock(TransferDock):
             indexes: Rows to put data in.
             num_responses: The number of data to put in each row.
 
-        Returns: None
+        Returns: Row numbers
 
         """
         experience_columns, experience = trans_input_to_experience(data_dict, num_responses)
-        self._put(experience_columns, experience, indexes)
+        return self._put(experience_columns, experience, indexes)
+    
+    def put_mm_experience(
+            self,
+            data_dict: Dict[str, Union[Tensor, List[Tensor]]],
+            indexes: List[int] = None,
+    ):
+        """Put data into specified columns and rows.
+
+        Args:
+            data_dict: Data dict to put in GRPOTransferDock.
+            indexes: Rows to put data in.
+
+        Returns: None
+
+        """
+        for experience_column, experience_list in data_dict.items():
+            for i, experience in enumerate(experience_list):
+                self.mm_experience_data[experience_column][indexes[i]] = experience
 
     def _sample_ready_index(self, consumer: str, mbs: int, experience_columns: List[str]) -> Optional[List[int]]:
         """Wait for random sampling rows to be ready.
@@ -512,6 +588,33 @@ def trans_experience_to_output(
             padded = pad_multiples(experience_i_all, pad_id=pad_id, multiple=multiple)
 
         batch[experience_column] = padded
+
+    return batch
+
+
+def trans_mm_experience_to_output(
+        experience: List[Union[Tensor, str]],
+        experience_columns: List[str],
+):
+    """Merge and pad multimodal data into dict.
+
+    Args:
+        experience: Data list.
+        experience_columns: Columns for the corresponding data.
+
+    Returns: Merged data dict.
+
+    """
+    batch = {}
+    for i, experience_column in enumerate(experience_columns):
+        if experience_column == 'labels':
+            data = experience[i]
+        elif experience_column == 'image':
+            data = torch.concat(experience[i], dim=1)
+        else:
+            data = torch.concat(experience[i])
+
+        batch[experience_column] = data
 
     return batch
 

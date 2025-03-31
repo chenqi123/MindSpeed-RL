@@ -37,6 +37,7 @@ class RayGRPOTrainer(RayBaseTrainer):
         n_samples_per_prompt: int = 1 The number of samples generated per prompt.
         tokenizer_name_or_path: str = None The name or path of the tokenizer to use.
         dataset_additional_keys: List[str] = None Additional keys to include in the dataset.
+        mm_dataset_additional_keys: List[str] = None Additional keys to include in the multimodal dataset.
         **kwargs: Additional parameters for base class argument passing.
     """
 
@@ -57,6 +58,7 @@ class RayGRPOTrainer(RayBaseTrainer):
             n_samples_per_prompt: int = 1,
             tokenizer: BaseTokenizer = None,
             dataset_additional_keys: List[str] = None,
+            mm_dataset_additional_keys: List[str] = None,
             blocking: bool = False,
             num_cpus_for_local_task: float = 0.1,
             **kwargs
@@ -77,6 +79,7 @@ class RayGRPOTrainer(RayBaseTrainer):
             n_samples_per_prompt=n_samples_per_prompt,
             tokenizer=tokenizer,
             dataset_additional_keys=dataset_additional_keys,
+            mm_dataset_additional_keys=mm_dataset_additional_keys,
             blocking=blocking,
             num_cpus_for_local_task=num_cpus_for_local_task,
             **kwargs
@@ -136,11 +139,17 @@ class RayGRPOTrainer(RayBaseTrainer):
                         for _ in range(self.n_samples_per_prompt):
                             values.append(value)
                     add_vals[add_keys] = values
+            
+            add_mm_vals = {}
+            for add_keys in self.mm_dataset_additional_keys:
+                if add_keys in batch.keys():
+                    add_mm_vals[add_keys] = batch[add_keys]
 
             ray.get(self.transfer_dock.clear.remote())
-            ray.get(self.transfer_dock.put_experience.remote(
-                    data_dict=dict({'prompt_length': prompt_length, 'prompts': prompts}, **add_vals),
-                    num_responses=self.n_samples_per_prompt))
+            index = ray.get(self.transfer_dock.put_experience.remote(
+                            data_dict=dict({'prompt_length': prompt_length, 'prompts': prompts}, **add_vals),
+                            num_responses=self.n_samples_per_prompt))
+            ray.get(self.transfer_dock.put_mm_experience.remote(data_dict=add_mm_vals, indexes=index))
 
             with Timer(name='iteration', logger=None) as all_timer:
                 # generate sequences

@@ -4,6 +4,7 @@ import os
 from abc import ABC
 from typing import List, Callable
 import socket
+import copy
 
 import torch
 import torch_npu
@@ -26,6 +27,7 @@ from mindspeed_rl.trainer.utils.parallel_state import (
     get_model_parallel_group
 )
 from mindspeed_rl.utils.compute import set_parallel_state, set_vocab_parallel
+from mindspeed_rl.utils.utils import multimodal_data_handler
 
 logger = Loggers("base_worker")
 
@@ -165,6 +167,7 @@ class BaseWorker(BaseRayWorker, ABC):
                                     use_vllm=False):
         pad_id = self.tokenizer.pad if self.tokenizer.pad else self.tokenizer.eod
 
+        mm_columns = ray.get(self.td.get_mm_columns.remote(experience_consumer_stage))
         batch_data = {}
         # make sure that all ranks in tp/pp group enter dispatch_transfer_dock_data,
         # in case of rank0 get_experience before other ranks judge td.all_consumed
@@ -175,6 +178,9 @@ class BaseWorker(BaseRayWorker, ABC):
                                                                       multiple=tp_size))  # cpu数据
             if not index:  # 判断是否取出数据，未取出数据为-1
                 index = [-1] * experience_count
+            else:
+                batch_mm_data = ray.get(self.td.get_mm_experience.remote(mm_columns, index))
+                batch_data.update(batch_mm_data)
 
             index = torch.tensor(index).cuda()
         else:
@@ -193,6 +199,7 @@ class BaseWorker(BaseRayWorker, ABC):
         if index[0].item() == -1:
             return None, None
 
+        experience_colums = copy.deepcopy(experience_colums + mm_columns)
         for key in experience_colums:
             if get_tensor_model_parallel_rank(self.parallel_state, use_vllm) == 0 and \
                     get_pipeline_model_parallel_rank(self.parallel_state, use_vllm) == 0:
@@ -247,6 +254,7 @@ class BaseWorker(BaseRayWorker, ABC):
                 batch_data[key].cuda(), get_pipeline_model_parallel_src_rank(self.parallel_state, use_vllm),
                 group=get_pipeline_model_parallel_group(self.parallel_state, use_vllm)
             )
+        batch_data = multimodal_data_handler(batch_data, self.rl_config.n_samples_per_prompt)
         index = index.cpu().numpy().tolist()
         return batch_data, index
 

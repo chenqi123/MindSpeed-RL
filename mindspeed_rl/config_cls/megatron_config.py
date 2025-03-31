@@ -169,6 +169,7 @@ class MegatronConfig(BaseConfig):
 
     num_layer_list: a list of number of layers, seperated by comma; e.g., 4,4,4,4 (default: None)
     dataset_additional_keys: Additional keys need to be add from dataset (default: [])
+    mm_dataset_additional_keys: Additional keys need to be add from multimodal dataset (default: [])
 
     inference_parameters:
     use_kv_cache: Use kv cache to accelerate inference
@@ -350,6 +351,7 @@ class MegatronConfig(BaseConfig):
         self.recompute_num_layers = None
         self.num_layer_list = None
         self.dataset_additional_keys = []
+        self.mm_dataset_additional_keys = []
         self.use_deter_comp = False
         self.overlap_param_gather = False
 
