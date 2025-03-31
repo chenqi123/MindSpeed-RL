@@ -82,7 +82,7 @@ def validate_rl_args(actor_config, ref_config, reward_config, rl_config, generat
             generate_config.infer_tensor_parallel_size *
             generate_config.infer_pipeline_parallel_size)
 
-    ref_data_parallel_size = rl_config.actor_resource.num_npus // (
+    ref_data_parallel_size = rl_config.reference_resource.num_npus // (
             actor_config.tensor_model_parallel_size *
             actor_config.pipeline_model_parallel_size *
             actor_config.context_parallel_size)
