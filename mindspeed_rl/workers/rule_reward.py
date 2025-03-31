@@ -12,7 +12,7 @@ logger = Loggers("rule_reward")
 
 class RuleRewardBase:
 
-    def initialize(self, megatron_config: MegatronConfig, rl_config):
+    def initialize(self, megatron_config, rl_config, tokenizer):
         self.rl_config = rl_config
         self.megatron_config = megatron_config
         self.n_samples_per_prompt = rl_config.n_samples_per_prompt
