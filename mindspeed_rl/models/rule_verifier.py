@@ -380,3 +380,19 @@ def multiprocess_executor(worker, sequences, answers, timeout_seconds=10, max_nu
             except Exception:
                 final_results.extend([0.0] * lengths[i])
     return final_results
+
+
+def math_format_reward(predict_str: str) -> float:
+    pattern = re.compile(r"<think>.*</think>.*\\boxed\{.*\}.*", re.DOTALL)
+    format_match = re.fullmatch(pattern, predict_str)
+    return 1.0 if format_match else 0.0
+
+
+def math_acc_reward(predict_str: str, ground_truth: str) -> float:
+    from mathruler.grader import extract_boxed_content, grade_answer
+    answer = extract_boxed_content(predict_str)
+    return 1.0 if grade_answer(answer, ground_truth) else 0.0
+
+
+def math_compute_score(predict_str: str, ground_truth: str) -> float:
+    return 0.9 * math_acc_reward(predict_str, ground_truth) + 0.1 * math_format_reward(predict_str)
