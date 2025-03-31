@@ -50,4 +50,4 @@ class RuleReward(object):
                     ray.get(self.td.update_metrics.remote(key, value=value, cumulate=True))
 
                 output = {"rm_scores": token_level_rewards, "token_level_rewards": token_level_rewards}
-                self.td.put_experience.remote(data_dict=output, indexes=index, num_responses=self.n_samples_per_prompt)
+                self.td.put_experience.remote(data_dict=output, indexes=index)
