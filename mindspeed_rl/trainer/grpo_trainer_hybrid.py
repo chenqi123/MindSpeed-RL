@@ -152,7 +152,7 @@ class RayGRPOTrainer(RayBaseTrainer):
 
                 # collect metrics
                 grpo_data_metrics = compute_grpo_data_metrics(self.transfer_dock,
-                                                              self.global_batch_size,
+                                                              self.global_batch_size * self.n_samples_per_prompt,
                                                               self.tokenizer)
                 metrics_result = ray.get(self.transfer_dock.get_metrics.remote())
 
