@@ -11,7 +11,7 @@ from mindspeed_rl.workers.rule_reward import RuleReward
 from mindspeed_rl.trainer.base import RayBaseTrainer
 from mindspeed_rl.trainer.utils.transfer_dock import GRPOTransferDock
 from mindspeed_rl.trainer.utils.compute_utils import compute_advantage, compute_grpo_data_metrics
-from mindspeed_rl.workers.scheduler.launcher import RayActorGroup, RayActorGroupMs
+from mindspeed_rl.workers.scheduler.launcher import RayActorGroup
 from mindspeed_rl.utils.loggers import Loggers
 from mindspeed_rl.utils.metrics import Metric
 from mindspeed_rl.utils.utils import metrics_post_processing, compute_tps
@@ -151,7 +151,7 @@ class RayGRPOTrainer(RayBaseTrainer):
 
                 # compute rm scores.
                 for reward_worker in self.reward_list:
-                    if isinstance(reward_worker, RayActorGroup) or isinstance(reward_worker, RayActorGroupMs):
+                    if isinstance(reward_worker, RayActorGroup):
                         reward_worker.compute_rm_score(blocking=self.blocking)
                     else:
                         self.rule_reward_compute_rm_score(reward_worker, blocking=self.blocking)

@@ -360,7 +360,7 @@ class RayActorGroupMs(RayActorGroup):
     def build_master_actor(self, placement_group, world_size) -> ray.actor.ActorHandle:
         self.ms_sched_host = self._get_current_node_ip()
         self.ms_sched_port= self._get_free_port()
-        _scheduler_name = f"my_scheduler_{self.ms_sched_port}"  # TODO 每个资源池要不一样的name
+        _scheduler_name = f"my_scheduler_{self.ms_sched_port}"
         scheduler_actor = create_worker_group_scheduler(
                 name=_scheduler_name,
                 world_size=world_size,
