@@ -165,13 +165,17 @@ class ActorHybridWorker(BaseWorker):
             )
             if batch_data and index:
                 indexes = list(range(0, experience_count * self.rl_config.n_samples_per_prompt,
-                                     self.rl_config.n_samples_per_prompt))
+                                    self.rl_config.n_samples_per_prompt))
                 prompts_data = batch_data['prompts'][indexes]
                 prompt_length_data = batch_data['prompt_length'][indexes]
                 # preprocess, remove padding
                 prompts = truncate_rows(prompts_data, prompt_length_data)
+                
+                if 'image' in batch_data.keys():
+                    images = batch_data['image']
+                    prompts_list = [{"prompt_token_ids": prompt, "multi_modal_data": {"image": image}} for prompt, image in zip(prompts, images)]
                 prompts_list = [prompt.numpy().tolist() for prompt in prompts]
-
+                
                 # inference
                 responses_pad_right = self.actor_hybrid.generate_sequences(copy.deepcopy(prompts_list))
                 responses = remove_padding_and_split_to_list(responses_pad_right, self.tokenizer.eod, pad_token_id)
