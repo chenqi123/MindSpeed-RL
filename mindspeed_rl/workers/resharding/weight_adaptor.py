@@ -290,20 +290,20 @@ class Qwen2VLWeightAdaptor(MegatronVLLMWeightAdaptor):
     def global2local_layer(name, num_layer_list):
         img_pp_layers, llm_pp_layers = num_layer_list
 
-        if name.startswith('visual') and 'blocks' in name:
-            split_name = name.split('.')
+        def process_layer_index(split_name, index_part_name, layers_distribution):
             for i, name_part in enumerate(split_name):
-                if name_part == 'blocks':
+                if name_part == index_part_name:
                     break
-            block_num_idx = i + 1
-            if len(split_name) < block_num_idx + 1 or not split_name[block_num_idx].isdigit():
-                raise ValueError(f'Invalid visual block name: {split_name}')
+            index_pos = i + 1
             
-            global_idx = int(split_name[block_num_idx])
+            if len(split_name) < index_pos + 1 or not split_name[index_pos].isdigit():
+                raise ValueError(f'Invalid name format: {split_name}')
+            
+            global_idx = int(split_name[index_pos])
             local_index = -1
             
             cumulative_layers = 0
-            for layers_in_pp_rank in img_pp_layers:
+            for layers_in_pp_rank in layers_distribution:
                 if layers_in_pp_rank == 0:
                     continue
                 if cumulative_layers <= global_idx < cumulative_layers + layers_in_pp_rank:
@@ -312,37 +312,16 @@ class Qwen2VLWeightAdaptor(MegatronVLLMWeightAdaptor):
                 cumulative_layers += layers_in_pp_rank
             
             if local_index == -1:
-                raise ValueError(f'Could not map visual block {global_idx} to a local index with distribution {img_pp_layers}')
+                raise ValueError(f'Could not map {index_part_name} {global_idx} to a local index with distribution {layers_distribution}')
             
-            split_name[block_num_idx] = str(local_index)
-            name = '.'.join(split_name)
+            split_name[index_pos] = str(local_index)
+            return '.'.join(split_name)
+
+        if name.startswith('visual') and 'blocks' in name:
+            return process_layer_index(name.split('.'), 'blocks', img_pp_layers)
         
         elif name.startswith('language_model') and 'layers' in name:
-            split_name = name.split('.')
-            for i, name_part in enumerate(split_name):
-                if name_part == 'layers':
-                    break
-            layer_num_idx = i + 1
-            if len(split_name) < layer_num_idx + 1 or not split_name[layer_num_idx].isdigit():
-                raise ValueError(f'Invalid language model layer name: {split_name}')
-            
-            global_idx = int(split_name[layer_num_idx])
-            local_index = -1
-            
-            cumulative_layers = 0
-            for pp_rank, layers_in_pp_rank in enumerate(llm_pp_layers):
-                if layers_in_pp_rank == 0:
-                    continue
-                if cumulative_layers <= global_idx < cumulative_layers + layers_in_pp_rank:
-                    local_index = global_idx - cumulative_layers
-                    break
-                cumulative_layers += layers_in_pp_rank
-            
-            if local_index == -1:
-                raise ValueError(f'Could not map language model layer {global_idx} to a local index with distribution {llm_pp_layers}')
-            
-            split_name[layer_num_idx] = str(local_index)
-            name = '.'.join(split_name)
+            return process_layer_index(name.split('.'), 'layers', llm_pp_layers)
         
         return name
     
