@@ -290,7 +290,7 @@ class Qwen2VLWeightAdaptor(MegatronVLLMWeightAdaptor):
     def global2local_layer(name, num_layer_list):
         img_pp_layers, llm_pp_layers = num_layer_list
 
-        def process_layer_index(split_name, index_part_name, layers_distribution):
+        def _process_layer_index(split_name, index_part_name, layers_distribution):
             for i, name_part in enumerate(split_name):
                 if name_part == index_part_name:
                     break
@@ -318,10 +318,10 @@ class Qwen2VLWeightAdaptor(MegatronVLLMWeightAdaptor):
             return '.'.join(split_name)
 
         if name.startswith('visual') and 'blocks' in name:
-            return process_layer_index(name.split('.'), 'blocks', img_pp_layers)
+            return _process_layer_index(name.split('.'), 'blocks', img_pp_layers)
         
         elif name.startswith('language_model') and 'layers' in name:
-            return process_layer_index(name.split('.'), 'layers', llm_pp_layers)
+            return _process_layer_index(name.split('.'), 'layers', llm_pp_layers)
         
         return name
     
