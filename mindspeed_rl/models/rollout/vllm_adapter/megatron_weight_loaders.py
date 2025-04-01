@@ -100,7 +100,7 @@ def qwen2vl_megatron_weight_loader(actor_weights: Dict, vllm_model: nn.Module,
     """注意当前仅支持vllm非tp/非pp"""
     tp = infer_paralle_config.infer_tensor_parallel_size
     if tp > 1:
-        raise NotImplemented(f"qwen2vl weight loader not implement when infer tp size({tp})>1")
+        raise ValueError(f"qwen2vl weight loader not implement when infer tp size({tp})>1")
     from transformers.models.qwen2_vl import Qwen2VLConfig
     hf_config = cast(Qwen2VLConfig, hf_config)
     params_dict = dict(vllm_model.named_parameters())
