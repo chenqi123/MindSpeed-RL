@@ -19,7 +19,20 @@ DISTRIBUTED_ARGS="
     --master_port $MASTER_PORT
 "
 
-INFER_ARGS="
+HF_ARGS="
+    --tokenizer-name-or-path /data/for_dt/weights/DeepSeek-V3-Fake \
+    --load-format auto \
+    --load /data/for_dt/weights/DeepSeek-V3-Fake \
+    --tensor-parallel-size 8 \
+    --task chat \
+"
+
+torchrun $DISTRIBUTED_ARGS $SCRIPT_DIR/../../../cli/infer_vllm.py \
+    $HF_ARGS \
+    --query "Write an essay about the importance of higher education." \
+    --distributed-backend nccl
+
+MG_ARGS="
     --tokenizer-name-or-path /data/for_dt/weights/DeepSeek-V3-Fake \
     --load-format auto \
     --load /data/for_dt/weights/DeepSeek-V3-Fake-tp8pp1ep1 \
@@ -28,7 +41,6 @@ INFER_ARGS="
 "
 
 torchrun $DISTRIBUTED_ARGS $SCRIPT_DIR/../../../cli/infer_vllm.py \
-    $INFER_ARGS \
+    $MG_ARGS \
     --query "Write an essay about the importance of higher education." \
     --distributed-backend nccl
-
