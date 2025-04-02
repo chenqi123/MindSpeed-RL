@@ -22,7 +22,7 @@ class RuleReward(object):
     def compute_rm_score(self):
         experience_consumer_stage = 'rule_reward'
         experience_columns = ['prompts', 'responses', 'response_length', *self.megatron_config.dataset_additional_keys]
-        experience_count = self.rl_config.experience_count_rule_reward
+        experience_count = self.megatron_config.micro_batch_size
         pad_token_id = self.tokenizer.pad if self.tokenizer.pad else self.tokenizer.eod
         while not ray.get(self.td.all_consumed.remote(experience_consumer_stage)):
             batch_data, index = ray.get(
