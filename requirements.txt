@@ -13,3 +13,4 @@ tensordict
 transformers==4.48.2
 word2number
 wandb
+modelscope<=1.24.0
