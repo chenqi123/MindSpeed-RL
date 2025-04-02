@@ -84,12 +84,13 @@ class ReferenceWorker(BaseWorker):
         start_time = time.time()
         experience_consumer_stage = 'ref_log_prob'
         experience_columns = ['input_ids', 'responses', 'response_length', 'prompt_length']
-        experience_count = self.rl_config.experience_count_ref // self.parallel_state.get_data_parallel_world_size()
+        experience_count = self.megatron_config.micro_batch_size
 
         while self.all_consumed(experience_consumer_stage) > 0:
-            batch_data, index = self.dispatch_transfer_dock_data(experience_consumer_stage, experience_columns,
-                                                                  experience_count, self.rl_config.n_samples_per_prompt,
-                                                                  tp_size=self.megatron_config.tensor_model_parallel_size)
+            batch_data, index = self.dispatch_transfer_dock_data(experience_consumer_stage,
+                                                                 experience_columns,
+                                                                 experience_count,
+                                                                 tp_size=self.megatron_config.tensor_model_parallel_size)
             if batch_data and index:
                 output, batch = self.reference.compute_log_prob(batch_data)
 
@@ -106,6 +107,6 @@ class ReferenceWorker(BaseWorker):
                             cumulate=True
                         )
                     )
-                    self.collect_transfer_dock_data(output, index, self.rl_config.n_samples_per_prompt)
+                    self.collect_transfer_dock_data(output, index)
 
         self.empty_cache()
