@@ -335,7 +335,8 @@ class MegatronStyleVllmWeightContainer:
                                       for name in weight_buffer.weight_names])))
         if self.enable_validate:
             self.origin_params_for_md5 = hashlib.md5()
-            self.infer_params_for_md5 = [hashlib.md5() for _ in range(get_tp_allgather_world_size())]
+            hash_list_count = get_tp_allgather_world_size() if self._tp_size > self._infer_tp_size else self._tp_size
+            self.infer_params_for_md5 = [hashlib.md5() for _ in range(hash_list_count)]
         for hf_name, megatron_name in name_pairs:
             if megatron_name.endswith("linear_fc1.weight"):
                 fc2_name = megatron_name.replace("linear_fc1", "linear_fc2")
@@ -354,8 +355,9 @@ class MegatronStyleVllmWeightContainer:
 
         # tp md5 validate
         if self.enable_validate:
+            allgether_group = get_tp_allgather_group() if self._tp_size > self._infer_tp_size else get_tp_group()
             tp_md5_validate(self.infer_params_for_md5, self.origin_params_for_md5,
-                            f"rank[{self._rank}] tp params allgather")
+                            f"rank[{self._rank}] tp params allgather", allgether_group)
 
     def _update_weight_buffers_inter_pp(self):
         """
@@ -489,6 +491,8 @@ class MegatronStyleVllmWeightContainer:
                 # allocate a new tensor with proper size
                 infer_params = [torch.empty_like(param) for _ in range(self._tp_size)]
                 torch.distributed.all_gather(infer_params, param, group=tp_group)
+                if self.enable_validate:
+                    update_md5_by_rank(infer_params, param, self.origin_params_for_md5, self.infer_params_for_md5)
             else:
                 infer_params = [param]
             if "linear_fc1.weight" in name:
