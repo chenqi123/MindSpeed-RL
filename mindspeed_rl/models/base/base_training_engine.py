@@ -10,9 +10,19 @@ from torch.utils.data import DataLoader
 from mindspeed_rl.models.loss.base_loss_func import BaseLossFunc
 from mindspeed_rl.models.loss.loss_func_factory import LossFuncFactory
 from mindspeed_rl.utils.utils import (
-    append_to_dict, generate_mask, generate_position_ids, get_tune_attention_mask
+    append_to_dict,
+    generate_mask,
+    generate_mask_packed,
+    generate_position_ids,
+    generate_position_ids_packed,
+    get_tune_attention_mask,
+    greedy_knapsack
 )
 
+# TODO: remove this import when the logger is set up in the main entry point
+import logging
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
 
 class BaseTrainingEngine(ABC):
     """
@@ -66,6 +76,9 @@ class BaseTrainingEngine(ABC):
         self.clip_ratio = clip_ratio
         self.loss_func: BaseLossFunc = LossFuncFactory.get_instance(self.stage, self.role)
         self.kwargs = kwargs
+        self.seq_length = 2048  # TODO: get from config
+        self.use_remove_padding = True  # TODO: get from config
+        self.neat_pack = True  # TODO: get from config
 
     @staticmethod
     def _split_batches(batch: Dict, batch_size: int, shuffle_mini_batch: bool, dim: int = 0) -> List[Dict]:
@@ -91,6 +104,7 @@ class BaseTrainingEngine(ABC):
         def forward_step(batch_iter, model):
             input_ids, attention_mask, position_ids, process_batch = self._get_forward_batch_info(batch_iter)
             output = model(input_ids=input_ids, attention_mask=attention_mask, position_ids=position_ids)
+            # TODO: output 拆解
             return output, partial(self.loss_func.compute_loss, batch=process_batch, forward_only=forward_only)
 
         # batch should be a list of batches inside micro-batches
@@ -112,15 +126,61 @@ class BaseTrainingEngine(ABC):
         :return: loss计算超参。
         """
         return {}
-
-    @staticmethod
-    def _get_forward_batch_info(batch_iter):
+    
+    # @staticmethod
+    def _get_forward_batch_info(self, batch_iter):
         batch = next(batch_iter)
         input_ids = batch['input_ids']
-        attention_mask_1d = generate_mask(input_ids, batch['prompt_length'] + batch['response_length']).to(
-            input_ids.device)
-        position_ids = torch.tensor(generate_position_ids(input_ids)).to(input_ids.device)
-        attention_mask = get_tune_attention_mask(attention_mask_1d)
+        
+        # TODO: packing
+        prompt_length = batch['prompt_length']
+        response_length = batch['response_length']
+        
+        if self.use_remove_padding:
+            # remove padding tokens from input_ids
+            samples = []
+            for i in range(len(input_ids)):
+                samples.append(input_ids[i][:prompt_length[i] + response_length[i]].toList()) # TODO: check if +1 is needed
+
+            from collections import defaultdict
+            length_index_dict = defaultdict(list)
+            lengths = []
+
+            for ids, sample in enumerate(samples):
+                length = len(sample)
+                lengths.append(length)
+                length_index_dict[length].append(ids)
+            # TODO: logger
+            
+            knapsacks = greedy_knapsack(lengths, self.seq_length - 1)
+            # TODO: logger
+            
+            packed_input_ids = []
+            packed_attention_mask = []
+            packed_position_ids = []
+            
+            for k, knapsack in enumerate(knapsacks):
+                single_packed_input_ids = []
+                for i, length in enumerate(knapsack):
+                    index = length_index_dict[length].pop()
+                    single_packed_input_ids += samples[index].tolist() # TODO: if need to add .tolist()
+                pad_length = self.seq_length - len(single_packed_input_ids)
+                single_packed_input_ids += [0] * pad_length
+                single_packed_attention_mask = generate_mask_packed(knapsack, pad_length, self.seq_length)
+                single_packed_position_ids = generate_position_ids_packed(knapsack, pad_length)
+                
+                packed_input_ids.append(single_packed_input_ids)
+                packed_attention_mask.append(single_packed_attention_mask.toList())
+                packed_position_ids.append(single_packed_position_ids)
+
+            input_ids = torch.tensor(packed_input_ids).to(input_ids.device)
+            attention_mask = torch.tensor(packed_attention_mask).to(input_ids.device)
+            position_ids = torch.tensor(packed_position_ids).to(input_ids.device)
+        else:
+            attention_mask_1d = generate_mask(input_ids, batch['prompt_length'] + batch['response_length']).to(
+                input_ids.device)
+            position_ids = torch.tensor(generate_position_ids(input_ids)).to(input_ids.device)
+            attention_mask = get_tune_attention_mask(attention_mask_1d)
         return input_ids, attention_mask, position_ids, batch
 
     def post_process_forward_backward_output(self, output: [torch.Tensor],
