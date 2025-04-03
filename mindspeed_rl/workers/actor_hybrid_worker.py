@@ -23,8 +23,7 @@ from mindspeed_rl.utils.utils import num_floating_point_operations
 from mindspeed_rl.utils.pad_process import remove_padding_and_split_to_list, truncate_rows
 
 
-@ray.remote(resources={"NPU": 0.7})
-class ActorHybridWorker(BaseWorker):
+class ActorHybridWorkerBase(BaseWorker):
     """
     ActorHybridWorker class. This class implements the hybrid worker logic for training and inference.
 
@@ -63,18 +62,18 @@ class ActorHybridWorker(BaseWorker):
 
         self.num_floating_point_operations_so_far = 0
         self.actor_hybrid = None
-        self.megatron_offloader = None
+        self.actor_offloader = None
 
     def initialize(self):
         self.setup_distributed_rank()
         self.model, self.optimizer, self.opt_param_scheduler = self._build_model_optimizer()
-        self.megatron_offloader = MegatronOffLoader(self.optimizer, self.model)
+        self.actor_offloader = MegatronOffLoader(self.model, self.optimizer)
         if self.generate_config.offload_train_optimizer:
-            self.megatron_offloader.offload_optimizer()
+            self.actor_offloader.offload_optimizer()
         if self.generate_config.offload_train_grad:
-            self.megatron_offloader.offload_grad()
+            self.actor_offloader.offload_grad()
         if self.generate_config.offload_train_param:
-            self.megatron_offloader.offload_train_param()
+            self.actor_offloader.offload_param()
 
         self.inference_model = self._build_rollout()
         self.sharding_manager = self._build_sharding_manager()
@@ -109,6 +108,8 @@ class ActorHybridWorker(BaseWorker):
         return self.args.consumed_train_samples
 
     def update(self, kl_ctrl=None):
+        self.sharding_manager.enter_train_mode()
+
         start_time = time.time()
         experience_consumer_stage = 'actor_train'
         experience_colums = ['responses', 'advantages', 'old_log_prob',
@@ -141,17 +142,20 @@ class ActorHybridWorker(BaseWorker):
                         )
                     )
 
+        self.sharding_manager.exit_train_mode()
+
     def save_ckpt(self, iteration: int):
         self.save_checkpoint(iteration, self.model, self.optimizer, self.opt_param_scheduler,
                              self.num_floating_point_operations_so_far)
 
     def generate_sequences(self):
+        self.sharding_manager.enter_infer_mode()
+
         start_time = time.time()
         experience_consumer_stage = 'actor_rollout'
         experience_colums = ['prompts', 'prompt_length']
         experience_count = self.rl_config.experience_count_actor // self.generate_config.data_parallel_size
 
-        self.sharding_manager.reshard_to_infer_mode()
         pad_token_id = self.tokenizer.pad if self.tokenizer.pad else self.tokenizer.eod
 
         while self.all_consumed(experience_consumer_stage) > 0:
@@ -201,10 +205,12 @@ class ActorHybridWorker(BaseWorker):
                         )
                 )
                 self.collect_transfer_dock_data(outputs, index, self.rl_config.n_samples_per_prompt, use_vllm=True)
-        self.sharding_manager.reshard_to_train_mode()
-        self.empty_cache()
+
+        self.sharding_manager.exit_infer_mode()
 
     def compute_log_prob(self):
+        self.sharding_manager.enter_forward_mode()
+
         experience_consumer_stage = 'actor_log_prob'
         experience_colums = ['input_ids', 'responses', 'response_length', 'prompt_length']
         experience_count = self.rl_config.experience_count_actor // self.parallel_state.get_data_parallel_world_size()
@@ -306,6 +312,11 @@ class ActorHybridWorker(BaseWorker):
             grad_offload=self.generate_config.offload_train_grad,
             train_param_offload=self.generate_config.offload_train_param,
             enable_validate=self.rl_config.enable_sharding_validate,
-            megatron_offloader=self.megatron_offloader
+            megatron_offloader=self.actor_offloader
         )
         return sharding_manager
+
+
+@ray.remote(resources={"NPU": 0.7})
+class ActorHybridWorker(ActorHybridWorkerBase):
+    pass
