@@ -23,7 +23,7 @@ deepseekv3_3b:
   moe_permutation_async_comm: true
   use_fused_moe_token_permute_and_unpermute: true
   moe_token_dispatcher_type: alltoall
-  first_k_dense_replace: 3
+  first_k_dense_replace: 1
   moe_layer_freq: 1
   n_shared_experts: 1
   moe_router_topk: 8
