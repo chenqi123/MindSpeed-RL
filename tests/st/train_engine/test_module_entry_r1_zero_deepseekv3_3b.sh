@@ -4,11 +4,11 @@ ulimit -n 32768
 
 
 # 共使用多少节点训练
-NNODES=52
+NNODES=1
 # 每个节点有多少张卡
 NPUS_PER_NODE=8
 
-ray start --head --port 6344 --dashboard-host=0.0.0.0 --dashboard-port=8260 --resources='{"NPU": $'NPUS_PER_NODE'}'
+ray start --head --port 6344 --dashboard-host=0.0.0.0 --dashboard-port=8260 --resources='{"NPU": '$NPUS_PER_NODE'}'
 
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 export PYTHONPATH=$SCRIPT_DIR/../../..:$PYTHONPATH
