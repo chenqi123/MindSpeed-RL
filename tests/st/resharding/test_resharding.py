@@ -317,7 +317,7 @@ class TestActor():
             trust_remote_code=True,
             megatron_config=megatron_config
         )
-        self.megatron_offloader = MegatronOffLoader(self.optimizer, self.model)
+        self.megatron_offloader = MegatronOffLoader(self.model, self.optimizer)
         self.sharding_manager = MegatronShardingManager(
             megatron_model=self.model,
             model_config=model_config_mock,

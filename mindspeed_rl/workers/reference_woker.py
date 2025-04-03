@@ -15,8 +15,7 @@ from mindspeed_rl.utils.tokenizer import BaseTokenizer
 from mindspeed_rl.workers.base_worker import BaseWorker
 
 
-@ray.remote(resources={"NPU": 0.3})
-class ReferenceWorker(BaseWorker):
+class ReferenceWorkerBase(BaseWorker):
     """
     ReferenceWorker class. This class implements the worker logic for reference model inference.
 
@@ -80,7 +79,7 @@ class ReferenceWorker(BaseWorker):
     def init_transfer_dock(self, td):
         self.td = td
 
-    def compute_log_prob(self):
+    def compute_ref_log_prob(self):
         start_time = time.time()
         experience_consumer_stage = 'ref_log_prob'
         experience_columns = ['input_ids', 'responses', 'response_length', 'prompt_length']
@@ -109,3 +108,8 @@ class ReferenceWorker(BaseWorker):
                     self.collect_transfer_dock_data(output, index, self.rl_config.n_samples_per_prompt)
 
         self.empty_cache()
+
+
+@ray.remote(resources={"NPU": 0.3})
+class ReferenceWorker(ReferenceWorkerBase):
+    pass

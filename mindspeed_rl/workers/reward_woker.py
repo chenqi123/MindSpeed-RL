@@ -15,8 +15,7 @@ from mindspeed_rl.utils.tokenizer import BaseTokenizer
 from mindspeed_rl.workers.base_worker import BaseWorker
 
 
-@ray.remote(resources={"NPU": 0.1})
-class RewardWorker(BaseWorker):
+class RewardWorkerBase(BaseWorker):
     """
     RewardWorker class. This class implements the worker logic for reward model training and inference.
 
@@ -107,3 +106,8 @@ class RewardWorker(BaseWorker):
                     )
                 self.collect_transfer_dock_data(output, index, self.rl_config.n_samples_per_prompt)
         self.empty_cache()
+
+
+@ray.remote(resources={"NPU": 0.1})
+class RewardWorker(RewardWorkerBase):
+    pass
