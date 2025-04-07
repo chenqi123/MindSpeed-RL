@@ -54,8 +54,7 @@ def generate_mask(data_pad: Tensor, seq_lengths: Tensor):
     return torch.tensor(seq_masks, dtype=torch.int64)
 
 def generate_mask_packed(knapsack: List, pad_length: int, seq_length: int):
-    attention_mask = torch.tril(
-            torch.ones(seq_length, seq_length)).view(1, 1, seq_length, seq_length)
+    attention_mask = torch.tril(torch.ones(seq_length, seq_length))
     count = 0
     for i, length in enumerate(knapsack):
         if i < len(knapsack) - 1:
@@ -64,8 +63,8 @@ def generate_mask_packed(knapsack: List, pad_length: int, seq_length: int):
         else:
             if pad_length > 0:
                 attention_mask[count + length:, count + length:] = 0
-    attention_mask = (attention_mask < 0.5)
-    return attention_mask
+    attention_mask = (attention_mask < 0.5).view(1, seq_length, seq_length)
+    return attention_mask.tolist()
 
 def get_tune_attention_mask(attention_mask_1d, reset_attention_mask=True, tokenizer_padding_side="right"):
     """

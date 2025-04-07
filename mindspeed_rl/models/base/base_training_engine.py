@@ -76,9 +76,8 @@ class BaseTrainingEngine(ABC):
         self.clip_ratio = clip_ratio
         self.loss_func: BaseLossFunc = LossFuncFactory.get_instance(self.stage, self.role)
         self.kwargs = kwargs
-        self.seq_length = 2048  # TODO: get from config
+        self.seq_length = 1024  # TODO: get from config
         self.use_remove_padding = True  # TODO: get from config
-        self.neat_pack = True  # TODO: get from config
 
     @staticmethod
     def _split_batches(batch: Dict, batch_size: int, shuffle_mini_batch: bool, dim: int = 0) -> List[Dict]:
@@ -102,9 +101,19 @@ class BaseTrainingEngine(ABC):
         self.loss_func.add_loss_meta_info(self.get_loss_meta_func())
 
         def forward_step(batch_iter, model):
-            input_ids, attention_mask, position_ids, process_batch = self._get_forward_batch_info(batch_iter)
+            input_ids, attention_mask, position_ids, process_batch, knapsacks = self._get_forward_batch_info(batch_iter)
             output = model(input_ids=input_ids, attention_mask=attention_mask, position_ids=position_ids)
-            # TODO: output 拆解
+            if self.use_remove_padding:
+                output_unpacked = []
+                count = 0
+                for i, knapsack in enumerate(knapsacks):
+                    for j, length in enumerate(knapsack):
+                        single_unpacked_output = output[i][count:count + length]
+                        pad_length = seq_len - length
+                        single_unpacked_output = torch.cat([single_unpacked_output, torch.zeros(pad_length, single_unpacked_output.size(1)).to(single_unpacked_output.device)], dim=0)
+                        output_unpacked.append(single_unpacked_output)
+                        count += length
+                output = torch.stack(output_unpacked, dim=0)
             return output, partial(self.loss_func.compute_loss, batch=process_batch, forward_only=forward_only)
 
         # batch should be a list of batches inside micro-batches
@@ -140,7 +149,7 @@ class BaseTrainingEngine(ABC):
             # remove padding tokens from input_ids
             samples = []
             for i in range(len(input_ids)):
-                samples.append(input_ids[i][:prompt_length[i] + response_length[i]].toList()) # TODO: check if +1 is needed
+                samples.append(input_ids[i][:prompt_length[i] + response_length[i]].tolist()) # TODO: check if +1 is needed
 
             from collections import defaultdict
             length_index_dict = defaultdict(list)
@@ -170,7 +179,7 @@ class BaseTrainingEngine(ABC):
                 single_packed_position_ids = generate_position_ids_packed(knapsack, pad_length)
                 
                 packed_input_ids.append(single_packed_input_ids)
-                packed_attention_mask.append(single_packed_attention_mask.toList())
+                packed_attention_mask.append(single_packed_attention_mask)
                 packed_position_ids.append(single_packed_position_ids)
 
             input_ids = torch.tensor(packed_input_ids).to(input_ids.device)
@@ -181,7 +190,7 @@ class BaseTrainingEngine(ABC):
                 input_ids.device)
             position_ids = torch.tensor(generate_position_ids(input_ids)).to(input_ids.device)
             attention_mask = get_tune_attention_mask(attention_mask_1d)
-        return input_ids, attention_mask, position_ids, batch
+        return input_ids, attention_mask, position_ids, batch, knapsacks
 
     def post_process_forward_backward_output(self, output: [torch.Tensor],
                                              batch: Dict[str, torch.Tensor]) -> torch.Tensor:
