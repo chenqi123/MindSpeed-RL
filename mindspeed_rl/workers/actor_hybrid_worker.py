@@ -14,15 +14,17 @@ from mindspeed_rl.config_cls.megatron_config import MegatronConfig
 from mindspeed_rl.utils.optimizer_module import OptimizerConfig
 from mindspeed_rl.config_cls.rl_config import RLConfig
 from mindspeed_rl.config_cls.generate_config import GenerateConfig
+from mindspeed_rl.config_cls.profiler_config import ProfilerConfig
 from mindspeed_rl.models.actor_rollout_hybrid import ActorRolloutHybrid
 from mindspeed_rl.models.rollout.vllm_engine import VLLMInferEngine
 from mindspeed_rl.utils.tokenizer import BaseTokenizer
 from mindspeed_rl.workers.base_worker import BaseWorker
 from mindspeed_rl.workers.resharding.megatron_sharding_manager import MegatronShardingManager, MegatronOffLoader
-from mindspeed_rl.utils.utils import num_floating_point_operations
+from mindspeed_rl.utils.utils import num_floating_point_operations, get_rl_profiler, get_mstx_profiler
 from mindspeed_rl.utils.pad_process import remove_padding_and_split_to_list, truncate_rows
 from mindspeed_rl.utils.compute import get_parallel_state
 from mindspeed_rl.trainer.utils.parallel_state import is_pipeline_last_stage, get_tensor_model_parallel_rank
+from mindspeed_rl.utils.utils import mstx_timer_decorator
 
 
 @ray.remote(resources={"NPU": 0.7})
@@ -46,6 +48,8 @@ class ActorHybridWorker(BaseWorker):
             megatron_config: MegatronConfig,
             rl_config: RLConfig,
             generate_config: GenerateConfig,
+            profiler_config: ProfilerConfig,
+            mstx_config: ProfilerConfig,
             model_provider: Callable,
             initialize_func: Callable,
             tokenizer: BaseTokenizer = None,
@@ -56,6 +60,7 @@ class ActorHybridWorker(BaseWorker):
             megatron_config,
             rl_config,
             generate_config,
+            profiler_config,
             model_provider=model_provider,
             initialize_func=initialize_func,
             tokenizer=tokenizer,
@@ -66,6 +71,10 @@ class ActorHybridWorker(BaseWorker):
         self.num_floating_point_operations_so_far = 0
         self.actor_hybrid = None
         self.megatron_offloader = None
+        self.prof_itreation = 0
+        self.mstx_prof = get_mstx_profiler(mstx_config, "actor_worker_mstx")
+        if self.mstx_prof:
+            self.mstx_prof.start()
 
     def initialize(self):
         self.setup_distributed_rank()
@@ -122,6 +131,10 @@ class ActorHybridWorker(BaseWorker):
             learning_rate = param_group['lr']
         ray.get(self.td.update_metrics.remote(key='grpo/lr', value=learning_rate)) 
 
+        if self.prof_itreation == self.profiler_config.profile_iteration:
+            self.update_prof = get_rl_profiler(self.profiler_config, "actor_worker_update")
+            if self.update_prof:
+                self.update_prof.start()
         start_time_defined = False
         while self.all_consumed(experience_consumer_stage) > 0:
             batch_data, index = self.dispatch_transfer_dock_data(experience_consumer_stage, experience_colums,
@@ -145,11 +158,19 @@ class ActorHybridWorker(BaseWorker):
                             cumulate=True
                         )
                     )
+                if self.prof_itreation == self.profiler_config.profile_iteration and self.update_prof:
+                    self.update_prof.step()
+
+        if self.mstx_prof:
+            self.mstx_prof.step()
+
+        self.prof_itreation += 1
 
     def save_ckpt(self, iteration: int):
         self.save_checkpoint(iteration, self.model, self.optimizer, self.opt_param_scheduler,
                              self.num_floating_point_operations_so_far)
 
+    @mstx_timer_decorator
     def generate_sequences(self):
         experience_consumer_stage = 'actor_rollout'
         experience_colums = ['prompts', 'prompt_length']
@@ -167,6 +188,10 @@ class ActorHybridWorker(BaseWorker):
         )
         pad_token_id = self.tokenizer.pad if self.tokenizer.pad else self.tokenizer.eod
 
+        if self.prof_itreation == self.profiler_config.profile_iteration:
+            self.generate_prof = get_rl_profiler(self.profiler_config, "actor_worker_generate")
+            if self.generate_prof:
+                self.generate_prof.start()
         start_time_defined = False
         while self.all_consumed(experience_consumer_stage) > 0:
             batch_data, index = self.dispatch_transfer_dock_data(
@@ -219,6 +244,8 @@ class ActorHybridWorker(BaseWorker):
                             cumulate=True
                         )
                 )
+                if self.prof_itreation == self.profiler_config.profile_iteration and self.generate_prof:
+                    self.generate_prof.step()
         generate_end_time = time.time()
         parallel_state = get_parallel_state()
         use_vllm = True
@@ -248,6 +275,10 @@ class ActorHybridWorker(BaseWorker):
         experience_colums = ['input_ids', 'responses', 'response_length', 'prompt_length']
         experience_count = self.rl_config.experience_count_actor // self.parallel_state.get_data_parallel_world_size()
 
+        if self.prof_itreation == self.profiler_config.profile_iteration:
+            self.compute_log_prob_prof = get_rl_profiler(self.profiler_config, "actor_worker_compute_log_prob")
+            if self.compute_log_prob_prof:
+                self.compute_log_prob_prof.start()
         start_time_defined = False
         while self.all_consumed(experience_consumer_stage) > 0:
             batch_data, index = self.dispatch_transfer_dock_data(experience_consumer_stage, experience_colums,
@@ -281,6 +312,8 @@ class ActorHybridWorker(BaseWorker):
                         )
                 )
 
+                if self.prof_itreation == self.profiler_config.profile_iteration and self.compute_log_prob_prof:
+                    self.compute_log_prob_prof.step()
 
         self.empty_cache()
 

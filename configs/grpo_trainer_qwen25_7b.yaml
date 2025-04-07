@@ -126,3 +126,73 @@ generate_config:
     temperature: 0.9
     detokenize: false
 
+profiler_config:
+  # trainer配置
+  trainer:
+    profile: true
+    profile_save_path: /profiler_path
+    profile_export_type: "text"
+    profile_iteration: 1
+    profile_level: level0
+    profile_with_memory: false
+    profile_record_shapes: false
+    profile_with_cpu: true
+    profile_with_npu: false
+    profile_with_module: true
+  # actor配置, actor进程全采集的数据量过大，这里generate、compute_log_prob、update在同一个itretion内分步进行采集
+  actor:
+    profile: true
+    profile_save_path: /profiler_path
+    profile_export_type: "text"
+    profile_iteration: 1
+    profile_step_start: 0
+    profile_step_end: 1
+    profile_level: level1
+    profile_with_memory: false
+    profile_record_shapes: false
+    profile_with_cpu: true
+    profile_with_npu: true
+    profile_with_module: false
+    profile_ranks: "all"
+  # reference采集配置
+  reference:
+    profile: true
+    profile_save_path: /profiler_path
+    profile_export_type: "text"
+    profile_iteration: 1
+    profile_step_start: 0
+    profile_step_end: 1
+    profile_level: level1
+    profile_with_memory: false
+    profile_record_shapes: false
+    profile_with_cpu: true
+    profile_with_npu: true
+    profile_with_module: false
+    profile_ranks: "all"
+  # reward采集配置
+  reward:
+    profile: true
+    profile_save_path: /profiler_path
+    profile_export_type: "text"
+    profile_iteration: 1
+    profile_step_start: 0
+    profile_step_end: 1
+    profile_level: level1
+    profile_with_memory: false
+    profile_record_shapes: false
+    profile_with_cpu: true
+    profile_with_npu: true
+    profile_with_module: false
+    profile_ranks: "all"
+  mstx:
+    profile: true
+    profile_save_path: /profiler_path
+    profile_export_type: "text"
+    profile_iteration: 1
+    profile_level: level_none
+    profile_with_memory: false
+    profile_record_shapes: false
+    profile_with_cpu: false
+    profile_with_npu: true
+    profile_with_module: false
+    profile_ranks: "all"

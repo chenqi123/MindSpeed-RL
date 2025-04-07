@@ -26,6 +26,7 @@ import torch.distributed
 
 from mindspeed_rl.workers.resharding.vllm_weight_container import MegatronStyleVllmWeightContainer
 from mindspeed_rl.workers.resharding.weight_adaptor import get_weight_adaptor
+from mindspeed_rl.utils.utils import mstx_timer_decorator
 
 
 class MegatronOffLoader:
@@ -168,6 +169,7 @@ class MegatronShardingManager:
     def __exit__(self, exc_type, exc_value, traceback):
         self.reshard_to_train_mode()
 
+    @mstx_timer_decorator
     def reshard_to_train_mode(self):
         self.inference_engine.offload_model_weights()
         self.offload_infer_params()
@@ -181,6 +183,7 @@ class MegatronShardingManager:
         # add empty cache after each compute
         torch.cuda.empty_cache()
 
+    @mstx_timer_decorator
     def reshard_to_infer_mode(self):
         if self.optimizer_offload:
             self.megatron_offloader.offload_optimizer()
@@ -197,11 +200,13 @@ class MegatronShardingManager:
         self.inference_engine.sync_model_weights(infer_params, load_format='megatron')
         torch.cuda.empty_cache()
 
+    @mstx_timer_decorator
     def offload_infer_params(self):
         infer_weight_buffers = self.vllm_weight_container.weight_buffers
         for buffer in infer_weight_buffers:
             buffer.offload()
 
+    @mstx_timer_decorator
     def onload_infer_params(self):
         infer_weight_buffers = self.vllm_weight_container.weight_buffers
         for buffer in infer_weight_buffers:

@@ -24,6 +24,7 @@ import numpy as np
 import mindspeed_rl.utils.torch_functional as F
 from mindspeed_rl.utils.pad_process import truncate_rows
 from mindspeed_rl.utils.utils import generate_mask
+from mindspeed_rl.utils.utils import mstx_timer_decorator
 
 
 class AdaptiveKLController:
@@ -53,6 +54,7 @@ class FixedKLController:
         pass
 
 
+@mstx_timer_decorator
 def compute_gae_advantage_return(
         token_level_rewards: torch.Tensor,
         values: torch.Tensor,
@@ -99,6 +101,7 @@ def compute_gae_advantage_return(
     return advantages, returns
 
 
+@mstx_timer_decorator
 def compute_group_norm_advantage_return(token_level_rewards: torch.Tensor, eos_mask: torch.Tensor):
     """
     Compute advantage
@@ -124,6 +127,7 @@ def compute_group_norm_advantage_return(token_level_rewards: torch.Tensor, eos_m
 
 
 @ray.remote
+@mstx_timer_decorator
 def compute_advantage(rb, gamma, lam, adv_estimator, experience_count, tokenizer, n_samples_per_prompt):
     """
     Compute the advantage function based on different adv_estimator
@@ -190,6 +194,7 @@ def get_last_reward(rm_scores, n_sample_batch: int):
     return last_reward
 
 
+@mstx_timer_decorator
 def compute_grpo_data_metrics(
         rb, experience_count, tokenizer
 ):
