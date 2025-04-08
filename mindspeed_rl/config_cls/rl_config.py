@@ -82,6 +82,7 @@ class RLConfig(BaseConfig):
         self.experience_count_ref = None
         self.experience_count_rule_reward = None
 
+        self.guarantee_order = False
         self.shuffle_mini_batch = False
         self.n_samples_per_prompt = 1
         self.enable_sharding_validate = False

@@ -141,12 +141,12 @@ def compute_advantage(rb, gamma, lam, adv_estimator, experience_count, tokenizer
         None
     """
     experience_consumer_stage = "compute_advantage"
-    experience_colums = ["responses", "token_level_rewards", "response_length"]
+    experience_columns = ["responses", "token_level_rewards", "response_length"]
     pad_token_id = tokenizer.pad if tokenizer.pad is not None else tokenizer.eod
     while not ray.get(rb.all_consumed.remote(experience_consumer_stage)):
         batch_data, index = ray.get(
             rb.get_experience.remote(
-                experience_consumer_stage, experience_colums, experience_count, pad_id=pad_token_id
+                experience_consumer_stage, experience_columns, experience_count, pad_id=pad_token_id
             )
         )
         if batch_data and index:
@@ -205,7 +205,7 @@ def compute_grpo_data_metrics(
         Dictionary containing various metric values
     """
     experience_consumer_stage = "grpo_metrics"
-    experience_colums = [
+    experience_columns = [
         "rm_scores",
         "token_level_rewards",
         "responses",
@@ -217,7 +217,7 @@ def compute_grpo_data_metrics(
     pad_id = tokenizer.pad if tokenizer.pad is not None else tokenizer.eod
     while not ray.get(rb.all_consumed.remote(experience_consumer_stage)):
         batch, index = ray.get(
-            rb.get_experience.remote(experience_consumer_stage, experience_colums, experience_count, pad_id=pad_id)
+            rb.get_experience.remote(experience_consumer_stage, experience_columns, experience_count, pad_id=pad_id)
         )
         if batch and index:
             sequence_score = batch["rm_scores"].sum(-1)
