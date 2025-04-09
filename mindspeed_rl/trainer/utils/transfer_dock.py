@@ -271,7 +271,7 @@ class GRPOTransferDock(TransferDock):
         self.experience_consumer_status = {
             key: torch.zeros(self.max_len, dtype=torch.int32) for key in self.experience_consumers
         }
-        self.consumer_sampling_lock = {key: threading.Lock for key in self.experience_consumers}
+        self.consumer_sampling_lock = {key: threading.Lock() for key in self.experience_consumers}
         self.metrics = metrics
 
     def get_metrics(self):
