@@ -578,7 +578,7 @@ def build_dataset(args):
     return raw_datasets
 
 
-class KwaiRLHandler(BaseDatasetHandler):
+class MixedHandler(BaseDatasetHandler):
     """
     Handle LlamaFactory supported dataset format
     a Llama-factory Alpaca instruction dataset handler
