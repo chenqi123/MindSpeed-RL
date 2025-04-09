@@ -34,7 +34,7 @@ megatron_training:
 
 actor_config:
   model: qwen25_32b
-  micro_batch_size: 1
+  micro_batch_size: 4
   tensor_model_parallel_size: 8
   pipeline_model_parallel_size: 2
   lr: 1e-6
@@ -56,7 +56,7 @@ ref_config:
   model: qwen25_32b
   tensor_model_parallel_size: 8
   pipeline_model_parallel_size: 1
-  micro_batch_size: 1
+  micro_batch_size: 4
   load: ./ckpt
   no_load_optim: true
   no_load_rng: true
@@ -65,14 +65,13 @@ reward_config:
   model: qwen25_32b
   tensor_model_parallel_size: 8
   pipeline_model_parallel_size: 1
-  micro_batch_size: 1
+  micro_batch_size: 4
   load: ./ckpt
   no_load_optim: true
   no_load_rng: true
 
 rl_config:
   blocking: false
-  experience_count: 2
   gamma: 1.0
   lam: 0.95
   adv_estimator: group_norm
@@ -99,7 +98,7 @@ rl_config:
     num_npus: 8
 
 generate_config:
-  micro_batch_size: 1
+  micro_batch_size: 4
   # tokenizer相关配置
   trust_remote_code: true
 
