@@ -124,7 +124,7 @@ def code_grader(result):
     if not result['compile']:
         return -1
 
-    run_results = [item['run_result'] for item in result['testcase_results']]
+    run_results = [item['output'] == item['run_output'] for item in result['testcase_results']]
     if not any(run_results):
         return -0.5
 
