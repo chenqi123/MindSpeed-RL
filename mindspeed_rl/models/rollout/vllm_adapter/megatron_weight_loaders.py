@@ -8,9 +8,9 @@ import torch.nn as nn
 from transformers.configuration_utils import PretrainedConfig
 
 from vllm.model_executor.layers.linear import (
-    ColumnParallelLinear, MergedColumnParallelLinear, QKVParallelLinear, 
+    ColumnParallelLinear, MergedColumnParallelLinear, QKVParallelLinear,
     RowParallelLinear, ReplicatedLinear)
-from vllm.model_executor.layers.fused_moe.layer import FusedMoE 
+from vllm.model_executor.layers.fused_moe.layer import FusedMoE
 from vllm.model_executor.layers.vocab_parallel_embedding import ParallelLMHead, VocabParallelEmbedding
 from vllm.model_executor.models import ModelRegistry
 
