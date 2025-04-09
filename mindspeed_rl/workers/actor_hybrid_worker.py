@@ -186,7 +186,7 @@ class ActorHybridWorkerBase(BaseWorker):
                 # inference
                 if self.generate_config.enable_partial_rollout:
                     responses = self.actor_hybrid.generate_sequences(copy.deepcopy(prompts_list),
-                        max_tokens=self.generate_config.max_seq_len//self.generate_config.max_partial_times
+                        max_tokens=self.generate_config.max_seq_len // self.generate_config.max_partial_times
                     )
                 else:
                     responses = self.actor_hybrid.generate_sequences(copy.deepcopy(prompts_list))
@@ -239,7 +239,7 @@ class ActorHybridWorkerBase(BaseWorker):
                     
                     prompt_length = batch_data['prompt_length']
 
-                    max_tokens=self.generate_config.max_seq_len//self.generate_config.max_partial_times
+                    max_tokens=self.generate_config.max_seq_len // self.generate_config.max_partial_times
                     second_satge_resps = self.actor_hybrid.generate_sequences(
                         copy.deepcopy(prompts_list), 
                         max_tokens=max_tokens,
@@ -251,7 +251,7 @@ class ActorHybridWorkerBase(BaseWorker):
                             partial_rollout_indexes.append(idx)
 
                     partial_rollout_merged_responses = []
-                    for first_resp,second_resp in zip(first_stage_resps,second_satge_resps):
+                    for first_resp,second_resp in zip(first_stage_resps, second_satge_resps):
                         if first_resp[-1] == self.tokenizer.eod:
                             first_resp = first_resp[:-1]
                         partial_rollout_merged_responses.append(torch.cat((first_resp.cpu(), second_resp)))
