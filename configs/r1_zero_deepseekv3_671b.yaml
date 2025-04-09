@@ -35,7 +35,7 @@ megatron_training:
 
 actor_config:
   model: deepseekv3_671b
-  micro_batch_size: 1
+  micro_batch_size: 4
   tensor_model_parallel_size: 32
   pipeline_model_parallel_size: 12
   num_layer_list: 6,5,5,5,5,5,5,5,5,5,5,5
@@ -61,18 +61,17 @@ ref_config:
   model: deepseekv3_671b
   tensor_model_parallel_size: 32
   pipeline_model_parallel_size: 1
-  micro_batch_size: 1
+  micro_batch_size: 4
   load: ./ckpt_tp32
   no_load_optim: true
   no_load_rng: true
 
 reward_config:
   model: deepseekv3_671b
-  micro_batch_size: 1
+  micro_batch_size: 4
 
 rl_config:
   blocking: false
-  experience_count: 12
   gamma: 1.0
   lam: 0.95
   adv_estimator: group_norm
@@ -108,7 +107,7 @@ generate_config:
 
   # vllm 模型相关设置
   max_num_seqs: 1
-  micro_batch_size: 1
+  micro_batch_size: 4
   max_model_len: 4096
   dtype: "bfloat16"
   gpu_memory_utilization: 0.8
