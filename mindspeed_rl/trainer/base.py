@@ -38,6 +38,8 @@ class RayBaseTrainer(object):
                  dataset_additional_keys: List[str] = None,
                  blocking: bool = False,
                  num_cpus_for_local_task: float = 0.1,
+                 max_partial_times: int = None,
+                 max_seq_len: int = None,
                  **kwargs):
 
         self.actor_worker = actor_worker
@@ -61,6 +63,8 @@ class RayBaseTrainer(object):
         self.dataset_additional_keys = dataset_additional_keys
         self.blocking = blocking
         self.num_cpus_for_local_task = num_cpus_for_local_task
+        self.max_partial_times = max_partial_times
+        self.max_seq_len = max_seq_len
         self.kwargs = kwargs
 
         # define KL control

@@ -60,6 +60,8 @@ class RayGRPOTrainer(RayBaseTrainer):
             dataset_additional_keys: List[str] = None,
             blocking: bool = False,
             num_cpus_for_local_task: int = 1,
+            max_partial_times: int = None,
+            max_seq_len: int = None,
             **kwargs
     ):
         super().__init__(
@@ -80,6 +82,8 @@ class RayGRPOTrainer(RayBaseTrainer):
             dataset_additional_keys=dataset_additional_keys,
             blocking=blocking,
             num_cpus_for_local_task=num_cpus_for_local_task,
+            max_partial_times=max_partial_times,
+            max_seq_len=max_seq_len,
             **kwargs
         )
 
@@ -89,7 +93,7 @@ class RayGRPOTrainer(RayBaseTrainer):
         self.kwargs = kwargs
 
     def transfer_dock_init(self):
-        self.transfer_dock = GRPOTransferDock.remote(self.global_batch_size, self.n_samples_per_prompt,
+        self.transfer_dock = GRPOTransferDock.remote(self.global_batch_size, self.n_samples_per_prompt, self.max_seq_len, self.max_partial_times,
                                                      self.metrics, addition_columns=self.dataset_additional_keys)
         self.actor_worker.sync_init_transfer_dock(self.transfer_dock)
         self.ref_worker.sync_init_transfer_dock(self.transfer_dock)
