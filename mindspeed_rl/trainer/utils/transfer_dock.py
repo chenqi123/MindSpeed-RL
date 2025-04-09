@@ -57,7 +57,8 @@ class TransferDock(ABC):
             experience_columns if experience_columns is not None else []
         )
         self.experience_data = {
-            key: [None for _ in range(self.max_len)] for key in self.experience_columns
+            key: [None for _ in range(self.max_len)]
+            for key in self.experience_columns
         }
         self.experience_data_status = {
             key: torch.zeros(self.max_len, dtype=torch.int32)
@@ -326,7 +327,8 @@ class GRPOTransferDock(TransferDock):
             for key in self.experience_consumers
         }
         self.consumer_sampling_lock = {
-            key: threading.Lock() for key in self.experience_consumers
+            key: threading.Lock()
+            for key in self.experience_consumers
         }
         self.metrics = metrics
         self.max_seq_len = max_seq_len
@@ -464,7 +466,7 @@ class GRPOTransferDock(TransferDock):
         experience_columns, experience = trans_input_to_experience(data_dict)
         if "responses" in experience_columns:
             if partial_rollout_indexes is not None:
-                for idx in range(len(indexes)):
+                for idx, _ in enumerate(indexes):
                     if idx not in partial_rollout_indexes:
                         self.completed_rollout[indexes[idx]] = 1
                     else:
@@ -641,11 +643,7 @@ class GRPOTransferDock(TransferDock):
 
             data_ready_indexes = torch.all(
                 torch.stack(
-                    [
-                        experience_data_status_n_samples[single_column] == 1
-                        for single_column in experience_columns
-                    ]
-                ),
+                    [experience_data_status_n_samples[single_column] == 1 for single_column in experience_columns]),
                 dim=0,
             )
 
@@ -665,13 +663,14 @@ class GRPOTransferDock(TransferDock):
 
             sampled_indexes = []
             for n_sample_index in sampled_indexes_n_sample:
-                sampled_indexes += [
-                    index
-                    for index in range(
+                index_list = []
+                for index, _ in enumerate(
                         n_sample_index * self.n_samples_per_prompt,
-                        (n_sample_index + 1) * self.n_samples_per_prompt,
-                    )
-                ]
+                        (n_sample_index + 1) * self.n_samples_per_prompt
+                ):
+                    index_list.append(index)
+
+                sampled_indexes += index_list
 
                 self.experience_consumer_status[consumer][sampled_indexes] = 1
 
