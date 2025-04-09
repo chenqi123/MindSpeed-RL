@@ -664,7 +664,7 @@ class GRPOTransferDock(TransferDock):
             sampled_indexes = []
             for n_sample_index in sampled_indexes_n_sample:
                 index_list = []
-                for index, _ in enumerate(
+                for index in range(
                         n_sample_index * self.n_samples_per_prompt,
                         (n_sample_index + 1) * self.n_samples_per_prompt
                 ):
