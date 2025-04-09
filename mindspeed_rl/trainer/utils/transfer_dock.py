@@ -643,7 +643,7 @@ class GRPOTransferDock(TransferDock):
 
             data_ready_indexes = torch.all(
                 torch.stack(
-                    [experience_data_status_n_samples[single_column] == 1 for single_column in experience_columns]),
+                    [experience_data_status_n_samples.get(single_column) == 1 for single_column in experience_columns]),
                 dim=0,
             )
 
