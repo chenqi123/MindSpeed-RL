@@ -1,5 +1,5 @@
 # Copyright (c) 2025, HUAWEI CORPORATION.  All rights reserved.
-# Copyright (c) 2023-2025 The OpenRLHF Authors.
+# Copyright (c) 2025, OpenRLHF. All Rights Reserved.
 
 import os
 from typing import Dict, Any, Callable
@@ -64,7 +64,7 @@ def load_datasets(
 
     train_data_list = []
 
-    for i, dataset in enumerate(datasets_path):
+    for _, dataset in enumerate(datasets_path):
         print(f"dataset: {dataset}")
 
         data_dir = dataset.split("@")[1].strip() if "@" in dataset else ""
