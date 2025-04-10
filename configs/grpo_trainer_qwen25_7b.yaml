@@ -35,7 +35,7 @@ megatron_training:
 
 actor_config:
   model: qwen25_7b
-  micro_batch_size: 1
+  micro_batch_size: 2
   tensor_model_parallel_size: 4
   pipeline_model_parallel_size: 1
   lr: 1e-7
@@ -57,7 +57,7 @@ ref_config:
   model: qwen25_7b
   tensor_model_parallel_size: 2
   pipeline_model_parallel_size: 1
-  micro_batch_size: 1
+  micro_batch_size: 2
   load: ./ckpt
   no_load_optim: true
   no_load_rng: true
@@ -66,14 +66,13 @@ reward_config:
   model: qwen25_7b
   tensor_model_parallel_size: 2
   pipeline_model_parallel_size: 1
-  micro_batch_size: 1
+  micro_batch_size: 2
   load: ./ckpt
   no_load_optim: true
   no_load_rng: true
 
 rl_config:
   blocking: false
-  experience_count: 2
   gamma: 1.0
   lam: 0.95
   adv_estimator: group_norm
@@ -98,7 +97,7 @@ rl_config:
 
 generate_config:
   # tokenizer相关配置
-  micro_batch_size: 1
+  micro_batch_size: 2
   trust_remote_code: true
 
   # 推理时的并行配置
@@ -111,6 +110,10 @@ generate_config:
   max_model_len: 4096
   dtype: "bfloat16"
   gpu_memory_utilization: 0.6
+
+  # partial rollout参数
+  max_partial_times: 5
+  max_seq_len: 50
 
   offload_train_optimizer: true
   offload_train_grad: true
