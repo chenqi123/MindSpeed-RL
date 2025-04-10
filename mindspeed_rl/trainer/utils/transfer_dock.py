@@ -465,7 +465,7 @@ class GRPOTransferDock(TransferDock):
             )
         experience_columns, experience = trans_input_to_experience(data_dict)
         if "responses" in experience_columns:
-            if partial_rollout_indexes is not None:
+            if not partial_rollout_indexes:
                 for idx, _ in enumerate(indexes):
                     if idx not in partial_rollout_indexes:
                         self.completed_rollout[indexes[idx]] = 1
