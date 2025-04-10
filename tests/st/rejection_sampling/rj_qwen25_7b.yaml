@@ -1,0 +1,25 @@
+rj_config:
+  model_path: /home/cq/code/MindSpeed-LLM-lxy/MindSpeed-LLM-dl/model_from_hf/Qwen2.5-7B-Instruct
+  dataset_path: /data/for_dt/datasets/rejection_sampling/generate_output_math.jsonl
+  task: rejection_sampling
+  map_keys: '{"prompt":"prompt", "gt_answer":"gt_answer", "response":"response"}'
+  use_ground_truth_answer: True
+  num_vllm_instances: 2
+  filter_by_rules: true
+  verifier_function: ["acc", ]
+  verifier_weight: [1.0, ]
+  verifier_parallel: 4
+  verifier_timeout: 120
+  accept_score: -1.0
+
+  sampling_config:
+    infer_tensor_parallel_size: 2
+    max_new_tokens: 512
+    max_num_seqs: 64
+    temperature: 0.3
+    repetition_penalty: 1.0
+    top_p: 0.3
+    top_k: 3
+    seed: 1234
+
+#/data/for_dt/weights/Qwen2.5-7B-Instruct:
