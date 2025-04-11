@@ -45,6 +45,7 @@ class RLConfig(BaseConfig):
     wandb_exp_name: The wandb experiment name. If use_wandb is True, you need to set the wandb experiment name (default: "")
     wandb_save_dir: Path to save the wandb results locally. (default: "")
     blocking: Whether to enable blocking mode (default: False)
+    guarantee_order: The switch of guarantee order (default: False)
     num_cpus_for_local_task: Number of CPUs for local ray task (default: 1)
     # Default values can still be defined if no config is provided
     '''
@@ -94,6 +95,7 @@ class RLConfig(BaseConfig):
         self.wandb_exp_name = ""
         self.wandb_save_dir = ""
         self.blocking = False
+        self.guarantee_order = False
         self.num_cpus_for_local_task = 1
         self.use_integrated_worker = False
 
