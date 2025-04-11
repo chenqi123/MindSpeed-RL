@@ -159,7 +159,10 @@ class ActorHybridWorkerBase(BaseWorker):
 
         experience_consumer_stage = 'actor_rollout'
         experience_columns = ['prompts', 'prompt_length']
-        experience_count = self.generate_config.micro_batch_size
+        if self.rl_config.use_integrated_worker:
+            experience_count = self.megatron_config.micro_batch_size
+        else:
+            experience_count = self.generate_config.micro_batch_size
 
         pad_token_id = self.tokenizer.pad if self.tokenizer.pad else self.tokenizer.eod
 
@@ -192,9 +195,10 @@ class ActorHybridWorkerBase(BaseWorker):
                     responses = self.actor_hybrid.generate_sequences(copy.deepcopy(prompts_list))
 
                 partial_rollout_indexes = []
-                for idx, response in enumerate(responses):
-                    if response[-1] != self.tokenizer.eod:
-                        partial_rollout_indexes.append(idx)
+                if self.generate_config.enable_partial_rollout:
+                    for idx, response in enumerate(responses):
+                        if response[-1] != self.tokenizer.eod:
+                            partial_rollout_indexes.append(idx)
 
                 responses_length = [torch.tensor([len(response)]) for response in responses]
                 # copy prompts (from 1 to n_samples_per_prompt)
