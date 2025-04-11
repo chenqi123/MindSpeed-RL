@@ -176,7 +176,7 @@ class BaseTrainingEngine(ABC):
                     single_packed_input_ids += samples[index]
                     order.append(index)
                 pad_length = self.seq_length - len(single_packed_input_ids)
-                single_packed_input_ids += [0] * pad_length
+                single_packed_input_ids += [151643] * pad_length # TODO: get from config
                 single_packed_attention_mask = generate_mask_packed(knapsack, pad_length, self.seq_length)
                 single_packed_position_ids = generate_position_ids_packed(knapsack, pad_length)
                 

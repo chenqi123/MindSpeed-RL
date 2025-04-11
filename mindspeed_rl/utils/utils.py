@@ -35,9 +35,10 @@ def generate_position_ids(input_ids: Tensor):
 def generate_position_ids_packed(knapsack: List, pad_length: int):
     position_ids = []
     for i, length in enumerate(knapsack):
-        position_ids += list(range(length))
-    if pad_length > 0:
-        position_ids += [0] * pad_length
+        if i < len(knapsack) - 1:
+            position_ids += list(range(length))
+        else:
+            position_ids += list(range(length + pad_length))
     return position_ids
     
 
