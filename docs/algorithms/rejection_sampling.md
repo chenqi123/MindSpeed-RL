@@ -35,10 +35,10 @@ vllm批量推理需配置以下参数：
   可选，当 iter < 0 时必选，最大样本数目
 - **`best-of-n`**
   必选，一个prompt推理N次
-- **`pretrain`**
+- **`model_path`**
   必选，LLM模型的路径，模型为hf格式
-- **`data`**
-  必选，数据集路径
+- **`dataset_path`**
+  必选，数据集路径,可以使用 'data_type@data_dir' 方式指定，例如 'parquet@./data'
 - **`output-path`**
   必选，结果保存路径， 保存为json格式。
 - **`map-keys`**
