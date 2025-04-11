@@ -103,7 +103,7 @@ class BaseTrainingEngine(ABC):
 
         def forward_step(batch_iter, model):
             if self.use_remove_padding:
-                input_ids, attention_mask, position_ids, process_batch, knapsacks = self._get_forward_batch_info(batch_iter)
+                input_ids, attention_mask, position_ids, process_batch, knapsacks, orders = self._get_forward_batch_info(batch_iter)
             else:
                 input_ids, attention_mask, position_ids, process_batch = self._get_forward_batch_info(batch_iter)
                 
@@ -111,13 +111,11 @@ class BaseTrainingEngine(ABC):
             
             if self.use_remove_padding:
                 unpacked_output = torch.zeros(seq_num, seq_len, output.size(2)).to(output.device)
-                counter = 0
                 for i, knapsack in enumerate(knapsacks):
                     pointer = 0
-                    for length in knapsack:
-                        unpacked_output[counter][:length] = output[i][pointer:pointer + length]
+                    for j, length in enumerate(knapsack):
+                        unpacked_output[orders[i][j]][:length] = output[i][pointer:pointer + length]
                         pointer += length
-                        counter += 1
                 output = unpacked_output
                 
             return output, partial(self.loss_func.compute_loss, batch=process_batch, forward_only=forward_only)
@@ -142,7 +140,6 @@ class BaseTrainingEngine(ABC):
         """
         return {}
     
-    # @staticmethod
     def _get_forward_batch_info(self, batch_iter):
         batch = next(batch_iter)
         input_ids = batch['input_ids']
@@ -153,7 +150,7 @@ class BaseTrainingEngine(ABC):
             # remove padding tokens from input_ids
             samples = []
             for i in range(len(input_ids)):
-                samples.append(input_ids[i][:prompt_length[i] + response_length[i]].tolist()) # TODO: check if +1 is needed
+                samples.append(input_ids[i][:prompt_length[i] + response_length[i]].tolist())
 
             from collections import defaultdict
             length_index_dict = defaultdict(list)
@@ -165,6 +162,7 @@ class BaseTrainingEngine(ABC):
                 length_index_dict[length].append(ids)
             
             knapsacks = greedy_knapsack(lengths, self.seq_length)
+            orders = []
             
             packed_input_ids = []
             packed_attention_mask = []
@@ -172,9 +170,11 @@ class BaseTrainingEngine(ABC):
             
             for k, knapsack in enumerate(knapsacks):
                 single_packed_input_ids = []
+                order = []
                 for i, length in enumerate(knapsack):
                     index = length_index_dict[length].pop()
                     single_packed_input_ids += samples[index]
+                    order.append(index)
                 pad_length = self.seq_length - len(single_packed_input_ids)
                 single_packed_input_ids += [0] * pad_length
                 single_packed_attention_mask = generate_mask_packed(knapsack, pad_length, self.seq_length)
@@ -183,11 +183,13 @@ class BaseTrainingEngine(ABC):
                 packed_input_ids.append(single_packed_input_ids)
                 packed_attention_mask.append(single_packed_attention_mask)
                 packed_position_ids.append(single_packed_position_ids)
+                
+                orders.append(order)
 
             input_ids = torch.tensor(packed_input_ids).to(input_ids.device)
             attention_mask = torch.tensor(packed_attention_mask).to(input_ids.device)
             position_ids = torch.tensor(packed_position_ids).to(input_ids.device)
-            return input_ids, attention_mask, position_ids, batch, knapsacks
+            return input_ids, attention_mask, position_ids, batch, knapsacks, orders
         else:
             attention_mask_1d = generate_mask(input_ids, batch['prompt_length'] + batch['response_length']).to(
                 input_ids.device)
