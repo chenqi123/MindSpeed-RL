@@ -40,12 +40,12 @@ def get_vllm_tp_group_ranks():
 
 # This method is for initializing the ParallelGroup when using HybridEngine
 def initialize_parallel_state(
-        distributed_init_method: str = "env://",
-        backend: str = "hccl",
-        infer_tensor_model_parallel_size: int = 1,
-        train_tensor_model_parallel_size: int = 1,
-        infer_pipeline_model_parallel_size: int = 1,
-        train_pipeline_model_parallel_size: int = 1
+    distributed_init_method: str = "env://",
+    backend: str = "hccl",
+    infer_tensor_model_parallel_size: int = 1,
+    train_tensor_model_parallel_size: int = 1,
+    infer_pipeline_model_parallel_size: int = 1,
+    train_pipeline_model_parallel_size: int = 1
 ):
     os.environ["TORCH_NCCL_AVOID_RECORD_STREAMS"] = "1"
 
@@ -71,9 +71,9 @@ def initialize_parallel_state(
 
 
 def ensure_model_parallel_initialized(
-        tensor_model_parallel_size: int,
-        pipeline_model_parallel_size: int = 1,
-        backend: Optional[str] = None,
+    tensor_model_parallel_size: int,
+    pipeline_model_parallel_size: int = 1,
+    backend: Optional[str] = None,
 ) -> None:
     """Helper to initialize model parallel groups if they are not initialized,
     or ensure tensor-parallel and pipeline-parallel sizes are equal to expected
@@ -108,10 +108,10 @@ def model_parallel_is_initialized():
 
 
 def initialize_model_parallel_for_vllm(
-        infer_tensor_model_parallel_size: int,
-        train_tensor_model_parallel_size: int = 1,
-        infer_pipeline_model_parallel_size: int = 1,
-        train_pipeline_model_parallel_size: int = 1
+    infer_tensor_model_parallel_size: int,
+    train_tensor_model_parallel_size: int = 1,
+    infer_pipeline_model_parallel_size: int = 1,
+    train_pipeline_model_parallel_size: int = 1
 ) -> None:
     # Get world size and rank. Ensure some consistencies.
     if not torch.distributed.is_initialized():
@@ -223,9 +223,9 @@ def initialize_model_parallel_for_vllm(
 
 
 def initialize_model_parallel(
-        tensor_model_parallel_size: int = 1,
-        pipeline_model_parallel_size: int = 1,
-        backend: Optional[str] = None,
+    tensor_model_parallel_size: int = 1,
+    pipeline_model_parallel_size: int = 1,
+    backend: Optional[str] = None,
 ) -> None:
     """
     NOTE: This method is a hack from the open-sourced version without
