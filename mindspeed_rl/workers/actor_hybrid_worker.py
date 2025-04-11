@@ -195,11 +195,6 @@ class ActorHybridWorkerBase(BaseWorker):
                 # inference
                 responses_pad_right = self.actor_hybrid.generate_sequences(copy.deepcopy(prompts_list))
                 responses = remove_padding_and_split_to_list(responses_pad_right, self.tokenizer.eod, pad_token_id)
-                from transformers import AutoTokenizer
-                tokenizer_02 = AutoTokenizer.from_pretrained("/home/n00659143/models/qwen25-7b")
-                for i in range(len(responses)):
-                    print(
-                        f"prompts[{i}]={responses[i]},len={responses[i].shape},decode prompts ={tokenizer_02.decode(responses[i])}")
 
                 responses_length = [torch.tensor([len(response)]) for response in responses]
                 # copy prompts (from 1 to n_samples_per_prompt)
