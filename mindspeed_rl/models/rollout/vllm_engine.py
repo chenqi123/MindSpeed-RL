@@ -239,7 +239,7 @@ class VLLMInferEngine(BaseInferEngine):
     @torch.no_grad()
     def generate_sequences(self, idx_list, **kwargs):
         self.init_cache_engine()
-        with self.update_sampling_params(**kwargs):
+        with self.update_sampling_params(ignore_eos=True, **kwargs):
             response = self.llm.generate(
                 prompts=None,
                 sampling_params=self.sampling_params,
