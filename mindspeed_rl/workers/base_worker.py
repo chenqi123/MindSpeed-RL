@@ -13,6 +13,7 @@ import ray
 
 from mindspeed_rl.utils.loggers import Loggers
 from mindspeed_rl.utils.tokenizer import BaseTokenizer
+from mindspeed_rl.utils.utils import get_current_dp_range_indexes
 
 from mindspeed_rl.config_cls.megatron_config import MegatronConfig
 from mindspeed_rl.config_cls.rl_config import RLConfig
@@ -28,6 +29,7 @@ from mindspeed_rl.trainer.utils.parallel_state import (
     get_model_parallel_group
 )
 from mindspeed_rl.utils.compute import set_parallel_state, set_vocab_parallel
+from mindspeed_rl.models.rollout.vllm_adapter.vllm_parallel_state import get_vllm_tp_group_ranks
 
 logger = Loggers("base_worker")
 
@@ -144,7 +146,7 @@ class BaseWorker(BaseRayWorker, ABC):
         self.td = None
         self.args = None
 
-    def all_consumed(self, experience_consumer_stage, use_vllm=False):
+    def all_consumed(self, experience_consumer_stage, sorted_indexes, use_vllm=False):
         status = torch.tensor(0, device=next(self.model[0].parameters()).device)
         if get_tensor_model_parallel_rank(self.parallel_state, use_vllm) == 0 and \
                 get_pipeline_model_parallel_rank(self.parallel_state, use_vllm) == 0:
@@ -152,6 +154,8 @@ class BaseWorker(BaseRayWorker, ABC):
                                   device=next(self.model[0].parameters()).device)
         torch.distributed.all_reduce(status, group=get_model_parallel_group(self.parallel_state, use_vllm),
                                      op=torch.distributed.ReduceOp.MAX)
+        if self.rl_config.guarantee_order and not sorted_indexes:
+            return 0
         return status
 
     def setup_distributed_rank(self):
@@ -200,7 +204,7 @@ class BaseWorker(BaseRayWorker, ABC):
 
     def dispatch_transfer_dock_data(self, experience_consumer_stage,
                                     experience_colums, experience_count, n_samples_per_prompt=1, tp_size=1,
-                                    use_vllm=False):
+                                    use_vllm=False, indexes=None):
         pad_id = self.tokenizer.pad if self.tokenizer.pad else self.tokenizer.eod
 
         batch_data = {}
@@ -210,7 +214,7 @@ class BaseWorker(BaseRayWorker, ABC):
                 get_pipeline_model_parallel_rank(self.parallel_state, use_vllm) == 0:
             batch_data, index = ray.get(self.td.get_experience.remote(experience_consumer_stage, experience_colums,
                                                                       experience_count, pad_id=pad_id,
-                                                                      multiple=tp_size))  # cpu数据
+                                                                      multiple=tp_size, indexes=indexes))  # cpu数据
             if not index:  # 判断是否取出数据，未取出数据为-1
                 index = [-1] * experience_count
 
@@ -293,3 +297,25 @@ class BaseWorker(BaseRayWorker, ABC):
                                                                                                     use_vllm) == 0:
             output = {key: value.cpu() if not isinstance(value, List) else value for key, value in output.items()}
             self.td.put_experience.remote(data_dict=output, indexes=index, num_responses=n_samples_per_prompt)
+
+    def get_dp_range_indexes(self, experience_count, use_vllm=False):
+        if use_vllm:
+            current_dp_rank, dp_world_size = self.get_vllm_dp_rank()
+        else:
+            current_dp_rank = self.parallel_state.get_data_parallel_rank()
+            dp_world_size = self.parallel_state.get_data_parallel_world_size()
+        assign_batch_size = self.megatron_config.global_batch_size // self.rl_config.n_samples_per_prompt // dp_world_size
+        return get_current_dp_range_indexes(experience_count=experience_count,
+                                        assign_batch_size=assign_batch_size,
+                                        current_dp_rank=current_dp_rank)
+
+    @staticmethod
+    def get_vllm_dp_rank():
+        get_rollout_data_parallel_rank = torch.distributed.get_rank()
+        vllm_dp_groups = get_vllm_tp_group_ranks()
+        if vllm_dp_groups is None:
+            raise ValueError("vllm dp groups is None")
+        for index, dp_group in enumerate(vllm_dp_groups):
+            if get_rollout_data_parallel_rank in dp_group:
+                current_dp_rank = index
+        return current_dp_rank, len(vllm_dp_groups)

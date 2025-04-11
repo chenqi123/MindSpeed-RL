@@ -117,17 +117,22 @@ class ActorHybridWorkerBase(BaseWorker):
                              'ref_log_prob', 'input_ids', 'response_length', 'prompt_length']
         experience_count = self.megatron_config.global_batch_size // self.rl_config.n_samples_per_prompt // self.parallel_state.get_data_parallel_world_size()
 
-        #get lr
+        # get lr
         learning_rate = None
         for param_group in self.optimizer.param_groups:
             learning_rate = param_group['lr']
-        ray.get(self.td.update_metrics.remote(key='grpo/lr', value=learning_rate)) 
+        ray.get(self.td.update_metrics.remote(key='grpo/lr', value=learning_rate))
+
+        sorted_indexes = self.get_dp_range_indexes(experience_count,
+                                                   use_vllm=True) if self.rl_config.guarantee_order else None
 
         start_time_defined = False
-        while self.all_consumed(experience_consumer_stage) > 0:
+        while self.all_consumed(experience_consumer_stage, sorted_indexes) > 0:
             batch_data, index = self.dispatch_transfer_dock_data(experience_consumer_stage, experience_colums,
-                                                                  experience_count, self.rl_config.n_samples_per_prompt,
-                                                                  self.megatron_config.tensor_model_parallel_size)
+                                                                 experience_count, self.rl_config.n_samples_per_prompt,
+                                                                 self.megatron_config.tensor_model_parallel_size,
+                                                                 indexes=sorted_indexes.pop(
+                                                                     0) if self.rl_config.guarantee_order else None)
             if not start_time_defined:
                 start_time = time.time()
                 start_time_defined = True
@@ -141,8 +146,8 @@ class ActorHybridWorkerBase(BaseWorker):
                     ray.get(self.td.update_metrics.remote(value=metrics))
                     ray.get(
                         self.td.update_metrics.remote(
-                            "timing/update", 
-                            value=[round(time.time(), 4), round(start_time, 4)], 
+                            "timing/update",
+                            value=[round(time.time(), 4), round(start_time, 4)],
                             cumulate=True
                         )
                     )
@@ -161,15 +166,18 @@ class ActorHybridWorkerBase(BaseWorker):
         experience_count = self.rl_config.experience_count_actor // self.generate_config.data_parallel_size
 
         pad_token_id = self.tokenizer.pad if self.tokenizer.pad else self.tokenizer.eod
+        sorted_indexes = self.get_dp_range_indexes(experience_count,
+                                                   use_vllm=True) if self.rl_config.guarantee_order else None
 
         start_time_defined = False
-        while self.all_consumed(experience_consumer_stage) > 0:
+        while self.all_consumed(experience_consumer_stage, sorted_indexes) > 0:
             batch_data, index = self.dispatch_transfer_dock_data(
                 experience_consumer_stage,
                 experience_colums,
                 experience_count,
                 n_samples_per_prompt=self.rl_config.n_samples_per_prompt,
                 tp_size=self.megatron_config.tensor_model_parallel_size,
+                indexes=sorted_indexes.pop(0) if self.rl_config.guarantee_order else None,
                 use_vllm=True
             )
             if not start_time_defined:
@@ -187,6 +195,11 @@ class ActorHybridWorkerBase(BaseWorker):
                 # inference
                 responses_pad_right = self.actor_hybrid.generate_sequences(copy.deepcopy(prompts_list))
                 responses = remove_padding_and_split_to_list(responses_pad_right, self.tokenizer.eod, pad_token_id)
+                from transformers import AutoTokenizer
+                tokenizer_02 = AutoTokenizer.from_pretrained("/home/n00659143/models/qwen25-7b")
+                for i in range(len(responses)):
+                    print(
+                        f"prompts[{i}]={responses[i]},len={responses[i].shape},decode prompts ={tokenizer_02.decode(responses[i])}")
 
                 responses_length = [torch.tensor([len(response)]) for response in responses]
                 # copy prompts (from 1 to n_samples_per_prompt)
@@ -208,22 +221,23 @@ class ActorHybridWorkerBase(BaseWorker):
                 self.collect_transfer_dock_data(outputs, index, self.rl_config.n_samples_per_prompt, use_vllm=True)
                 end_time = time.time()
                 ray.get(
-                        self.td.update_metrics.remote(
-                            "timing/rollout", 
-                            value=[round(end_time, 4), round(start_time, 4)],
-                            cumulate=True
-                        )
+                    self.td.update_metrics.remote(
+                        "timing/rollout",
+                        value=[round(end_time, 4), round(start_time, 4)],
+                        cumulate=True
+                    )
                 )
         generate_end_time = time.time()
         parallel_state = get_parallel_state()
         use_vllm = True
-        if is_pipeline_last_stage(parallel_state, use_vllm) and get_tensor_model_parallel_rank(parallel_state, use_vllm) == 0:
+        if is_pipeline_last_stage(parallel_state, use_vllm) and get_tensor_model_parallel_rank(parallel_state,
+                                                                                               use_vllm) == 0:
             ray.get(
-                    self.td.update_metrics.remote(
-                        "end_time/generate",
-                        value=[round(generate_end_time, 4)],
-                        cumulate=True
-                    )
+                self.td.update_metrics.remote(
+                    "end_time/generate",
+                    value=[round(generate_end_time, 4)],
+                    cumulate=True
+                )
             )
 
         self.sharding_manager.exit_infer_mode()
@@ -234,12 +248,16 @@ class ActorHybridWorkerBase(BaseWorker):
         experience_consumer_stage = 'actor_log_prob'
         experience_colums = ['input_ids', 'responses', 'response_length', 'prompt_length']
         experience_count = self.rl_config.experience_count_actor // self.parallel_state.get_data_parallel_world_size()
+        sorted_indexes = self.get_dp_range_indexes(experience_count,
+                                                   use_vllm=False) if self.rl_config.guarantee_order else None
 
         start_time_defined = False
-        while self.all_consumed(experience_consumer_stage) > 0:
+        while self.all_consumed(experience_consumer_stage, sorted_indexes) > 0:
             batch_data, index = self.dispatch_transfer_dock_data(experience_consumer_stage, experience_colums,
-                                                                  experience_count, self.rl_config.n_samples_per_prompt,
-                                                                  tp_size=self.megatron_config.tensor_model_parallel_size)
+                                                                 experience_count, self.rl_config.n_samples_per_prompt,
+                                                                 tp_size=self.megatron_config.tensor_model_parallel_size,
+                                                                 indexes=sorted_indexes.pop(
+                                                                     0) if self.rl_config.guarantee_order else None, )
             if not start_time_defined:
                 start_time = time.time()
                 start_time_defined = True
@@ -254,20 +272,19 @@ class ActorHybridWorkerBase(BaseWorker):
                     self.collect_transfer_dock_data(output, index, self.rl_config.n_samples_per_prompt)
                 end_time = time.time()
                 ray.get(
-                        self.td.update_metrics.remote(
-                            "timing/old_log_p",
-                            value=[round(end_time, 4), round(start_time, 4)],
-                            cumulate=True
-                        )
+                    self.td.update_metrics.remote(
+                        "timing/old_log_p",
+                        value=[round(end_time, 4), round(start_time, 4)],
+                        cumulate=True
+                    )
                 )
                 ray.get(
-                        self.td.update_metrics.remote(
-                            "end_time/old_log_p",
-                            value=[round(end_time, 4)],
-                            cumulate=True
-                        )
+                    self.td.update_metrics.remote(
+                        "end_time/old_log_p",
+                        value=[round(end_time, 4)],
+                        cumulate=True
+                    )
                 )
-
 
         self.empty_cache()
 

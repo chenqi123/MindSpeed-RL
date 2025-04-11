@@ -85,12 +85,16 @@ class ReferenceWorkerBase(BaseWorker):
         experience_consumer_stage = 'ref_log_prob'
         experience_columns = ['input_ids', 'responses', 'response_length', 'prompt_length']
         experience_count = self.rl_config.experience_count_ref // self.parallel_state.get_data_parallel_world_size()
+        sorted_indexes = self.get_dp_range_indexes(experience_count,
+                                                   use_vllm=False) if self.rl_config.guarantee_order else None
 
         start_time_defined = False
-        while self.all_consumed(experience_consumer_stage) > 0:
+        while self.all_consumed(experience_consumer_stage, sorted_indexes) > 0:
             batch_data, index = self.dispatch_transfer_dock_data(experience_consumer_stage, experience_columns,
-                                                                  experience_count, self.rl_config.n_samples_per_prompt,
-                                                                  tp_size=self.megatron_config.tensor_model_parallel_size)
+                                                                 experience_count, self.rl_config.n_samples_per_prompt,
+                                                                 tp_size=self.megatron_config.tensor_model_parallel_size,
+                                                                 indexes=sorted_indexes.pop(
+                                                                     0) if self.rl_config.guarantee_order else None)
             if not start_time_defined:
                 start_time = time.time()
                 start_time_defined = True
@@ -121,13 +125,14 @@ class ReferenceWorkerBase(BaseWorker):
                     )
         parallel_state = get_parallel_state()
         use_vllm = False
-        if is_pipeline_last_stage(parallel_state, use_vllm) and get_tensor_model_parallel_rank(parallel_state, use_vllm) == 0:
+        if is_pipeline_last_stage(parallel_state, use_vllm) and get_tensor_model_parallel_rank(parallel_state,
+                                                                                               use_vllm) == 0:
             ref_end_time = time.time()
             ray.get(
-                    self.td.update_metrics.remote(
-                        "end_time/reference",
-                        value=[round(ref_end_time, 4)]
-                    )
+                self.td.update_metrics.remote(
+                    "end_time/reference",
+                    value=[round(ref_end_time, 4)]
+                )
             )
         self.empty_cache()
 
