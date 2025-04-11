@@ -25,8 +25,9 @@ import torch.distributed as dist
 import numpy as np
 
 from torch.distributed import new_group
+import vllm.distributed.parallel_state as ps
 
-from mindspeed_rl.workers.resharding.memory_buffer import build_model_weight_buffer
+from mindspeed_rl.workers.resharding.memory_buffer import build_model_weight_buffer, calc_padded_numel
 import mindspeed_rl.workers.resharding.utils
 from mindspeed_rl.workers.resharding.utils import get_tensor_parallel_partition_dim, tp_md5_validate, \
     update_md5_by_rank, compute_md5, validate_md5, _build_infer_param_dict, get_tp_allgather_group, \
@@ -69,7 +70,7 @@ class MegatronStyleVllmWeightContainer:
         # pp configs
         self._pp_rank = self.parallel_state.get_pipeline_model_parallel_rank()
         self._pp_group = self.parallel_state.get_pipeline_model_parallel_group()
-        self._pp_size = self.parallel_state.get_pipeline_model_parallel_world_size()
+        self._pp_size = self.parallel_state.get_pipeline_model_parallel_world_size()  #PP 内部
         self._num_layer_list = self._build_num_layer_list(num_layer_list)
         self._vpp_size = self.parallel_state._VIRTUAL_PIPELINE_MODEL_PARALLEL_RANK if self.parallel_state._VIRTUAL_PIPELINE_MODEL_PARALLEL_RANK else 1
         self._vpp_rank = self.parallel_state._VIRTUAL_PIPELINE_MODEL_PARALLEL_WORLD_SIZE if self.parallel_state._VIRTUAL_PIPELINE_MODEL_PARALLEL_WORLD_SIZE else 0
@@ -99,6 +100,20 @@ class MegatronStyleVllmWeightContainer:
 
         self._world_size = dist.get_world_size()
 
+        # TODO: 这俩infer的参数在vllm_parallel_state那边是写死的，这边也先写死，以便调通。后续需要从config中获取
+        self.infer_expert_tensor_parallel_size = 1
+        self.num_process = 1
+        self._infer_ep_size = self._world_size // self.num_process // self.infer_expert_tensor_parallel_size
+        print(f"=== self._world_size: {self._world_size}; _ep_size: {self._ep_size}, _infer_ep_size: {self._infer_ep_size}; _tp_size: {self._tp_size}, _infer_tp_size{self._infer_tp_size}; _pp_size:{self._pp_size}, _infer_pp_size: {self._infer_pp_size}, self.num_process: {self.num_process}")
+        # EP  = world_size / ETP
+        # world_size = world_size / num_process
+        self.experts_memory_expend_N = self._infer_ep_size//self._ep_size
+        
+        # if self.experts_memory_expend_N > 0:
+        #     self.EP_flag = True
+        # else:
+        #     self.EP_flag = False
+
         # validate parallel configs
         self._validate_parallel_config()
 
@@ -116,10 +131,13 @@ class MegatronStyleVllmWeightContainer:
     def _validate_parallel_config(self):
         if self._infer_pp_size != 1:
             raise ValueError("infer_pp_size != 1 not supported yet")
-        if self._infer_ep_size != 1:
-            raise ValueError("infer_ep_size != 1 not supported yet")
-        if self._ep_size > 1 and self._ep_size != self._infer_tp_size:
-            raise ValueError("For training EP, supports EP -> TP only currently.")
+        
+        if self._infer_ep_size % self._ep_size != 0:
+            raise ValueError("The training expert size should be divisibled by the inference expert size.")
+        # if self._infer_ep_size != 1:
+        #     raise ValueError("infer_ep_size != 1 not supported yet")
+        # if self._ep_size > 1 and self._ep_size != self._infer_tp_size:
+        #     raise ValueError("For training EP, supports EP -> TP only currently.")
         if self._ep_size > 1 and not self.moe_tp_extend_ep:
             raise ValueError("To enable training EP, you need to enable moe_tp_extend_ep and use GroupedMLP.")
         if self._pp_size < self._infer_pp_size:
@@ -205,6 +223,7 @@ class MegatronStyleVllmWeightContainer:
         for layers_in_pp_rank in self._num_layer_list:
             pp_layers_range.append((start_layer, start_layer + layers_in_pp_rank - 1))
             start_layer += layers_in_pp_rank
+
         weight_names_per_pp = [get_weight_names_in_range(layer_range, vllm_names) for layer_range in pp_layers_range]
         return weight_names_per_pp
 
@@ -225,10 +244,13 @@ class MegatronStyleVllmWeightContainer:
         Build buffers from vllm state dict. Totally build train pp_size buffers, each buffer corresponds to a pack of megatron weight.
         Return a list of buffers, and a reference dict megatron_param_name->buffer.
         """
-        vllm_names = list(dict(self.vllm_model.named_parameters()).keys())
+        vllm_names = list(dict(self.vllm_model.named_parameters()).keys()) # 获取每个pp内部的weights name
+
         self.weight_names_per_pp = self.weight_adaptor.get_weight_names_per_pp(self._num_layer_list, vllm_names)
+
         self.weight_buffers = build_model_weight_buffer(self.vllm_model, self.weight_names_per_pp,
-                                                        self.weight_adaptor.get_weight_buffer_meta)
+                                                        self.weight_adaptor.get_weight_buffer_meta, 
+                                                        self.experts_memory_expend_N)
 
     def trans_ep_params_to_tp(self, megatron_param, name):
         """
@@ -311,16 +333,24 @@ class MegatronStyleVllmWeightContainer:
             async_op=False
         )
         total_experts = self.num_local_experts * tp_size
-        return torch.cat(output_tensor_list, dim=1).reshape(hidden_size, total_experts, -1).permute(1, 0, 2)
+        res = torch.cat(output_tensor_list, dim=1).reshape(hidden_size, total_experts, -1)
+        if 'weight2' in name:
+            return res.permute(1, 2, 0).contiguous()
+        return res.permute(1, 0, 2).contiguous()
+
+        # total_experts = self.num_local_experts * tp_size
+        # return torch.cat(output_tensor_list, dim=1).reshape(hidden_size, total_experts, -1).permute(1, 0, 2)
 
     def _update_weight_buffers_intra_pp(self):
         """
         Here, we only update the current training pp_rank's buffer.
+        更新当前流水线分区（pp_rank）的权重缓冲区（PP内部）
         """
 
         def _transfer_from_megatron_division(megatron_param, name):
             """
             Deal with the tp_param form train_tp to infer_tp.
+            用于处理训练状态（train_tp）中的张量并将其转换为推理状态（infer_tp）。
             """
             infer_param = self.allgather_tp_param(megatron_param, name)
             infer_param = self.split_tp_params(infer_param, name)
@@ -348,10 +378,19 @@ class MegatronStyleVllmWeightContainer:
         megatron_params_dict = dict(true_megatron_model.named_buffers())
         megatron_params_dict.update(true_megatron_model.named_parameters())
         for hf_name, megatron_name in name_pairs:
-            megatron_param = megatron_params_dict[megatron_name]
-            param = _transfer_from_megatron_division(megatron_param, megatron_name)
-            weight_buffer.copy_by_name(hf_name, param)
+            if(self.experts_memory_expend_N>0 and "mlp.experts" in megatron_name):
+                pass
+            else:
+                megatron_param = megatron_params_dict[megatron_name]
+                param = _transfer_from_megatron_division(megatron_param, megatron_name)
+                weight_buffer.copy_by_name(hf_name, param)
 
+        for hf_name, megatron_name in name_pairs:
+            if(self.experts_memory_expend_N>0 and "mlp.experts" in megatron_name):
+                megatron_param = megatron_params_dict[megatron_name]
+                param = weight_buffer.get_weight_by_name(hf_name)
+                weight_buffer.copy_by_experts_name(hf_name, megatron_param)
+            
         # tp md5 validate
         if self.enable_validate:
             tp_md5_validate(self.infer_params_for_md5, self.origin_params_for_md5,
@@ -374,6 +413,46 @@ class MegatronStyleVllmWeightContainer:
                     md5_tensor_src = torch.zeros_like(md5_tensor, dtype=torch.int64, device=torch.cuda.current_device())
                     dist.broadcast(md5_tensor_src, group=self._pp_group, src=global_src, async_op=False)
                     validate_md5(md5_tensor_src, md5_tensor, f"rank[{self._rank}] pp resharding params")
+        '''
+        TODO:
+        Experts按照pp维度broadcast
+        EP 增大
+        '''
+        for cur_pp_rank in range(self._pp_size):
+            global_src = dist.get_global_rank(group=self._pp_group, group_rank=cur_pp_rank) # 根据_pp_group和cur_pp_rank确定当前卡在所有卡上的rank
+
+            for dtype, experts_memory_buffer in self.weight_buffers[cur_pp_rank].experts_memory_buffers.items(): # experts_memory_buffer中的专家相关的权重，按照dtype作为索引的buffer
+                dist.broadcast(tensor=experts_memory_buffer.data, src=global_src, group=self._pp_group, async_op=False) #每张卡上有完整的experts，但是分布在不同的memory上
+
+                pp_group_rank = global_src % self._pp_size
+
+                # 获取对应的dtype
+                for name, tensor_indices_value in sorted(experts_memory_buffer.tensor_indices.items()):
+
+                    start_index = tensor_indices_value[0]
+                    shape = tensor_indices_value[1]  # 是*N的
+
+                    exp_num = shape[0] // self.experts_memory_expend_N   # 推理要保留的专家数（EP扩大N倍，相比训练，推理的专家数缩减为1/N)
+                    start = pp_group_rank * exp_num
+                    end = (pp_group_rank+1)* exp_num
+
+                    tensor_size = calc_padded_numel(shape, dtype)
+                    experts_tensor = experts_memory_buffer.get_by_name(name)
+                    experts_tensor_reshape = experts_tensor.view(shape)
+                    weight_tensor_infer = experts_tensor_reshape[start:end]
+
+
+                    memory_buffer_tensor_indices_value = self.weight_buffers[cur_pp_rank].memory_buffers[dtype].tensor_indices[name]
+                    start_index_infer = memory_buffer_tensor_indices_value[0]
+                    shape_infer = memory_buffer_tensor_indices_value[1]
+
+                    expert_tensor_infer_for_memory_buffer = weight_tensor_infer.view(-1, weight_tensor_infer.shape[2], weight_tensor_infer.shape[3])
+
+                    self.weight_buffers[cur_pp_rank].copy_by_name(name, expert_tensor_infer_for_memory_buffer)
+                
+                
+
+
 
     def _get_all_params(self):
         """Get all the parameters of the models in all pp ranks
@@ -479,7 +558,7 @@ class MegatronStyleVllmWeightContainer:
         2. split train_tp params into groups (size: infer_tp_size)
         3. return the corresponding param from group based on infer tp rank
         """
-        if self._infer_tp_size <= self._tp_size:
+        if self._infer_tp_size <= self._tp_size or is_fake_tp_param(name, self.moe_tp_extend_ep):
             return param
 
         tp_group = get_tp_group()

@@ -9,6 +9,7 @@ from typing import Optional
 import torch
 import torch.distributed
 import vllm.distributed.parallel_state as ps
+from vllm.config import get_current_vllm_config
 
 from vllm.distributed.parallel_state import (
     get_pp_group,
@@ -16,7 +17,6 @@ from vllm.distributed.parallel_state import (
     init_distributed_environment,
     init_model_parallel_group,
 )
-
 
 """
 This version is strongly tied with Megatron to implement HybridEngine and weight sharing between vllm and Megatron.
@@ -31,19 +31,24 @@ _DEVICE_MESH = None
 _TP = None
 # Pipeline model parallel group that the current rank belongs to.
 _PP = None
+# Expert model parallel group that the current rank belongs to.
+_EP = None
+# Expert tensor model parallel group that the current rank belongs to.
+_ETP = None
+# Data model parallel group that the current rank belongs to.
+_DP = None
 
 
 # This method is for initializing the ParallelGroup when using HybridEngine
 def initialize_parallel_state(
-    distributed_init_method: str = "env://",
-    backend: str = "hccl",
-    infer_tensor_model_parallel_size: int = 1,
-    train_tensor_model_parallel_size: int = 1,
-    infer_pipeline_model_parallel_size: int = 1,
-    train_pipeline_model_parallel_size: int = 1
+        distributed_init_method: str = "env://",
+        backend: str = "hccl",
+        infer_tensor_model_parallel_size: int = 1,
+        train_tensor_model_parallel_size: int = 1,
+        infer_pipeline_model_parallel_size: int = 1,
+        train_pipeline_model_parallel_size: int = 1
 ):
     os.environ["TORCH_NCCL_AVOID_RECORD_STREAMS"] = "1"
-
 
     # NOTE(sgm): Modify for verl, Env vars will be set by TORCHRUN.
     rank = int(os.getenv("RANK", "-1"))
@@ -53,6 +58,8 @@ def initialize_parallel_state(
     world_size = int(os.getenv("WORLD_SIZE", "-1"))
     if world_size == -1:
         raise ValueError("The world_size is set to -1, not initialized by TORCHRUN")
+    config = get_current_vllm_config()
+    config.parallel_config.tensor_parallel_size = infer_tensor_model_parallel_size
     init_distributed_environment(world_size, rank, distributed_init_method, local_rank, backend)
     if torch.distributed.get_world_size() > 1:
         # NOTE: build a sepearate inference group with infer tp & micro dp
@@ -66,49 +73,53 @@ def initialize_parallel_state(
         initialize_model_parallel(infer_tensor_model_parallel_size, infer_pipeline_model_parallel_size, backend)
 
 
-def ensure_model_parallel_initialized(
-    tensor_model_parallel_size: int,
-    pipeline_model_parallel_size: int = 1,
-    backend: Optional[str] = None,
-) -> None:
-    """Helper to initialize model parallel groups if they are not initialized,
-    or ensure tensor-parallel and pipeline-parallel sizes are equal to expected
-    values if the model parallel groups are initialized.
-    """
-    # get the backend of _DEVICE_WORLD_GROUP
-    backend = backend or torch.distributed.get_backend(get_world_group().device_group)
-    if not model_parallel_is_initialized():
-        initialize_model_parallel(tensor_model_parallel_size, pipeline_model_parallel_size, backend)
-        return
+# def ensure_model_parallel_initialized(
+#         tensor_model_parallel_size: int,
+#         pipeline_model_parallel_size: int = 1,
+#         backend: Optional[str] = None,
+# ) -> None:
+#     """Helper to initialize model parallel groups if they are not initialized,
+#     or ensure tensor-parallel and pipeline-parallel sizes are equal to expected
+#     values if the model parallel groups are initialized.
+#     """
+#     # get the backend of _DEVICE_WORLD_GROUP
+#     backend = backend or torch.distributed.get_backend(get_world_group().device_group)
+#     if not model_parallel_is_initialized():
+#         initialize_model_parallel(tensor_model_parallel_size, pipeline_model_parallel_size, backend)
+#         return
+#
+#     current_tp_size = get_tensor_model_parallel_world_size()
+#     if current_tp_size != tensor_model_parallel_size:
+#         raise ValueError(
+#             "tensor parallel group already initialized, but of unexpected size: "
+#             f"{current_tp_size=} vs. "
+#             f"{tensor_model_parallel_size=}"
+#         )
+#     pp_world_size = get_pp_group().world_size
+#     if pp_world_size != pipeline_model_parallel_size:
+#         raise ValueError(
+#             "pipeline parallel group already initialized, but of unexpected size: "
+#             f"{pp_world_size=} vs. "
+#             f"{pipeline_model_parallel_size=}"
+#         )
 
-    current_tp_size = get_tensor_model_parallel_world_size()
-    if current_tp_size != tensor_model_parallel_size:
-        raise ValueError(
-            "tensor parallel group already initialized, but of unexpected size: "
-            f"{current_tp_size=} vs. "
-            f"{tensor_model_parallel_size=}"
-        )
-    pp_world_size = get_pp_group().world_size
-    if pp_world_size != pipeline_model_parallel_size:
-        raise ValueError(
-            "pipeline parallel group already initialized, but of unexpected size: "
-            f"{pp_world_size=} vs. "
-            f"{pipeline_model_parallel_size=}"
-        )
 
-
-def model_parallel_is_initialized():
-    """Check if tensor and pipeline parallel groups are initialized."""
-    return ps._TP is not None
-    # and _PIPELINE_MODEL_PARALLEL_GROUP is not None)
+# def model_parallel_is_initialized():
+#     """Check if tensor and pipeline parallel groups are initialized."""
+#     return ps._TP is not None
+#     # and _PIPELINE_MODEL_PARALLEL_GROUP is not None)
 
 
 def initialize_model_parallel_for_vllm(
-    infer_tensor_model_parallel_size: int,
-    train_tensor_model_parallel_size: int = 1,
-    infer_pipeline_model_parallel_size: int = 1,
-    train_pipeline_model_parallel_size: int = 1
+        infer_tensor_model_parallel_size: int,
+        train_tensor_model_parallel_size: int = 1,
+        infer_pipeline_model_parallel_size: int = 1,
+        train_pipeline_model_parallel_size: int = 1,
+        infer_expert_tensor_parallel_size: int = 1,
+        num_process: int = 1,
 ) -> None:
+# EP  = world_size / ETP
+# world_size = world_size / num_process
 
     # Get world size and rank. Ensure some consistencies.
     if not torch.distributed.is_initialized():
@@ -142,8 +153,10 @@ def initialize_model_parallel_for_vllm(
         Returns: list of group_lists
             [[g0, g1], [g2, g3], [g4, g5], [g6, g7]]
         '''
-        if ((world_size // (train_tensor_model_parallel_size * train_pipeline_model_parallel_size)) * train_tensor_model_parallel_size < infer_tensor_model_parallel_size or
-                ((world_size // (train_tensor_model_parallel_size * train_pipeline_model_parallel_size)) * train_tensor_model_parallel_size) % infer_tensor_model_parallel_size != 0):
+        if ((world_size // (
+                train_tensor_model_parallel_size * train_pipeline_model_parallel_size)) * train_tensor_model_parallel_size < infer_tensor_model_parallel_size or
+                ((world_size // (
+                        train_tensor_model_parallel_size * train_pipeline_model_parallel_size)) * train_tensor_model_parallel_size) % infer_tensor_model_parallel_size != 0):
             raise ValueError(
                 f"Can't split train tp size {train_tensor_model_parallel_size} to infer tp size {infer_tensor_model_parallel_size} "
                 f"with train dp size {(world_size // (train_tensor_model_parallel_size * train_pipeline_model_parallel_size))}.")
@@ -172,7 +185,8 @@ def initialize_model_parallel_for_vllm(
             [[g0, g2], [g1, g3], [g4, g6], [g5, g7]]
         '''
         if train_tensor_model_parallel_size < infer_tensor_model_parallel_size or train_tensor_model_parallel_size % infer_tensor_model_parallel_size != 0:
-            raise ValueError(f"Can't gather train tp size {train_tensor_model_parallel_size} to infer tp size {infer_tensor_model_parallel_size}")
+            raise ValueError(
+                f"Can't gather train tp size {train_tensor_model_parallel_size} to infer tp size {infer_tensor_model_parallel_size}")
         num_tensor_model_parallel_groups = world_size // infer_tensor_model_parallel_size
         num_tensor_model_parallel_groups_per_train_tp = train_tensor_model_parallel_size // infer_tensor_model_parallel_size
         group_ranks = []
@@ -191,9 +205,11 @@ def initialize_model_parallel_for_vllm(
         else:
             return get_allgather_tp_group_ranks()
 
+    tp_group_ranks = get_tp_group_ranks()
+    print(f">>>>>>>>>>>>>>>>TP rank: {tp_group_ranks}")
 
     _TP = init_model_parallel_group(
-        group_ranks=get_tp_group_ranks(),
+        group_ranks=tp_group_ranks,
         local_rank=get_world_group().local_rank,
         backend=backend,
         use_message_queue_broadcaster=True,
@@ -208,16 +224,98 @@ def initialize_model_parallel_for_vllm(
         ranks = list(range(i, world_size, num_pipeline_model_parallel_groups))
         group_ranks.append(ranks)
     # pipeline parallel does not need custom allreduce
+    print(f">>>>>>>>>>>>>>>>PP rank: {group_ranks}")
     _PP = init_model_parallel_group(
         group_ranks, get_world_group().local_rank, backend,
     )
     ps._PP = _PP  # for verl
 
+    data_parallel_size = 1
+    from vllm.config import get_current_vllm_config
+    config = get_current_vllm_config()
+
+    if config is not None:
+        data_parallel_size = config.parallel_config.data_parallel_size
+
+    # all_ranks = torch.arange(world_size).reshape(
+    #     data_parallel_size, infer_pipeline_model_parallel_size,
+    #     infer_tensor_model_parallel_size)
+
+    num_expert_parallel_groups: int = infer_expert_tensor_parallel_size
+    num_expert_tensor_parallel_groups: int = world_size // infer_expert_tensor_parallel_size
+
+    num_rank_per_process = world_size // num_process
+    all_ranks = list(range(world_size))
+
+    # n_process_ranks = [all_ranks[i: (i + 1) * num_rank_per_process] for i in range(num_process)]
+
+    global _EP
+    assert _EP is None, ("expert parallel group is already initialized")
+    group_ranks = []
+    for process_ranks in range(num_process):
+        for i in range(num_expert_parallel_groups):
+            ranks = list(range((process_ranks * num_rank_per_process) + i, (process_ranks + 1) * num_rank_per_process,
+                               num_expert_parallel_groups))
+            group_ranks.append(ranks)
+    print(f">>>>>>>>>>>>>>>>EP rank: {group_ranks}")
+
+    ps._EP = init_model_parallel_group(group_ranks,
+                                       get_world_group().local_rank,
+                                       backend,
+                                       group_name="ep")
+
+    global _ETP
+    assert _ETP is None, (
+        "expert tensor parallel group is already initialized")
+    # for j in range(data_parallel_size):
+    #     for i in range(num_expert_tensor_parallel_groups):
+    #         ranks = list(range(i * expert_tensor_parallel_size + j * data_parallel_size,
+    #                            (i+1) * expert_tensor_parallel_size +j * data_parallel_size))
+    #         group_ranks.append(ranks)
+    group_ranks = []
+    for i in range(num_expert_tensor_parallel_groups):
+        ranks = list(range(i * infer_expert_tensor_parallel_size,
+                           (i + 1) * infer_expert_tensor_parallel_size))
+        group_ranks.append(ranks)
+    print(f">>>>>>>>>>>>>>>>ETP rank: {group_ranks}")
+
+    ps._ETP = init_model_parallel_group(group_ranks,
+                                        get_world_group().local_rank,
+                                        backend,
+                                        group_name="etp")
+
+    global _DP
+    assert _DP is None, ("data parallel group is already initialized")
+    # group_ranks = all_ranks.transpose(0,
+    #                                   2).reshape(-1,
+    #                                              data_parallel_size).unbind(0)
+    # group_ranks = [x.tolist() for x in group_ranks]
+    dp_group_ranks = torch.tensor(tp_group_ranks).transpose(0, 1).reshape(-1, data_parallel_size).unbind(0)
+    group_ranks = [x.tolist() for x in dp_group_ranks]
+    print(f">>>>>>>>>>>>>>>>DP rank: {group_ranks}")
+
+    ps._DP = init_model_parallel_group(group_ranks,
+                                       get_world_group().local_rank,
+                                       backend,
+                                       group_name="dp")
+
+    for dp_rank, ranks in enumerate(tp_group_ranks):
+        if torch.cuda.current_device() in ranks:
+            print("++++++++++++++++++++++++++++++++++++++++++++++++++++")
+            os.environ["VLLM_DP_RANK"] = str(dp_rank)
+    os.environ["VLLM_DP_MASTER_ADDR"] = os.environ.get("MASTER_ADDR")
+    os.environ["VLLM_DP_MASTER_PORT"] = str(int(os.environ.get("MASTER_PORT")) + ps.get_tensor_model_parallel_rank())
+
+    # logger.info(
+    #     "rank %s in world size %s is assigned as "
+    #     "DP rank %s, PP rank %s, TP rank %s, EP rank %s, ETP rank %s", rank, world_size,
+    #     _DP.rank_in_group, _PP.rank_in_group, _TP.rank_in_group, _EP.rank_in_group, _ETP.rank_in_group)
+
 
 def initialize_model_parallel(
-    tensor_model_parallel_size: int = 1,
-    pipeline_model_parallel_size: int = 1,
-    backend: Optional[str] = None,
+        tensor_model_parallel_size: int = 1,
+        pipeline_model_parallel_size: int = 1,
+        backend: Optional[str] = None,
 ) -> None:
     """
     NOTE: This method is a hack from the open-sourced version without
@@ -249,8 +347,6 @@ def initialize_model_parallel(
         raise ValueError("torch.distributed is not initialized")
     world_size: int = torch.distributed.get_world_size()
     backend = backend or torch.distributed.get_backend(ps.get_world_group().device_group)
-
-
 
     num_tensor_model_parallel_groups: int = world_size // tensor_model_parallel_size
     global _TP
@@ -284,4 +380,3 @@ def initialize_model_parallel(
     )
 
     ps._PP = _PP  # for verl
-
