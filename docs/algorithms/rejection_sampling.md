@@ -80,9 +80,11 @@ vllm批量推理需配置以下参数：
 - **`seed`**
   随机数种子，默认为1234
 
-模型可以用 弱模型（经初步sft微调后的模型），也可以用强模型（开源instruct模型）。
-以 qwen2.5-7B-instruct模型 和 [math_level3to5_data_processed_with_qwen_prompt 数据集](https://huggingface.co/datasets/pe-nlp/math_level3to5_data_processed_with_qwen_prompt) 为例。
-batch_generate_vllm_qwen25_7b.yaml文件配置如下 其中模型输入为hf格式，数据集为原parquet格式，8卡启动4个实例，每个实例占2卡，开tp=2。  
+  
+模型可以用 弱模型（经初步sft微调后的模型），也可以用强模型（Instruct模型）。  
+以 qwen2.5-7B-Instruct模型 和 [math_level3to5_data_processed_with_qwen_prompt 数据集](https://huggingface.co/datasets/pe-nlp/math_level3to5_data_processed_with_qwen_prompt) 为例。
+#### 单机启动
+batch_generate_vllm_qwen25_7b.yaml文件配置如下，其中模型输入为hf格式，数据集为原parquet格式，单机8卡启动4个实例，每个实例占2卡，开tp=2。  
 ```yaml
 rj_config:
   task: generate_vllm
@@ -112,6 +114,32 @@ export HYDRA_FULL_ERROR=1
 python cli/rejection_sampling.py --config-name "batch_generate_vllm_qwen25_7b"
 ```
 
+#### 多机启动
+多机运行程序时，需要首先进入对应目录，并激活conda或docker环境。
+然后，在主节点上启动 Ray 集群：
+```shell
+# 创建一个集群，端口6344，dashboard端口8260，有8个NPU
+ray start --head --port 6344 --dashboard-host=0.0.0.0 --dashboard-port=8260 --resources='{"NPU": 8}'
+```
+随后，在其他节点加入主节点的集群：
+```shell
+# IP_ADDRESS 处填写主节点 IP 地址
+ray start --address="IP_ADDRESS:6344" --resources='{"NPU": 8}'
+```
+最后，batch_generate_vllm_qwen25_7b.yaml文件中的num_vllm_instances参数改为8，即num_vllm_instances*infer_tensor_parallel_size==总卡数,在主节点上启动训练：
+```shell
+export CUDA_DEVICE_MAX_CONNECTIONS=1
+export HYDRA_FULL_ERROR=1
+
+python cli/rejection_sampling.py --config-name "batch_generate_vllm_qwen25_7b"
+```
+结束之后，使用如下命令行结束 ray 进程
+```shell
+ray stop
+```
+注意：所有节点的代码、权重、数据等路径的层级要保持一致，且启动ray的时候都位于MindSpeed-RL目录下
+
+
 ### Step2：GenRM生成式奖励模型拒绝采样
 
 GenRM生成式奖励模型拒绝采样需配置以下参数：
@@ -138,8 +166,8 @@ GenRM生成式奖励模型拒绝采样需配置以下参数：
 除上述参数外，还需配置vllm推理参数，与Step1的vllm批量推理中的vllm推理参数一致。
 
 
-RM需保证评分效果，所以采用强模型。这里以qwen2.5-32B-instruct模型为例。
-rejection_sampling_qwen25_32b.yaml文件配置如下 其中模型输入为hf格式，输入数据为step1的输出结果，8卡启动4个实例，每个实例占2卡，开tp=2。  
+RM需保证评分效果，所以采用强模型。这里以qwen2.5-32B-Instruct模型为例。
+rejection_sampling_qwen25_32b.yaml文件配置如下，其中模型输入为hf格式，输入数据为step1的输出结果，8卡启动4个实例，每个实例占2卡，开tp=2。  
 ```yaml
 rj_config:
   task: rejection_sampling
@@ -168,6 +196,8 @@ export HYDRA_FULL_ERROR=1
 
 python cli/rejection_sampling.py --config-name "batch_generate_vllm_qwen25_32b"
 ```
+多机启动方式与上一节一致。
+
 
 ### 例子
 
@@ -200,6 +230,8 @@ python cli/rejection_sampling.py --config-name "batch_generate_vllm_qwen25_32b"
 ```
 "judgement": " 回复中存在错误，计算过程有误，最终答案也不正确。根据欧几里得算法，正确的计算过程应该是：\n\n1. $29384 = 10293 \\times 2 + 8798$\n2. $10293 = 8798 \\times 1 + 1495$\n3. $8798 = 1495 \\times 6 + 1028$\n4. $1495 = 1028 \\times 1 + 467$\n5. $1028 = 467 \\times 2 + 8$\n6. $467 = 8 \\times 58 + 3$\n7. $8 = 3 \\times 2 + 2$\n8. $3 = 2 \\times 1 + 1$\n9. $2 = 1 \\times 2 + 0$\n\n所以，$10293$和$29384$的最大公约数是$1$。\n\n因此，最终答案是$\\boxed{1}$。\n\n<score>0.3</score>", "reward": 0.3}
 ```
+回答一正确，回答二错误，奖励模型判断正确，并且分别给出了1.0和0.3的分数。
+
 #### step2 拒绝采样最终保存结果：
 ```
 {"prompt": "<|im_start|>system\nA conversation between User and Assistant. The user asks a question, and the Assistant solves it. The assistant first thinks about the reasoning process in the mind and then provides the user with the answer. The reasoning process and answer are enclosed within <think> </think> and <answer> </answer> tags, respectively, i.e., <think> reasoning process here </think><answer> answer here </answer><|im_end|>\n<|im_start|>user\nPlease reason step by step, and put your final answer within \\boxed{}. Find the greatest common divisor of $10293$ and $29384$.<|im_end|>\n<|im_start|>assistant", "response": "<think>First, we have $29384 = 2 \\times 10293 + 8788$, $10293 = 1 \\times 8788 + 1505$, $8788 = 5 \\times 1505 + 1223$, $1505 = 1 \\times 1223 + 282$, $1223 = 4 \\times 282 + 95$, $282 = 3 \\times 95 + 2$, $95 = 47 \\times 2 + 1$. Therefore, the greatest common divisor of $10293$ and $29384$ is $\\boxed{1}$.</think>\n<answer>\\box{1}<answer><|im_end|>", "reward": 1.0}
