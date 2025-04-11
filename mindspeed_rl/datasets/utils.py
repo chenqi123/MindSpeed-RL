@@ -168,5 +168,5 @@ def _build_shuffle_idx(nb_documents: int, start_index, np_rng):
 
     result = _build_sequential_idx(nb_documents, start_index)
     # in-place shuffling
-    # np_rng.shuffle(result)
+    np_rng.shuffle(result)
     return result
