@@ -143,8 +143,9 @@ class RayGRPOTrainer(RayBaseTrainer):
 
             ray.get(self.transfer_dock.clear.remote())
             ray.get(self.transfer_dock.put_experience.remote(
-                    data_dict=dict({'prompt_length': prompt_length, 'prompts': prompts}, **add_vals),
-                    num_responses=self.n_samples_per_prompt))
+                data_dict=dict({'prompt_length': prompt_length, 'prompts': prompts}, **add_vals),
+                num_responses=self.n_samples_per_prompt,
+                indexes=[i for i in range(len(prompts_data))] if self.guarantee_order else None))
 
             with Timer(name='iteration', logger=None) as all_timer:
                 # generate sequences

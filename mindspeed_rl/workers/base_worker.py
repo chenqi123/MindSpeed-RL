@@ -306,8 +306,8 @@ class BaseWorker(BaseRayWorker, ABC):
             dp_world_size = self.parallel_state.get_data_parallel_world_size()
         assign_batch_size = self.megatron_config.global_batch_size // self.rl_config.n_samples_per_prompt // dp_world_size
         return get_current_dp_range_indexes(experience_count=experience_count,
-                                        assign_batch_size=assign_batch_size,
-                                        current_dp_rank=current_dp_rank)
+                                            assign_batch_size=assign_batch_size,
+                                            current_dp_rank=current_dp_rank)
 
     @staticmethod
     def get_vllm_dp_rank():

@@ -124,15 +124,13 @@ class ActorHybridWorkerBase(BaseWorker):
         ray.get(self.td.update_metrics.remote(key='grpo/lr', value=learning_rate))
 
         sorted_indexes = self.get_dp_range_indexes(experience_count,
-                                                   use_vllm=True) if self.rl_config.guarantee_order else None
-
+                                                   use_vllm=False) if self.rl_config.guarantee_order else None
         start_time_defined = False
         while self.all_consumed(experience_consumer_stage, sorted_indexes) > 0:
             batch_data, index = self.dispatch_transfer_dock_data(experience_consumer_stage, experience_colums,
                                                                  experience_count, self.rl_config.n_samples_per_prompt,
                                                                  self.megatron_config.tensor_model_parallel_size,
-                                                                 indexes=sorted_indexes.pop(
-                                                                     0) if self.rl_config.guarantee_order else None)
+                                                                 indexes=sorted_indexes.pop(0) if self.rl_config.guarantee_order else None)
             if not start_time_defined:
                 start_time = time.time()
                 start_time_defined = True
@@ -168,7 +166,6 @@ class ActorHybridWorkerBase(BaseWorker):
         pad_token_id = self.tokenizer.pad if self.tokenizer.pad else self.tokenizer.eod
         sorted_indexes = self.get_dp_range_indexes(experience_count,
                                                    use_vllm=True) if self.rl_config.guarantee_order else None
-
         start_time_defined = False
         while self.all_consumed(experience_consumer_stage, sorted_indexes) > 0:
             batch_data, index = self.dispatch_transfer_dock_data(
