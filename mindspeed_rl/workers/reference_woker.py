@@ -10,6 +10,7 @@ from mindspeed_rl.config_cls.megatron_config import MegatronConfig
 from mindspeed_rl.config_cls.rl_config import RLConfig
 from mindspeed_rl.config_cls.generate_config import GenerateConfig
 from mindspeed_rl.models.reference import Reference
+from mindspeed_rl.utils.utils import get_least_common_multiple
 from mindspeed_rl.utils.pad_process import truncate_rows
 from mindspeed_rl.utils.tokenizer import BaseTokenizer
 from mindspeed_rl.workers.base_worker import BaseWorker
@@ -84,7 +85,8 @@ class ReferenceWorkerBase(BaseWorker):
     def compute_ref_log_prob(self):
         experience_consumer_stage = 'ref_log_prob'
         experience_columns = ['input_ids', 'responses', 'response_length', 'prompt_length']
-        experience_count = self.megatron_config.micro_batch_size
+        experience_count = get_least_common_multiple(self.megatron_config.micro_batch_size,
+                                                     self.rl_config.n_samples_per_prompt)
 
         start_time_defined = False
         while self.all_consumed(experience_consumer_stage) > 0:

@@ -19,7 +19,7 @@ from mindspeed_rl.models.rollout.vllm_engine import VLLMInferEngine
 from mindspeed_rl.utils.tokenizer import BaseTokenizer
 from mindspeed_rl.workers.base_worker import BaseWorker
 from mindspeed_rl.workers.resharding.megatron_sharding_manager import MegatronShardingManager, MegatronOffLoader
-from mindspeed_rl.utils.utils import num_floating_point_operations
+from mindspeed_rl.utils.utils import num_floating_point_operations, get_least_common_multiple
 from mindspeed_rl.utils.pad_process import remove_padding_and_split_to_list, truncate_rows
 from mindspeed_rl.utils.compute import get_parallel_state
 from mindspeed_rl.trainer.utils.parallel_state import is_pipeline_last_stage, get_tensor_model_parallel_rank
@@ -159,10 +159,8 @@ class ActorHybridWorkerBase(BaseWorker):
 
         experience_consumer_stage = 'actor_rollout'
         experience_columns = ['prompts', 'prompt_length']
-        if self.rl_config.use_integrated_worker:
-            experience_count = self.megatron_config.micro_batch_size
-        else:
-            experience_count = self.generate_config.micro_batch_size
+        experience_count = get_least_common_multiple(self.generate_config.micro_batch_size,
+                                                     self.rl_config.n_samples_per_prompt)
 
         pad_token_id = self.tokenizer.pad if self.tokenizer.pad else self.tokenizer.eod
 
@@ -301,7 +299,8 @@ class ActorHybridWorkerBase(BaseWorker):
 
         experience_consumer_stage = 'actor_log_prob'
         experience_columns = ['input_ids', 'responses', 'response_length', 'prompt_length']
-        experience_count = self.megatron_config.micro_batch_size
+        experience_count = get_least_common_multiple(self.megatron_config.micro_batch_size,
+                                                     self.rl_config.n_samples_per_prompt)
 
         start_time_defined = False
         while self.all_consumed(experience_consumer_stage) > 0:

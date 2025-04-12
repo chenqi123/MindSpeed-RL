@@ -116,19 +116,19 @@ def validate_rl_args(
             ref_config.pipeline_model_parallel_size *
             ref_config.context_parallel_size)
 
+    _validate_data_parallel(actor_config.global_batch_size,
+                            actor_data_parallel_size,
+                            actor_config.micro_batch_size,
+                            rl_config.n_samples_per_prompt,
+                            "Actor")
+
+    _validate_data_parallel(actor_config.global_batch_size,
+                            generate_config.data_parallel_size,
+                            generate_config.micro_batch_size,
+                            rl_config.n_samples_per_prompt,
+                            "Generation")
+
     if not rl_config.use_integrated_worker:
-        _validate_data_parallel(actor_config.global_batch_size,
-                                actor_data_parallel_size,
-                                actor_config.micro_batch_size,
-                                rl_config.n_samples_per_prompt,
-                                "Actor")
-
-        _validate_data_parallel(actor_config.global_batch_size,
-                                generate_config.data_parallel_size,
-                                generate_config.micro_batch_size,
-                                rl_config.n_samples_per_prompt,
-                                "Generation")
-
         _validate_data_parallel(ref_config.global_batch_size,
                                 ref_data_parallel_size,
                                 ref_config.micro_batch_size,
