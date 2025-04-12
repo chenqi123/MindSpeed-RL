@@ -277,8 +277,7 @@ class ActorHybridWorkerBase(BaseWorker):
                         cumulate=True
                     )
                 )
-
-        self.empty_cache()
+        # self.empty_cache()
 
     def _get_megatron_optimizer(
             self,
