@@ -33,6 +33,8 @@ from mindspeed_rl.models.rollout.vllm_adapter.vllm_parallel_state import get_vll
 
 logger = Loggers("base_worker")
 
+_DP_RANGE_DATA_CONSUMED_FLAG = 0
+
 
 class BaseRayWorker:
     def __init__(self):
@@ -155,7 +157,7 @@ class BaseWorker(BaseRayWorker, ABC):
         torch.distributed.all_reduce(status, group=get_model_parallel_group(self.parallel_state, use_vllm),
                                      op=torch.distributed.ReduceOp.MAX)
         if self.rl_config.guarantee_order and not sorted_indexes:
-            return 0
+            return _DP_RANGE_DATA_CONSUMED_FLAG
         return status
 
     def setup_distributed_rank(self):
