@@ -11,6 +11,7 @@ from mindspeed_rl.config_cls.rl_config import RLConfig
 from mindspeed_rl.config_cls.generate_config import GenerateConfig
 from mindspeed_rl.models.reward import Reward
 from mindspeed_rl.trainer.utils.compute_utils import get_last_reward
+from mindspeed_rl.utils.utils import get_least_common_multiple
 from mindspeed_rl.utils.tokenizer import BaseTokenizer
 from mindspeed_rl.workers.base_worker import BaseWorker
 from mindspeed_rl.utils.compute import get_parallel_state
@@ -81,7 +82,8 @@ class RewardWorkerBase(BaseWorker):
         experience_consumer_stage = 'reward_scores'
         experience_columns = ['input_ids', 'prompt_length', "responses", "response_length",
                               *self.megatron_config.dataset_additional_keys]
-        experience_count = self.megatron_config.micro_batch_size
+        experience_count = get_least_common_multiple(self.megatron_config.micro_batch_size,
+                                                     self.rl_config.n_samples_per_prompt)
 
         start_time_defined = False
         while not ray.get(self.td.all_consumed.remote(experience_consumer_stage)):
