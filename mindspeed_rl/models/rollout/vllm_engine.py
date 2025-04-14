@@ -48,9 +48,11 @@ class VLLMInferEngine(BaseInferEngine):
             train_tensor_parallel_size: int,
             train_pipeline_parallel_size: int,
             train_expert_parallel_size: int,
+            train_context_parallel_size: int,
             infer_tensor_parallel_size: int,
             infer_pipeline_parallel_size: int,
             infer_expert_parallel_size: int,
+            infer_context_parallel_size: int,
             megatron_config: MegatronConfig,
             sampling_config: dict,
             prompt_type: str = None,
@@ -73,9 +75,11 @@ class VLLMInferEngine(BaseInferEngine):
             train_tensor_parallel_size (int): Tensor parallel size during training.
             train_pipeline_parallel_size (int): Pipeline parallel size during training.
             train_expert_parallel_size (int): Expert parallel size during training.
+            train_context_parallel_size (int): Context parallel size during training.
             infer_tensor_parallel_size (int): Tensor parallel size during inference.
             infer_pipeline_parallel_size (int): Pipeline parallel size during inference.
             infer_expert_parallel_size (int): Expert parallel size during inference.
+            infer_context_parallel_size (int): Context parallel size furing inference.
             sampling_config (dict): Configuration for text generation sampling.
             enable_prefix_caching (bool): Whether to enable prefix caching.
             num_scheduler_steps (int): Num scheduler steps. Default is 1.
@@ -94,9 +98,11 @@ class VLLMInferEngine(BaseInferEngine):
             train_tensor_parallel_size=train_tensor_parallel_size,
             train_pipeline_parallel_size=train_pipeline_parallel_size,
             train_expert_parallel_size=train_expert_parallel_size,
+            train_context_parallel_size=train_context_parallel_size,
             infer_tensor_parallel_size=infer_tensor_parallel_size,
             infer_pipeline_parallel_size=infer_pipeline_parallel_size,
             infer_expert_parallel_size=infer_expert_parallel_size,
+            infer_context_parallel_size=infer_context_parallel_size,
             max_num_seqs=max_num_seqs,
             max_model_len=max_model_len,
             dtype=dtype,
@@ -145,6 +151,10 @@ class VLLMInferEngine(BaseInferEngine):
                 train_tensor_model_parallel_size=train_tensor_parallel_size,
                 infer_pipeline_model_parallel_size=infer_pipeline_parallel_size,
                 train_pipeline_model_parallel_size=train_pipeline_parallel_size,
+                train_expert_model_parallel_size=train_expert_parallel_size,
+                infer_expert_model_parallel_size=infer_expert_parallel_size,
+                infer_context_model_parallel_size=infer_context_parallel_size,
+                train_context_model_parallel_size=train_context_parallel_size
             )
 
         if load_format == "megatron":
@@ -221,7 +231,7 @@ class VLLMInferEngine(BaseInferEngine):
 
     def sync_model_weights(self, params, load_format='megatron'):
         infer_parallel_config = InferParallelConfig(self.infer_tensor_parallel_size, self.infer_pipeline_parallel_size,
-                                                    self.infer_expert_parallel_size)
+                                                    self.infer_expert_parallel_size, self.infer_context_parallel_size)
         load_megatron_weights(params,
                               self.model,
                               infer_parallel_config,
@@ -239,7 +249,7 @@ class VLLMInferEngine(BaseInferEngine):
     @torch.no_grad()
     def generate_sequences(self, idx_list, **kwargs):
         self.init_cache_engine()
-        with self.update_sampling_params(**kwargs):
+        with self.update_sampling_params(ignore_eos=True, **kwargs):
             response = self.llm.generate(
                 prompts=None,
                 sampling_params=self.sampling_params,

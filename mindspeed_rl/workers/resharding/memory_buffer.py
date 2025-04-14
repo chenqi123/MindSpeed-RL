@@ -80,6 +80,12 @@ def calc_padded_numel(shape: torch.Size, dtype: torch.dtype):
     numel = shape.numel()
     return (numel + align_numel - 1) // align_numel * align_numel
 
+def get_weight_buffer_meta_from_buffer(weight_buffer_meta) -> Dict[str, Dict]:
+    experts_weight_buffer_meta = {}
+    for name, meta_info in sorted(weight_buffer_meta.items()):
+        if "mlp.experts" in name:
+            experts_weight_buffer_meta[name] = meta_info
+    return experts_weight_buffer_meta
 
 def build_memory_buffer(weight_buffer_meta: Dict[str, Dict]) -> Dict[torch.dtype, MemoryBuffer]:
     """Build the memory buffer given weight_buffer_meta
@@ -122,8 +128,56 @@ def build_memory_buffer(weight_buffer_meta: Dict[str, Dict]) -> Dict[torch.dtype
     return memory_buffers
 
 
-def build_model_weight_buffer(model: nn.Module, names_per_pp: List[str], get_weight_buffer_meta):
-    memory_buffers = [ModelWeightBuffer(model, weight_names, get_weight_buffer_meta) for weight_names in names_per_pp]
+def build_experts_memory_buffer(experts_weight_buffer_meta: Dict[str, Dict], experts_memory_expend_N) -> Dict[torch.dtype, MemoryBuffer]:
+    """Build the experts memory buffer given experts_weight_buffer_meta
+
+    Args:
+        weight_buffer_meta: contains mapping from name to a dictionary containing shape and dtype of the tensors
+
+    Returns: a large memory buffer for each dtype that can hold all the tensors
+
+    """
+    experts_memory_buffers = {}
+    total_numel_map = {}  # map from dtype to the total numel
+
+    for name, meta_info in sorted(experts_weight_buffer_meta.items()):
+        shape = meta_info['shape']
+
+        shape = torch.Size([experts_memory_expend_N, shape[0], shape[1], shape[2]])
+        dtype = meta_info['dtype']
+
+        if not isinstance(shape, torch.Size):
+            raise TypeError("Shape must be an instance of torch.Size")
+        if not isinstance(dtype, torch.dtype):
+            raise TypeError("dtype must be an instance of torch.dtype")
+        if dtype not in total_numel_map:
+            total_numel_map[dtype] = 0
+
+        tmp_numel = calc_padded_numel(shape, dtype)
+        total_numel_map[dtype] += tmp_numel
+
+    for dtype, total_numel in total_numel_map.items():
+        # Create a buffer for each dtype with the total numel
+        experts_memory_buffers[dtype] = MemoryBuffer(total_numel, total_numel, dtype)
+
+    # Now, insert each tensor's index and shape for later retrieval by name
+    current_index_map = {}  # This keeps track of the current memory index for each dtype
+    for name, meta_info in sorted(experts_weight_buffer_meta.items()):
+        shape = meta_info['shape']
+        shape = torch.Size([experts_memory_expend_N, shape[0], shape[1], shape[2]])
+        dtype = meta_info['dtype']
+        buffer = experts_memory_buffers[dtype]
+        tensor_size = calc_padded_numel(shape, dtype)
+
+        start_index = current_index_map.get(dtype, 0)
+        current_index_map[dtype] = start_index + tensor_size
+        buffer.tensor_indices[name] = (start_index, shape)
+
+    return experts_memory_buffers   
+
+
+def build_model_weight_buffer(model: nn.Module, names_per_pp: List[str], get_weight_buffer_meta, experts_memory_expend_N):
+    memory_buffers = [ModelWeightBuffer(model, weight_names, get_weight_buffer_meta, experts_memory_expend_N) for weight_names in names_per_pp]
     return memory_buffers
 
 
@@ -132,12 +186,17 @@ class ModelWeightBuffer:
     A factory class that processes a model's state_dict and returns memory buffers for the model parameters.
     It also provides a mapping between model parameter names and their corresponding memory buffer view.
     """
-    def __init__(self, model: nn.Module, weight_names: List, get_weight_buffer_meta):
+    def __init__(self, model: nn.Module, weight_names: List, get_weight_buffer_meta, experts_memory_expend_N):
         self.model = model
         self.get_weight_buffer_meta = get_weight_buffer_meta
         self.weight_buffer_meta = self.get_weight_buffer_meta(self.model, weight_names)
         self.weight_names = list(self.weight_buffer_meta.keys())
         self.memory_buffers = build_memory_buffer(self.weight_buffer_meta)
+
+        if(experts_memory_expend_N>0):
+            self.experts_weight_buffer_meta = get_weight_buffer_meta_from_buffer(self.weight_buffer_meta)
+            self.experts_weight_names = list(self.experts_weight_buffer_meta.keys())
+            self.experts_memory_buffers = build_experts_memory_buffer(self.experts_weight_buffer_meta, experts_memory_expend_N)
 
     def __getitem__(self, weight_name: str) -> torch.Tensor:
         return self.get_weight_by_name(weight_name)
@@ -150,10 +209,18 @@ class ModelWeightBuffer:
         dtype = self.weight_buffer_meta[weight_name]['dtype']
         self.memory_buffers[dtype].copy_by_name(weight_name, param)
 
+    def copy_by_experts_name(self, weight_name: str, param):
+        dtype = self.experts_weight_buffer_meta[weight_name]['dtype']
+        self.experts_memory_buffers[dtype].copy_by_name(weight_name, param)
+
     def offload(self):
         for memory_buffer in self.memory_buffers.values():
             memory_buffer.data = memory_buffer.data.to("cpu", non_blocking=False)
+        for experts_memory_buffer in self.experts_memory_buffers.values():
+            experts_memory_buffer.data = experts_memory_buffer.data.to("cpu", non_blocking=False)
 
     def onload(self):
         for memory_buffer in self.memory_buffers.values():
             memory_buffer.data = memory_buffer.data.to(torch.cuda.current_device(), non_blocking=False)
+        for experts_memory_buffer in self.experts_memory_buffers.values():
+            experts_memory_buffer.data = experts_memory_buffer.data.to(torch.cuda.current_device(), non_blocking=False)
