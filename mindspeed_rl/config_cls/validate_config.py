@@ -10,6 +10,14 @@ def validate_rl_args(actor_config, ref_config, reward_config, rl_config, generat
             f"Actor.seq_length={actor_config.seq_length} vs "
             f"GenerateConfig.max_model_len={generate_config.max_model_len}")
 
+    # 校验移除填充特性相关配置
+    if (rl_config.use_remove_padding and actor_config.pipeline_model_parallel_size > 1) and not actor_config.variable_seq_lengths:
+        raise ValueError(
+            "'use_remove_padding' feature requires 'variable_seq_lengths=True' when using pipeline parallelism!"
+            "If you want to use context parallelism under this premise and encounter the mindspeed_llm validation error about variable_seq_lengths, "
+            "you just need to delete the validation code of mindspeed_llm, and it will not cause problems."
+        )
+    
     # 初始化经验计数配置
     rl_config.experience_count_actor = rl_config.experience_count_actor or rl_config.experience_count
     rl_config.experience_count_ref = rl_config.experience_count_ref or rl_config.experience_count

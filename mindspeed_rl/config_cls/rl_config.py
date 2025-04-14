@@ -46,6 +46,8 @@ class RLConfig(BaseConfig):
     wandb_save_dir: Path to save the wandb results locally. (default: "")
     blocking: Whether to enable blocking mode (default: False)
     num_cpus_for_local_task: Number of CPUs for local ray task (default: 1)
+    
+    use_remove_padding: Whether to use packed sequences for forward (default: False)
     # Default values can still be defined if no config is provided
     '''
 
@@ -94,5 +96,7 @@ class RLConfig(BaseConfig):
         self.wandb_save_dir = ""
         self.blocking = False
         self.num_cpus_for_local_task = 1
+        
+        self.use_remove_padding = False
 
         self.update(config_dict)
