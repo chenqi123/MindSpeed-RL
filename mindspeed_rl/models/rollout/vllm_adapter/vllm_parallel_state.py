@@ -9,6 +9,7 @@ from typing import Optional
 import torch
 import torch.distributed
 import vllm.distributed.parallel_state as ps
+import vllm.envs as envs
 from vllm.config import get_current_vllm_config
 
 from vllm.distributed.parallel_state import (
@@ -288,12 +289,13 @@ def initialize_model_parallel_for_vllm(
                                        backend,
                                        group_name="dp")
 
-    for dp_rank, ranks in enumerate(tp_group_ranks):
-        if torch.cuda.current_device() in ranks:
-            print("++++++++++++++++++++++++++++++++++++++++++++++++++++")
-            os.environ["VLLM_DP_RANK"] = str(dp_rank)
-    os.environ["VLLM_DP_MASTER_ADDR"] = os.environ.get("MASTER_ADDR")
-    os.environ["VLLM_DP_MASTER_PORT"] = str(int(os.environ.get("MASTER_PORT")) + ps.get_tensor_model_parallel_rank())
+    os.environ["VLLM_DP_RANK"] = str(ps._DP.rank_in_group)
+    envs.VLLM_DP_RANK = int(os.environ["VLLM_DP_RANK"])
+    os.environ["VLLM_DP_MASTER_IP"] = os.environ.get("MASTER_ADDR")
+    envs.VLLM_DP_MASTER_IP = os.environ["VLLM_DP_MASTER_IP"]
+    os.environ["VLLM_DP_MASTER_PORT"] = str(
+        int(os.environ.get("MASTER_PORT")) + ps.get_tensor_model_parallel_rank() + 1)
+    envs.VLLM_DP_MASTER_PORT = int(os.environ["VLLM_DP_MASTER_PORT"])
 
 def initialize_model_parallel(
         tensor_model_parallel_size: int = 1,
