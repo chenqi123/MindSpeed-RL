@@ -216,7 +216,7 @@ class BaseWorker(BaseRayWorker, ABC):
             if not index:  # 判断是否取出数据，未取出数据为-1
                 index = [-1] * experience_count
 
-            index = torch.tensor(index).cuda()
+            index = torch.tensor(index + ([-1]*(experience_count-len(index)))).cuda()
         else:
             index = torch.empty(experience_count, device=torch.cuda.current_device(), dtype=torch.int64)
 
@@ -287,7 +287,7 @@ class BaseWorker(BaseRayWorker, ABC):
                 batch_data[key].cuda(), get_pipeline_model_parallel_src_rank(self.parallel_state, use_vllm),
                 group=get_pipeline_model_parallel_group(self.parallel_state, use_vllm)
             )
-        index = index.cpu().numpy().tolist()
+        index = index.cpu().numpy().tolist()[:batch_data_shape[0]]
         return batch_data, index
 
     def collect_transfer_dock_data(self, output, index, partial_rollout_index=None, use_vllm=False):
