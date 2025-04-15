@@ -17,6 +17,7 @@ from mindspeed_rl.utils.tokenizer import BaseTokenizer
 from mindspeed_rl.config_cls.megatron_config import MegatronConfig
 from mindspeed_rl.config_cls.rl_config import RLConfig
 from mindspeed_rl.config_cls.generate_config import GenerateConfig
+from mindspeed_rl.config_cls.profiler_config import ProfilerConfig
 from mindspeed_rl.trainer.utils.parallel_state import (
     get_pipeline_model_parallel_rank,
     get_pipeline_model_parallel_src_rank,
@@ -28,6 +29,7 @@ from mindspeed_rl.trainer.utils.parallel_state import (
     get_model_parallel_group
 )
 from mindspeed_rl.utils.compute import set_parallel_state, set_vocab_parallel
+from mindspeed_rl.utils.utils import mstx_timer_decorator
 
 logger = Loggers("base_worker")
 
@@ -121,6 +123,7 @@ class BaseWorker(BaseRayWorker, ABC):
             model_provider: Callable = None,
             initialize_func: Callable = None,
             get_megatron_module: Callable = None,
+            profiler_config: ProfilerConfig = None,
             tokenizer: BaseTokenizer = None,
             **kwargs
     ):
@@ -129,6 +132,7 @@ class BaseWorker(BaseRayWorker, ABC):
         self.rl_config = rl_config
         self.megatron_config = megatron_config
         self.generate_config = generate_config
+        self.profiler_config = profiler_config
         self.model_provider = model_provider
         self.initialize_func = initialize_func
         self.get_megatron_module = get_megatron_module
@@ -198,10 +202,12 @@ class BaseWorker(BaseRayWorker, ABC):
     def td(self, value):
         self._td = value
 
+    @mstx_timer_decorator
     def empty_cache(self):
         """Clear GPU cache (can be overridden by subclasses)"""
         torch.cuda.empty_cache()
 
+    @mstx_timer_decorator
     def dispatch_transfer_dock_data(self, experience_consumer_stage,
                                     experience_columns, experience_count, tp_size=1,
                                     use_vllm=False,
@@ -296,6 +302,7 @@ class BaseWorker(BaseRayWorker, ABC):
                 index_without_pad = index.cpu().numpy().tolist()[:batch_data_shape[0]]
         return batch_data, index_without_pad
 
+    @mstx_timer_decorator
     def collect_transfer_dock_data(self, output, index, use_vllm=False):
         if is_pipeline_last_stage(self.parallel_state, use_vllm) and get_tensor_model_parallel_rank(self.parallel_state,
                                                                                                     use_vllm) == 0:

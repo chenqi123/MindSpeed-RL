@@ -47,7 +47,7 @@ class RuleReward(object):
                     batch_data = {key: value[use_verifier_mask] if key != 'prompts' else value[
                         use_verifier_mask[::self.n_samples_per_prompt]] for key, value in batch_data.items()}
                 token_level_rewards, metrics = compute_verifier_score(batch_data, self.megatron_config, self.rl_config)
-                
+
                 for key, value in metrics.items():
                     ray.get(self.td.update_metrics.remote(key, value=value, cumulate=True))
 

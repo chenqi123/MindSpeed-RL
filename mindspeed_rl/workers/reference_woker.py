@@ -9,6 +9,7 @@ import torch
 from mindspeed_rl.config_cls.megatron_config import MegatronConfig
 from mindspeed_rl.config_cls.rl_config import RLConfig
 from mindspeed_rl.config_cls.generate_config import GenerateConfig
+from mindspeed_rl.config_cls.profiler_config import ProfilerConfig   
 from mindspeed_rl.models.reference import Reference
 from mindspeed_rl.utils.utils import get_least_common_multiple
 from mindspeed_rl.utils.pad_process import truncate_rows
@@ -16,6 +17,7 @@ from mindspeed_rl.utils.tokenizer import BaseTokenizer
 from mindspeed_rl.workers.base_worker import BaseWorker
 from mindspeed_rl.utils.compute import get_parallel_state
 from mindspeed_rl.trainer.utils.parallel_state import is_pipeline_last_stage, get_tensor_model_parallel_rank
+from mindspeed_rl.utils.utils import mstx_timer_decorator, profiler_start, profiler_step
 
 
 class ReferenceWorkerBase(BaseWorker):
@@ -28,6 +30,7 @@ class ReferenceWorkerBase(BaseWorker):
         generate_config: GenerateConfig Configuration for generation/inference (e.g., vLLM settings).
         model_provider: Callable Function to provide the model instance.
         initialize_func: Callable Function to initialize the model and environment.
+        profiler_config: ProfilerConfig, Configuration for profiling.
         tokenizer: BaseTokenizer = None Object to retrieve the tokenizer.
         get_megatron_module: Callable = megatron_module from get_megatron_module.
         **kwargs: Additional parameters for base class argument passing.
@@ -40,6 +43,7 @@ class ReferenceWorkerBase(BaseWorker):
             generate_config: GenerateConfig,
             model_provider: Callable,
             initialize_func: Callable,
+            profiler_config: ProfilerConfig = None,
             tokenizer: BaseTokenizer = None,
             get_megatron_module: Callable = None,
             **kwargs
@@ -50,6 +54,7 @@ class ReferenceWorkerBase(BaseWorker):
             generate_config,
             model_provider=model_provider,
             initialize_func=initialize_func,
+            profiler_config=profiler_config,
             tokenizer=tokenizer,
             get_megatron_module=get_megatron_module,
             **kwargs
@@ -82,6 +87,7 @@ class ReferenceWorkerBase(BaseWorker):
     def init_transfer_dock(self, td):
         self.td = td
 
+    @mstx_timer_decorator
     def compute_ref_log_prob(self):
         experience_consumer_stage = 'ref_log_prob'
         experience_columns = ['input_ids', 'responses', 'response_length', 'prompt_length']
@@ -123,6 +129,7 @@ class ReferenceWorkerBase(BaseWorker):
                             cumulate=True
                         )
                     )
+
         parallel_state = get_parallel_state()
         use_vllm = False
         if is_pipeline_last_stage(parallel_state, use_vllm) and get_tensor_model_parallel_rank(parallel_state, use_vllm) == 0:
