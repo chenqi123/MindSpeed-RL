@@ -1,5 +1,7 @@
+import json
 import re
 import time
+import numpy as np
 import multiprocessing as mp
 from multiprocessing import Process, Queue
 
@@ -9,6 +11,7 @@ from transformers import AutoTokenizer
 from mindspeed_rl.utils.loggers import Loggers
 from mindspeed_rl.utils.math_eval_toolkit.grader import math_equal
 from mindspeed_rl.utils.math_eval_toolkit.parser import extract_answer
+from mindspeed_rl.utils.code_eval_toolkit import InterpreterFactory
 
 logger = Loggers("Rule verify")
 
@@ -121,6 +124,45 @@ def compute_verifier_score(batch, megatron_config, rl_config, ignore_token=-100)
     return scores, metrics
 
 
+def code_grader(result):
+    if not result['compile']:
+        return -1
+
+    run_results = [item['output'] == item['run_output'] for item in result['testcase_results']]
+    if not any(run_results):
+        return -0.5
+
+    if all(run_results):
+        return 1
+
+    return 0.1
+
+
+def code_acc(queue, sequences, answers, *args, **kwargs):
+    scores = []
+    pattern = r'```python(.*?)```'
+    for sequence, answer in zip(sequences, answers):
+        matches = re.findall(pattern, sequence, re.DOTALL)
+        if matches:
+            code = max(matches, key=lambda x: len(x.strip()))
+        else:
+            scores.append(-1)
+            continue
+
+        tests = json.loads(answer)
+        test_cases = [{'input': i, 'output': j} for i, j in zip(tests['inputs'], tests['outputs'])]
+        executor = InterpreterFactory().create("python", code, test_cases=test_cases, code_type="acm", timeout_ms=10000)
+        result = executor.run()
+        score = code_grader(result)
+        scores.append(score)
+
+    if queue is not None:
+        queue.put(scores)
+
+    return scores
+
+
+# 通过一个dict获取，用什么评分函数，根据场景变化
 def verifier(responses, data, config, **kwargs):
     """
     User-defined verifier scoring process.
@@ -142,34 +184,42 @@ def verifier(responses, data, config, **kwargs):
         "format": format_reward,
         "step": reasoning_steps_reward,
         "strict_format": strict_format_reward,
-        "base_acc": base_model_accuracy_reward
+        "base_acc": base_model_accuracy_reward,
+        "code": code_acc
     }
 
     labels = data["labels"]
-    rewards = [0.0] * len(labels)
+    tasks = data["tasks"]
+
+    rewards = np.zeros(len(labels))
     metrics = {}
+    for task, verifier_funcs in config.verifier_function.items():
+        verifier_weight = config.verifier_weight[task]
+        sub_ids = [i for i, t in enumerate(tasks) if t == task]
+        sub_responses = [responses[i] for i in sub_ids]
+        sub_labels = [labels[i] for i in sub_ids]
 
-    verifier_function = config.verifier_function
-    verifier_weight = config.verifier_weight
+        for idx, fun_verifier in enumerate(verifier_funcs):
+            if fun_verifier not in rule_verifier_function:
+                continue
 
-    for idx, fun_verifier in enumerate(verifier_function):
-        if fun_verifier not in rule_verifier_function:
-            continue
-
-        if config.verifier_parallel > 1:
-            scores = multiprocess_executor(
-                rule_verifier_function[fun_verifier],
-                sequences=responses,
-                answers=labels,
-                timeout_seconds=config.verifier_timeout,
-                max_num_workers=config.verifier_parallel
+            if config.verifier_parallel > 1:
+                scores = multiprocess_executor(
+                    rule_verifier_function[fun_verifier],
+                    sequences=sub_responses,
+                    answers=sub_labels,
+                    timeout_seconds=config.verifier_timeout,
+                    max_num_workers=config.verifier_parallel
                 )
-        else:
-            scores = rule_verifier_function[fun_verifier](queue=None, sequences=responses, answers=labels)
+            else:
+                scores = rule_verifier_function[fun_verifier](queue=None, sequences=sub_responses, answers=sub_labels)
 
-        metrics[f'grpo/{fun_verifier}_rewards/mean'] = scores
-        rewards = [all_score + tmp_score * verifier_weight[idx]
-                  for all_score, tmp_score in zip(rewards, scores)]
+            batch_scores = np.zeros(len(labels))
+            batch_scores[sub_ids] = scores
+
+            metric_name = f'grpo/{fun_verifier}_rewards/mean'
+            metrics[metric_name] = batch_scores + metrics.get(metric_name, 0)
+            rewards = rewards + batch_scores * verifier_weight[idx]
 
     return rewards, metrics
 

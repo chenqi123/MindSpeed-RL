@@ -576,3 +576,48 @@ def build_dataset(args):
         return align_dataset(raw_datasets, handler_dataset_attr, args)
 
     return raw_datasets
+
+
+class MixedHandler(BaseDatasetHandler):
+    """
+    Handle LlamaFactory supported dataset format
+    a Llama-factory Alpaca instruction dataset handler
+    """
+
+    def __init__(self, args, raw_datasets, tokenizer, splitter):
+        super().__init__(args, raw_datasets, tokenizer, splitter)
+        # self.prompter is unused in LlamaFactoryInstructionHandler
+        self.prompter = None
+        self.train_on_inputs = False
+        # fixme
+        args.dataset_additional_keys = ["tasks", "labels"]
+        self.args.json_keys = ["input_ids", "attention_mask", *args.dataset_additional_keys]
+        # use '_packed' string to mark that this is a _packed dataset
+        self.args.output_prefix = self.args.output_prefix + "_packed"
+        self.ignored_label = -100
+        self.is_multi_turn = True
+        self.llama_factory_template = get_model_template(args.prompt_type.strip(), args.prompt_type_path.strip())
+
+    def _filter(self, sample):
+        model_inputs = {}
+
+        input_ids = []
+        for prompt in sample["prompt"]:
+            input_prompt = prompt['content']
+            input_id = self.tokenizer.tokenizer.encode(input_prompt)
+            input_ids += input_id
+        model_inputs["input_ids"] = input_ids
+        model_inputs["attention_mask"] = [1] * len(input_ids)
+        for add_key in self.args.dataset_additional_keys:
+            if add_key == "labels":
+                model_inputs["labels"] = self._unwrapped_tokenizer.encode(
+                    sample['reward_model']["ground_truth"], padding=False,
+                    add_special_tokens=False)
+            elif add_key == "tasks":
+                model_inputs["tasks"] = self._unwrapped_tokenizer.encode(
+                    sample['ability'], padding=False, add_special_tokens=False)
+
+        for key in ["input_ids", "attention_mask", "labels", "tasks"]:
+            model_inputs[key] = [model_inputs[key]]
+
+        return model_inputs
