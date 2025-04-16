@@ -72,7 +72,6 @@ reward_config:
 
 rl_config:
   blocking: false
-  experience_count: 2
   gamma: 1.0
   lam: 0.95
   adv_estimator: group_norm
@@ -116,6 +115,10 @@ generate_config:
   gpu_memory_utilization: 0.6
   enable_prefix_caching: false
   num_scheduler_steps: 1
+
+  # partial rollout参数
+  max_partial_times: 5
+  max_seq_len: 50
 
   offload_train_optimizer: true
   offload_train_grad: false
