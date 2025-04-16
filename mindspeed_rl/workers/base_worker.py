@@ -216,7 +216,7 @@ class BaseWorker(BaseRayWorker, ABC):
             if not index:  # 判断是否取出数据，未取出数据为-1
                 index = [-1] * experience_count
 
-            index = torch.tensor(index + ([-1]*(experience_count-len(index)))).cuda()
+            index = torch.tensor(index + ([-1] * (experience_count - len(index)))).cuda()
         else:
             index = torch.empty(experience_count, device=torch.cuda.current_device(), dtype=torch.int64)
 
@@ -233,6 +233,7 @@ class BaseWorker(BaseRayWorker, ABC):
         if index[0].item() == -1:
             return None, None
 
+        index_without_pad = []
         for key in experience_columns:
             if get_tensor_model_parallel_rank(self.parallel_state, use_vllm) == 0 and \
                     get_pipeline_model_parallel_rank(self.parallel_state, use_vllm) == 0:
@@ -287,11 +288,12 @@ class BaseWorker(BaseRayWorker, ABC):
                 batch_data[key].cuda(), get_pipeline_model_parallel_src_rank(self.parallel_state, use_vllm),
                 group=get_pipeline_model_parallel_group(self.parallel_state, use_vllm)
             )
-        index = index.cpu().numpy().tolist()[:batch_data_shape[0]]
-        return batch_data, index
+            if not index_without_pad:
+                index_without_pad = index.cpu().numpy().tolist()[:batch_data_shape[0]]
+        return batch_data, index_without_pad
 
-    def collect_transfer_dock_data(self, output, index, partial_rollout_index=None, use_vllm=False):
+    def collect_transfer_dock_data(self, output, index, use_vllm=False):
         if is_pipeline_last_stage(self.parallel_state, use_vllm) and get_tensor_model_parallel_rank(self.parallel_state,
                                                                                                     use_vllm) == 0:
             output = {key: value.cpu() if not isinstance(value, List) else value for key, value in output.items()}
-            self.td.put_experience.remote(data_dict=output, indexes=index, partial_rollout_indexes=partial_rollout_index)
+            self.td.put_experience.remote(data_dict=output, indexes=index)

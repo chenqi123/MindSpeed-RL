@@ -64,8 +64,8 @@ class ActorRolloutHybrid(ABC):
         self.inference_actor = inference_model
         self.sharding_manager = sharding_manager
 
-    def generate_sequences(self, prompts_list: List[List[int]], **kwargs) -> Tensor:
-        responses = self.inference_actor.generate_sequences(prompts_list, **kwargs)[0]
+    def generate_sequences(self, prompts_list: List[List[int]]) -> Tensor:
+        responses = self.inference_actor.generate_sequences(prompts_list)[0]
         return responses
 
     def compute_log_prob(self, data: Dict) -> Tensor:

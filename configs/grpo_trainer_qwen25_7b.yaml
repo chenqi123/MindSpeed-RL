@@ -35,7 +35,7 @@ megatron_training:
 
 actor_config:
   model: qwen25_7b
-  micro_batch_size: 1
+  micro_batch_size: 4
   tensor_model_parallel_size: 4
   pipeline_model_parallel_size: 1
   lr: 1e-7
@@ -98,7 +98,7 @@ rl_config:
 
 generate_config:
   # tokenizer相关配置
-  micro_batch_size: 1
+  micro_batch_size: 4
   trust_remote_code: true
 
   # 推理时的并行配置
@@ -111,10 +111,6 @@ generate_config:
   max_model_len: 4096
   dtype: "bfloat16"
   gpu_memory_utilization: 0.6
-
-  # partial rollout参数
-  max_partial_times: 5
-  max_seq_len: 50
 
   offload_train_optimizer: true
   offload_train_grad: true
