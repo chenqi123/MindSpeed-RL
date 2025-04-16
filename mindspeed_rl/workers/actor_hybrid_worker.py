@@ -163,7 +163,7 @@ class ActorHybridWorkerBase(BaseWorker):
         pad_token_id = self.tokenizer.pad if self.tokenizer.pad else self.tokenizer.eod
 
         start_time_defined = False
-        while self.all_consumed(experience_consumer_stage) > 0:
+        while self.all_consumed(experience_consumer_stage, use_vllm=True) > 0:
             batch_data, index = self.dispatch_transfer_dock_data(
                 experience_consumer_stage,
                 experience_colums,
@@ -214,6 +214,90 @@ class ActorHybridWorkerBase(BaseWorker):
                             cumulate=True
                         )
                 )
+        generate_end_time = time.time()
+        parallel_state = get_parallel_state()
+        use_vllm = True
+        if is_pipeline_last_stage(parallel_state, use_vllm) and get_tensor_model_parallel_rank(parallel_state, use_vllm) == 0:
+            ray.get(
+                    self.td.update_metrics.remote(
+                        "end_time/generate",
+                        value=[round(generate_end_time, 4)],
+                        cumulate=True
+                    )
+            )
+
+        self.sharding_manager.exit_infer_mode()
+
+    def async_generate_sequences(self):
+        self.sharding_manager.enter_infer_mode()
+
+        experience_consumer_stage = 'actor_rollout'
+        experience_colums = ['prompts', 'prompt_length']
+        experience_count = self.rl_config.experience_count_actor // self.generate_config.data_parallel_size
+
+        pad_token_id = self.tokenizer.pad if self.tokenizer.pad else self.tokenizer.eod
+
+        start_time_defined = False
+        while self.all_consumed(experience_consumer_stage, use_vllm=True) > 0:
+            batch_data, index = self.dispatch_transfer_dock_data(
+                experience_consumer_stage,
+                experience_colums,
+                experience_count,
+                n_samples_per_prompt=self.rl_config.n_samples_per_prompt,
+                tp_size=self.megatron_config.tensor_model_parallel_size,
+                use_vllm=True
+            )
+
+            if not start_time_defined:
+                start_time = time.time()
+                start_time_defined = True
+
+            if batch_data and index:
+                indexes = list(range(0, experience_count * self.rl_config.n_samples_per_prompt,
+                                        self.rl_config.n_samples_per_prompt))
+                prompts_data = batch_data['prompts'][indexes]
+                prompt_length_data = batch_data['prompt_length'][indexes]
+
+                # preprocess, remove padding
+                prompts = truncate_rows(prompts_data, prompt_length_data)
+                prompts_list = [prompt.numpy().tolist() for prompt in prompts]
+
+                # inference
+                self.actor_hybrid.inference_actor.init_cache_engine()
+                response_generator = self.actor_hybrid.generate_sequences(
+                        copy.deepcopy(prompts_list), 
+                        indexs=copy.deepcopy(index), 
+                        n_samples_per_prompt=self.rl_config.n_samples_per_prompt,
+                        async_engine=True,
+                    )
+
+                for samples, idx in response_generator:
+                    prompts, responses, log_probs = samples
+                    responses = remove_padding_and_split_to_list(responses, self.tokenizer.eod, pad_token_id)
+                    responses_length = [torch.tensor([len(response)]) for response in responses]
+
+                    input_ids_list = []
+                    for prompt, response in zip(prompts, responses):
+                        input_ids_list.append(torch.cat((prompt, response), dim=0))
+
+                    outputs = {
+                        'responses': responses,
+                        'input_ids': input_ids_list,
+                        'response_length': responses_length
+                    }
+
+                    self.collect_transfer_dock_data(outputs, [idx], self.rl_config.n_samples_per_prompt, use_vllm=True)
+
+                end_time = time.time()
+                ray.get(
+                        self.td.update_metrics.remote(
+                            "timing/rollout", 
+                            value=[round(end_time, 4), round(start_time, 4)],
+                            cumulate=True
+                        )
+                )
+                self.actor_hybrid.inference_actor.free_cache_engine()
+
         generate_end_time = time.time()
         parallel_state = get_parallel_state()
         use_vllm = True
