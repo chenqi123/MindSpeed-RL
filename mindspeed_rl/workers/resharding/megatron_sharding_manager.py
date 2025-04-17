@@ -21,13 +21,18 @@ Manager used to shard weight and offload/onload optimizer from training stage to
 from itertools import chain
 from collections import defaultdict
 
+import os
 import torch
-import torch.distributed
+import torch.distributed as dist
+import vllm.distributed.parallel_state as ps
+from mindspeed_rl.utils.loggers import Loggers
 
 from mindspeed_rl.workers.resharding.vllm_weight_container import MegatronStyleVllmWeightContainer
 from mindspeed_rl.workers.resharding.weight_adaptor import get_weight_adaptor
 
-
+logger = Loggers(
+    name="vllm_engine_inference",
+)
 class MegatronOffLoader:
     def __init__(self, megatron_model=None, optimizer=None, wrap_with_ddp=True):
         self.optimizer = optimizer
@@ -47,17 +52,28 @@ class MegatronOffLoader:
                 self.swap_tensors_to_device(buffer.grad_data, copy_data=False)
 
     def offload_optimizer(self):
-        for param_group in self.optimizer.optimizer.param_groups:
-            for param in param_group['params']:
-                param.data = param.data.to("cpu", non_blocking=False)
-        self.optimizer.optimizer.state = self._move_to_device(self.optimizer.optimizer.state, "cpu")
+        if hasattr(self.optimizer, "chained_optimizers"):
+            optimizers = self.optimizer.chained_optimizers
+        else:
+            optimizers = [self.optimizer]
+        for optimizer in optimizers:
+            for param_group in optimizer.optimizer.param_groups:
+                for param in param_group['params']:
+                    param.data = param.data.to("cpu", non_blocking=False)
+            optimizer.optimizer.state = self._move_to_device(optimizer.optimizer.state,
+                                                                  "cpu")
 
     def onload_optimizer(self):
-        for param_group in self.optimizer.optimizer.param_groups:
-            for param in param_group['params']:
-                param.data = param.data.to(torch.cuda.current_device(), non_blocking=False)
-        self.optimizer.optimizer.state = self._move_to_device(self.optimizer.optimizer.state,
-                                                              torch.cuda.current_device())
+        if hasattr(self.optimizer, "chained_optimizers"):
+            optimizers = self.optimizer.chained_optimizers
+        else:
+            optimizers = [self.optimizer]
+        for optimizer in optimizers:
+            for param_group in optimizer.optimizer.param_groups:
+                for param in param_group['params']:
+                    param.data = param.data.to(torch.cuda.current_device(), non_blocking=False)
+            optimizer.optimizer.state = self._move_to_device(optimizer.optimizer.state,
+                                                                  torch.cuda.current_device())
 
     def _move_to_device(self, data, device):
         if isinstance(data, defaultdict):
@@ -148,6 +164,7 @@ class MegatronShardingManager:
         weight_adaptor = get_weight_adaptor(self.inference_engine.model.__class__.__name__)
         self.weight_adaptor = weight_adaptor(model_config)
 
+        # vllm_weight_container 是实例化的Container，里面包含了memory buffer
         self.vllm_weight_container = MegatronStyleVllmWeightContainer(
             megatron_model=megatron_model,
             vllm_model=self.inference_engine.model,
@@ -165,7 +182,7 @@ class MegatronShardingManager:
         self.grad_offload = grad_offload
         self.train_param_offload = train_param_offload
         self.enable_validate = enable_validate
-        self.use_distributed_optimizer = self.optimizer.config.use_distributed_optimizer
+        # self.use_distributed_optimizer = self.optimizer.config.use_distributed_optimizer
         self.inference_engine.offload_model_weights()
         self.megatron_offloader = megatron_offloader
 
@@ -177,7 +194,10 @@ class MegatronShardingManager:
     def onload_infer_params(self):
         infer_weight_buffers = self.vllm_weight_container.weight_buffers
         for buffer in infer_weight_buffers:
+            print(f"==========buffer{buffer}")
             buffer.rebuild()
+            # buffer.onload()   # 为了打一个expert的补丁
+            # buffer.rebuild()
 
     def enter_infer_mode(self):
         """
@@ -196,14 +216,61 @@ class MegatronShardingManager:
         if self.train_param_offload:
             self.megatron_offloader.onload_param()
 
-        self.onload_infer_params()
+        print_memory("!!!===before onload_infer_params")
+        #allocated 1.6052 GB, reserved 1.6609 GB
 
-        infer_params = self.vllm_weight_container.get_infer_params()
+        # TODO： 暂时将权重转换删去
+        self.onload_infer_params()  # 将memory_buffer相关的，都onload到npu上去; 包括experts memory buffer，否则会broadcast失败
+        print_memory("!!!===after onload_infer_params")
+        #  allocated 7.2940 GB, reserved 7.3442 GB
+
+
+        infer_params = self.vllm_weight_container.get_infer_params() # 将训练态的权重转为推理态权重，这步返回转完的结果
+        print_memory("!!!===after get_infer_params")
+        #  allocated 7.2940 GB, reserved 7.3442 GB   no-offload
+        #  allocated 7.1183 GB, reserved 7.1765 GB   offload
+        
+        print("======weights has been transed")
 
         if self.train_param_offload:
             self.megatron_offloader.offload_param()
+        
+
+        # TODO：/home/z00804007/vllm/vllm-ascend/MindSpeed-RL/cli/infer_vllm.py  参考
+        
+        # ep_rank = ps._EP.rank_in_group
+        # load_path = "/home/z00804007/vllm/vllm-ascend/v3_weights-TP1PP1EP8-nomock/"
+        # weights_path = os.path.join(load_path, f"iter_0000001/mp_rank_00_{ep_rank:03}/model_optim_rng.pt")
+        # print(f"======!!!!!!weights_path: {weights_path}")
+        # # load_path 是训练权重的路径，直接给定
+        
+        # actor_weights = torch.load(weights_path)['model']
+
+        # actor_weights = replace_state_dict_name(
+        #     actor_weights, 
+        #     vllm_dict=self.inference_engine.model.state_dict(),
+        #     arch=self.inference_engine.model.__class__.__name__)
+        # logger.info("sync_model_weights")
+        # self.inference_engine.sync_model_weights(actor_weights, load_format='megatron')
 
         self.inference_engine.sync_model_weights(infer_params, load_format='megatron')
+
+        # TODO: 保存最后的resharding的权重，与推理的权重做对比
+        
+        # if(dist.get_rank()==0):
+        #     print("!!!!!!====== save weights to 0.pt")
+        #     vllm_weight_dict = self.inference_engine.model.state_dict()
+        #     torch.save(vllm_weight_dict, "resharding_0.pt")
+        # if(dist.get_rank()==1):
+        #     print("!!!!!!====== save weights to 1.pt")
+        #     vllm_weight_dict = self.inference_engine.model.state_dict()
+        #     torch.save(vllm_weight_dict, "resharding_1.pt")
+        # if(dist.get_rank()==2):
+        #     print("!!!!!!====== save weights to 2.pt")
+        #     vllm_weight_dict = self.inference_engine.model.state_dict()
+        #     torch.save(vllm_weight_dict, "resharding_2.pt")
+
+
         # torch.cuda.empty_cache()
 
     def exit_infer_mode(self):
@@ -272,3 +339,100 @@ class MegatronShardingManager:
             self.megatron_offloader.offload_grad()
         # torch.cuda.empty_cache()
 
+###############################################################
+###以下代码提交需要删去，是为了加载推理权重、验证精度用的。
+
+def replace_state_dict_name(state_dict, vllm_dict, arch=None):
+    params_mapping = [
+        # (megatron core gpt model name, vllm model name)
+        ("embedding.word_embeddings", "model.embed_tokens"),
+        ("self_attention.linear_qkv", "self_attn.qkv_proj"),
+        ("self_attention.linear_proj", "self_attn.o_proj"),
+        ("input_layernorm", "input_layernorm"),
+        ("pre_mlp_layernorm", "post_attention_layernorm"),
+        ("mlp.linear_fc1", "mlp.gate_up_proj"),
+        ("mlp.linear_fc2", "mlp.down_proj"),
+        ("decoder.final_layernorm", "model.norm"),
+        ("output_layer", "lm_head"),
+        # Deepseek add
+        ("self_attention.linear_qb", "self_attn.q_b_proj"),
+        ("self_attention.linear_kvb", "self_attn.kv_b_proj"),
+        ("mlp.router.weight", "mlp.gate.weight"),
+        ("mlp.router.expert_bias", "mlp.gate.e_score_correction_bias"),
+        ("mlp.shared_experts.linear_fc1", "mlp.shared_experts.gate_up_proj"),
+        ("mlp.shared_experts.linear_fc2", "mlp.shared_experts.down_proj"),
+        ("mlp.experts.weight1", "mlp.experts.w13_weight"),
+        ("mlp.experts.weight2", "mlp.experts.w2_weight"),
+        ("self_attention.q_layernorm", "self_attn.q_a_layernorm"),
+        ("self_attention.k_layernorm", "self_attn.kv_a_layernorm"),
+    ]
+
+
+    new_state_dict = {}
+    for name, loaded_weight in state_dict.items():
+        if "_extra_state" in name:
+            continue
+        if "Deepseek" in arch:
+            name = _replace_name_m2v_deepseek(name, params_mapping)
+        else:
+            name = _replace_name_m2v(name, params_mapping)
+
+        # the router bias in raw weight in fp32
+        if "e_score_correction_bias" in name:
+            loaded_weight = loaded_weight.to(vllm_dict[name].dtype)
+
+        # to adapter 'copy_' in megatron weight loader to save memory
+        if "mlp.experts" in name:
+            loaded_weight = loaded_weight.view(vllm_dict[name].shape)
+
+        new_state_dict[name] = loaded_weight
+    return new_state_dict
+
+
+def _replace_name_m2v(name, name_mapping):
+    """
+    Transfer state dict names from megatron to vllm.
+    """
+    for m_name, v_name in name_mapping:
+        if m_name not in name:
+            continue
+        if "layers" in name:  # deal with decoder layers
+            name = name.replace("decoder", "model")
+            name_list = name.split(".")
+            if "layer_norm_weight" in name_list or "layer_norm_bias" in name_list:
+                param_name_list = name_list[:3]
+                param_name_list.append(v_name)
+                param_name = ".".join(param_name_list)
+            else:
+                param_name_list = name_list[:3]
+                weight_or_bias = name_list[-1]
+                param_name_list.append(v_name)
+                param_name_list.append(weight_or_bias)
+                param_name = ".".join(param_name_list)
+            return param_name
+        else:
+            param_name = name.replace(m_name, v_name)
+            return param_name
+    return name
+
+
+def _replace_name_m2v_deepseek(name, name_mapping):
+    """
+    Transfer state dict names from megatron to vllm.
+    """
+    for m_name, v_name in name_mapping:
+        if m_name not in name:
+            continue
+        if "layers" in name:  # deal with decoder layers
+            name = name.replace("decoder", "model")
+        param_name = name.replace(m_name, v_name)
+        return param_name
+    return name
+
+def print_memory(content, condition=True):
+    if condition:
+        torch.cuda.empty_cache()
+        print(
+            f'{content}',
+            f'torch allocated {torch.cuda.memory_allocated() / 1e9:.4f} GB, '
+            f'reserved {torch.cuda.memory_reserved() / 1e9:.4f} GB')

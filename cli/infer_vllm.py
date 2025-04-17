@@ -100,6 +100,7 @@ def main():
         prompt_type_path=args.prompt_type_path,
         train_tensor_parallel_size=args.tensor_parallel_size,
         train_pipeline_parallel_size=1,
+        train_context_parallel_size=1,
         infer_tensor_parallel_size=args.tensor_parallel_size,
         infer_pipeline_parallel_size=1,
         max_num_seqs=1,
@@ -109,8 +110,8 @@ def main():
     )
 
     if args.load_format == "megatron":
-        tp_rank = ps._TP.rank_in_group
-        weights_path = os.path.join(args.load, f"iter_0000001/mp_rank_{tp_rank:02}/model_optim_rng.pt")
+        ep_rank = ps._EP.rank_in_group
+        weights_path = os.path.join(args.load, f"iter_0000001/mp_rank_00_{ep_rank:03}/model_optim_rng.pt")
         
         actor_weights = torch.load(weights_path)['model']
         actor_weights = replace_state_dict_name(
