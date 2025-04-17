@@ -117,7 +117,6 @@ class ActorHybridWorker(BaseWorker):
         experience_colums = ['responses', 'advantages', 'old_log_prob',
                              'ref_log_prob', 'input_ids', 'response_length', 'prompt_length']
         experience_count = self.megatron_config.global_batch_size // self.rl_config.n_samples_per_prompt // self.parallel_state.get_data_parallel_world_size()
-        self.iteration += 1
 
         #get lr
         learning_rate = None
@@ -148,6 +147,8 @@ class ActorHybridWorker(BaseWorker):
                             cumulate=True
                         )
                     )
+
+        self.iteration += 1
 
     def save_ckpt(self, iteration: int):
         self.save_checkpoint(iteration, self.model, self.optimizer, self.opt_param_scheduler,
