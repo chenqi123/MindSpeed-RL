@@ -231,7 +231,7 @@ class VLLMInferEngine(BaseInferEngine):
 
     def sync_model_weights(self, params, load_format='megatron'):
         infer_parallel_config = InferParallelConfig(self.infer_tensor_parallel_size, self.infer_pipeline_parallel_size,
-                                                    self.infer_expert_parallel_size, self.infer_context_parallel_size)
+                                                    self.infer_expert_parallel_size*self.infer_tensor_parallel_size, self.infer_context_parallel_size)
         load_megatron_weights(params,
                               self.model,
                               infer_parallel_config,

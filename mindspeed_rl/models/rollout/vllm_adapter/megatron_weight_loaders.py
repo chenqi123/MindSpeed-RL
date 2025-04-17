@@ -89,6 +89,7 @@ def deepseek_megatron_weight_loader(actor_weights: Dict, vllm_model: nn.Module,
         if name not in params_dict.keys():
             raise ValueError(f"unexpected key {name} in deepseek_megatron_weight_loader")
         if "mlp.experts.w13_weight" in name:
+            # TODO: 可能又一定的问题，比较简单粗暴，直接与infer_paralle_config.infer_expert_parallel_size挂钩
             loaded_weight.copy_(loaded_weight.view(hf_config.n_routed_experts // infer_paralle_config.infer_expert_parallel_size, hf_config.hidden_size, -1).transpose(2, 1).contiguous())
         if "mlp.experts.w2_weight" in name:
             loaded_weight.copy_(loaded_weight.view(hf_config.n_routed_experts // infer_paralle_config.infer_expert_parallel_size, -1, hf_config.hidden_size).transpose(2, 1).contiguous())
@@ -176,7 +177,9 @@ def parallel_weight_loader(self, param: torch.Tensor, loaded_weight: torch.Tenso
 MODEL_MEGATRON_WEIGHT_LOADER_REGISTRY = {
     "LlamaForCausalLM": llama_megatron_core_weight_loader,
     "Qwen2ForCausalLM": qwen_megatron_weight_loader,
-    "DeepseekV3ForCausalLM": deepseek_megatron_weight_loader
+    "DeepseekV3ForCausalLM": deepseek_megatron_weight_loader,
+    "DeepseekV2ForCausalLM": deepseek_megatron_weight_loader,
+    "CustomDeepseekV2ForCausalLM": deepseek_megatron_weight_loader,
 }
 
 
