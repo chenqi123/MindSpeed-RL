@@ -10,9 +10,11 @@ mkdir logs
 NNODES=2
 # 每个节点有多少张卡
 NPUS_PER_NODE=8
+# 获取节点ip地址
+LOCAL_IP=$(ifconfig | grep inet | grep -v inet6 | grep -v 'inet 127.' | grep -v '172.' | grep -v 'inet 192.168' | head -n 1 | awk '{print $2}')
 
 # 主节点启动
-ray start --head --port 6344 --dashboard-host=0.0.0.0 --dashboard-port=8260 --resources='{"NPU": '$NPUS_PER_NODE'}'
+ray start --head --port 6344 --dashboard-host=0.0.0.0 --dashboard-port=8260 --resources='{"NPU": '$NPUS_PER_NODE', "ip_${LOCAL_IP}": 1}'
 
 while true; do
     ray_status_output=$(ray status)

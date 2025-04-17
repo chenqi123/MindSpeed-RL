@@ -9,7 +9,7 @@ from torch.utils.data import DataLoader
 from mindspeed_rl.utils.tokenizer import BaseTokenizer
 from mindspeed_rl.workers.rule_reward import RuleReward
 from mindspeed_rl.trainer.base import RayBaseTrainer
-from mindspeed_rl.trainer.utils.transfer_dock import GRPOTransferDock
+from mindspeed_rl.trainer.utils.transfer_dock import GRPOTransferDock, GRPOTransferDockClient
 from mindspeed_rl.trainer.utils.compute_utils import compute_advantage, compute_grpo_data_metrics
 from mindspeed_rl.workers.scheduler.launcher import RayActorGroup
 from mindspeed_rl.utils.loggers import Loggers
@@ -85,19 +85,46 @@ class RayGRPOTrainer(RayBaseTrainer):
         )
 
         self.transfer_dock = None
+        self.td_clients = []
         self.metrics = Metric()
         self.transfer_dock_init()
         self.kwargs = kwargs
 
+    def set_transfer_dock_client(self, worker, client_count):
+        actor_count = len(worker.actor_handlers)
+        slice_size = actor_count // client_count + 1
+        for loop in range(actor_count):
+            ray.get(worker.actor_handlers[loop].init_transfer_dock.remote(
+                self.td_clients[(loop + client_count) % client_count]))
+
     def transfer_dock_init(self):
-        self.transfer_dock = GRPOTransferDock.remote(self.global_batch_size, self.metrics, addition_columns=self.dataset_additional_keys)
-        self.actor_worker.sync_init_transfer_dock(self.transfer_dock)
-        self.ref_worker.sync_init_transfer_dock(self.transfer_dock)
+        self.transfer_dock = GRPOTransferDock.remote(self.global_batch_size,
+                                                     self.metrics,
+                                                     addition_columns=self.dataset_additional_keys)
+        res_name = ray.get(self.transfer_dock.get_local_special_resource.remote())
+        if res_name is None:
+            raise ValueError('No special resource found for transfer dock')
+
+        print(f"get transfer_dock node resource: {res_name}")
+        client_count = 16
+        for loop in range(client_count):
+            ref = GRPOTransferDockClient.options(
+                resources={res_name: 1},
+                num_cpus=4,
+                max_concurrency=64
+            ).remote(self.transfer_dock)
+            print(f"GRPOTransferDockClient loop: {loop}, td: {ref}")
+            self.td_clients.append(ref)
+
+        self.set_transfer_dock_client(self.actor_worker, client_count)
+        self.set_transfer_dock_client(self.ref_worker, client_count)
+        loop = client_count
         for reward in self.reward_list:
             if hasattr(reward, 'sync_init_transfer_dock'):
-                reward.sync_init_transfer_dock(self.transfer_dock)
+                self.set_transfer_dock_client(reward, client_count)
             else:
-                reward.init_transfer_dock.remote(self.transfer_dock)
+                reward.init_transfer_dock.remote(self.td_clients[loop % client_count])
+                loop += 1
 
     def fit(self, data_loader: DataLoader):
         """

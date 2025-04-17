@@ -458,6 +458,13 @@ class GRPOTransferDock(TransferDock):
         """
         return self.experience_consumer_status
 
+    def get_local_special_resource(self):
+        res = ray.available_resources()
+        for k, v in res.items():
+            if k.startswith("ip_"):
+                return k
+        return None
+
 
 def trans_experience_to_output(
         experience: List[List[List[Tensor]]],
@@ -589,3 +596,43 @@ def pad_multiples(data_list: List[Tensor], pad_id: Union[float, int], multiple: 
     target_len = ((max_len + multiple - 1) // multiple) * multiple
     padded = F.pad(padded, (0, target_len - max_len), value=pad_id)
     return padded
+
+
+@ray.remote
+class GRPOTransferDockClient:
+    def __init__(self, td):
+        self.td = td
+
+    def get_experience(
+            self,
+            consumer: str,
+            experience_columns: List[str],
+            experience_count: int = None,
+            indexes: List[int] = None,
+            pad_id: int = None,
+            multiple: int = 1,
+    ):
+        return ray.get(self.td.get_experience.remote(
+            consumer, experience_columns, experience_count, indexes, pad_id, multiple))
+
+    def put_experience(
+            self,
+            data_dict: Dict[str, Union[Tensor, List[Tensor]]],
+            indexes: List[int] = None,
+            num_responses: int = 1,):
+        return ray.get(self.td.put_experience.remote(data_dict, indexes, num_responses))
+
+    def get_metrics(self):
+        return ray.get(self.td.get_metrics.remote())
+
+    def update_metrics(self, key="", value=None, cumulate=False):
+        return ray.get(self.td.update_metrics.remote(key, value, cumulate))
+
+    def all_consumed(self, consumer: str):
+        return ray.get(self.td.all_consumed.remote(consumer))
+
+    def clear(self):
+        return ray.get(self.td.clear.remote())
+
+    def get_consumer_status(self):
+        return ray.get(self.td.get_consumer_status.remote())
