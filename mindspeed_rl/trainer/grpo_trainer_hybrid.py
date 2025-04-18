@@ -14,7 +14,7 @@ from mindspeed_rl.trainer.utils.compute_utils import compute_advantage, compute_
 from mindspeed_rl.workers.scheduler.launcher import RayActorGroup
 from mindspeed_rl.utils.loggers import Loggers
 from mindspeed_rl.utils.metrics import Metric
-from mindspeed_rl.utils.utils import metrics_post_processing, compute_tps, metrics_sort
+from mindspeed_rl.utils.utils import metrics_post_processing, compute_tps, metrics_sort, get_least_common_multiple
 
 
 class RayGRPOTrainer(RayBaseTrainer):
@@ -175,12 +175,15 @@ class RayGRPOTrainer(RayBaseTrainer):
         logger.info('after grpo training is done')
 
     def compute_advantage(self, blocking=False):
+        experience_count = get_least_common_multiple(self.micro_batch_size,
+                                                     self.n_samples_per_prompt)
+
         compute_advantage_ref = compute_advantage.options(num_cpus=self.num_cpus_for_local_task).remote(
             self.transfer_dock,
             self.gamma,
             self.lam,
             adv_estimator=self.adv_estimator,
-            experience_count=self.micro_batch_size,
+            experience_count=experience_count,
             tokenizer=self.tokenizer,
         )
         if blocking:
