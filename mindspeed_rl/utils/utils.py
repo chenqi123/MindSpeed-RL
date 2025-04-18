@@ -4,9 +4,10 @@
 import os
 import sys
 
+import bisect
 import time
 import random
-from typing import Dict, List
+from typing import Dict, List, Sequence
 
 import omegaconf
 import numpy as np
@@ -31,6 +32,15 @@ def generate_position_ids(input_ids: Tensor):
         position_ids_list.append(position_ids)
     return position_ids_list
 
+def generate_position_ids_packed(knapsack: List, pad_length: int):
+    position_ids = []
+    for i, length in enumerate(knapsack):
+        if i < len(knapsack) - 1:
+            position_ids += list(range(length))
+        else:
+            position_ids += list(range(length + pad_length))
+    return position_ids
+    
 
 def generate_mask(data_pad: Tensor, seq_lengths: Tensor):
     seq_masks = []
@@ -44,6 +54,18 @@ def generate_mask(data_pad: Tensor, seq_lengths: Tensor):
         seq_masks.append(seq_mask.numpy().tolist())
     return torch.tensor(seq_masks, dtype=torch.int64)
 
+def generate_mask_packed(knapsack: List, pad_length: int, seq_length: int):
+    attention_mask = torch.tril(torch.ones(seq_length, seq_length))
+    count = 0
+    for i, length in enumerate(knapsack):
+        if i < len(knapsack) - 1:
+            attention_mask[count + length:, count:count + length] = 0
+            count += length
+        else:
+            if pad_length > 0:
+                attention_mask[count + length:, count + length:] = 0
+    attention_mask = (attention_mask < 0.5).view(1, seq_length, seq_length)
+    return attention_mask.tolist()
 
 def get_tune_attention_mask(attention_mask_1d, reset_attention_mask=True, tokenizer_padding_side="right"):
     """
@@ -275,3 +297,35 @@ def parse_args_from_config(config):
             continue
         else:
             sys.argv.append(f"--{key.replace('_', '-')}={value}")
+            
+
+def search_for_fit(numbers: Sequence[int], capacity: int) -> int:
+    r"""
+    Finds the index of largest number that fits into the knapsack with the given capacity.
+    """
+    index = bisect.bisect(numbers, capacity)
+    return -1 if index == 0 else (index - 1)
+
+
+def greedy_knapsack(numbers: List[int], capacity: int) -> List[List[int]]:
+    r"""
+    An efficient greedy algorithm with binary search for the knapsack problem.
+    """
+    numbers.sort()  # sort numbers in ascending order for binary search
+    knapsacks = []
+
+    while numbers:
+        current_knapsack = []
+        remaining_capacity = capacity
+
+        while True:
+            index = search_for_fit(numbers, remaining_capacity)
+            if index == -1:
+                break  # no more numbers fit in this knapsack
+
+            remaining_capacity -= numbers[index]  # update the remaining capacity
+            current_knapsack.append(numbers.pop(index))  # add the number to knapsack
+
+        knapsacks.append(current_knapsack)
+
+    return knapsacks
