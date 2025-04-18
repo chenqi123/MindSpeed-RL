@@ -241,7 +241,7 @@ class BaseWorker(BaseRayWorker, ABC):
                 batch_data_shape = torch.tensor(batch_data[key].shape,
                                                 dtype=torch.int64, device=torch.cuda.current_device())
 
-                if batch_data[key].dtype == torch.int64:
+                if batch_data[key].dtype == torch.int32:
                     batch_data_dtype = torch.tensor(1,
                                                     dtype=torch.int64, device=torch.cuda.current_device())
                 else:
@@ -274,7 +274,7 @@ class BaseWorker(BaseRayWorker, ABC):
                 if batch_data_dtype == 1:
                     batch_data[key] = torch.empty(batch_data_shape[0], batch_data_shape[1],
                                                   device=torch.cuda.current_device(),
-                                                  dtype=torch.int64)
+                                                  dtype=torch.int32)
                 else:
                     batch_data[key] = torch.empty(batch_data_shape[0], batch_data_shape[1],
                                                   device=torch.cuda.current_device(),
