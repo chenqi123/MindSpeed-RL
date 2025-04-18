@@ -405,13 +405,11 @@ class GRPOTransferDock(TransferDock):
     def put_experience(
         self,
         data_dict: Dict[str, Union[Tensor, List[Tensor]]],
-        indexes: List[int] = None,
-        partial_rollout_indexes=None,
+        indexes: List[int] = None
     ):
         """Put data into specified columns and rows.
 
         Args:
-            partial_rollout_indexes: Partial rollout responses indexes.
             data_dict: Data dict to put in GRPOTransferDock.
             indexes: Rows to put data in.
 
