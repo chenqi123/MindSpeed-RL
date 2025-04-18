@@ -45,6 +45,7 @@ class RLConfig(BaseConfig):
     wandb_exp_name: The wandb experiment name. If use_wandb is True, you need to set the wandb experiment name (default: "")
     wandb_save_dir: Path to save the wandb results locally. (default: "")
     blocking: Whether to enable blocking mode (default: False)
+    async_engine: Whether to enable the asynchronous generate process, which means that sample completed first will come out first.  (default: False)
     num_cpus_for_local_task: Number of CPUs for local ray task (default: 1)
     num_cpus_for_placement_group: Number of CPUs for ray worker placement group
     # Default values can still be defined if no config is provided
@@ -76,7 +77,8 @@ class RLConfig(BaseConfig):
         self.verifier_weight = [1.0, ]
         self.verifier_parallel = 1
         self.verifier_timeout = 30
-
+        
+        self.async_engine = False
         self.experience_count = 1
         self.experience_count_actor = None
         self.experience_count_reward = None

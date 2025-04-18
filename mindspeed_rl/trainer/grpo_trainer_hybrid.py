@@ -146,7 +146,10 @@ class RayGRPOTrainer(RayBaseTrainer):
 
             with Timer(name='iteration', logger=None) as all_timer:
                 # generate sequences
-                self.actor_worker.generate_sequences(blocking=self.blocking)
+                if self.async_engine:
+                    self.actor_worker.async_generate_sequences(blocking=self.blocking)
+                else:
+                    self.actor_worker.generate_sequences(blocking=self.blocking)
 
                 # compute rm scores.
                 for reward_worker in self.reward_list:

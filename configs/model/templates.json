@@ -133,6 +133,33 @@
     "replace_eos": true
   },
   {
+    "name": "qwq",
+    "format_user": {
+      "slots": [
+        "<|im_start|>user\n{{content}}<|im_end|>\n<|im_start|>assistant\n<think>\n"
+      ]
+    },
+    "format_system": {
+      "slots": [
+        "<|im_start|>system\n{{content}}<|im_end|>\n"
+      ]
+    },
+    "format_observation": {
+      "slots": [
+        "<|im_start|>tool\n{{content}}<|im_end|>\n<|im_start|>assistant\n<think>\n"
+      ]
+    },
+    "format_separator": {
+      "slots": [
+        "\n"
+      ]
+    },
+    "stop_words": [
+      "<|im_end|>"
+    ],
+    "replace_eos": true
+  },
+  {
     "name": "llama3",
     "format_user": {
       "slots": [
