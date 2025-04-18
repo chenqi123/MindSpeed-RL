@@ -35,7 +35,7 @@ megatron_training:
 
 actor_config:
   model: qwen25_7b
-  micro_batch_size: 4
+  micro_batch_size: 1
   tensor_model_parallel_size: 4
   pipeline_model_parallel_size: 1
   lr: 1e-7
@@ -98,7 +98,7 @@ rl_config:
 
 generate_config:
   # tokenizer相关配置
-  micro_batch_size: 4
+  micro_batch_size: 1
   trust_remote_code: true
 
   # 推理时的并行配置
