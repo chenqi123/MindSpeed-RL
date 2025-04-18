@@ -6,6 +6,7 @@ import torch
 from torch import Tensor
 
 from mindspeed_rl.models.base.base_training_engine import BaseTrainingEngine
+from mindspeed_rl.utils.utils import mstx_timer_decorator
 
 
 class Actor(BaseTrainingEngine):
@@ -52,6 +53,7 @@ class Actor(BaseTrainingEngine):
             forward_backward_func=forward_backward_func,
             **kwargs)
 
+    @mstx_timer_decorator
     def get_loss_meta_func(self):
         meta_info = {}
         if self.clip_ratio is not None:
@@ -62,12 +64,15 @@ class Actor(BaseTrainingEngine):
             meta_info["kl_ctrl"] = self.kl_ctrl
         return meta_info
 
+    @mstx_timer_decorator
     def post_process_forward_backward_output(self, output: torch.Tensor,
                                              batch: Dict[str, torch.Tensor]) -> (Tensor, Dict):
         return output, batch
 
+    @mstx_timer_decorator
     def compute_log_prob(self, data: Dict) -> (Tensor, Dict):
         return super().forward(data)
 
+    @mstx_timer_decorator
     def update_actor(self, data: Dict, kl_ctrl=None) -> Dict[str, torch.Tensor]:
         return super().update(data, kl_ctrl)

@@ -23,6 +23,7 @@ from mindspeed_rl.utils.utils import parse_args_from_config
 from mindspeed_rl.config_cls.megatron_config import MegatronConfig
 from mindspeed_rl.config_cls.rl_config import RLConfig
 from mindspeed_rl.config_cls.generate_config import GenerateConfig
+from mindspeed_rl.config_cls.profiler_config import ProfilerConfig
 from mindspeed_rl.datasets.prompt_dataset import PromptDataset
 from mindspeed_rl.datasets.dataloader import PromptDataLoader
 from mindspeed_rl.workers.rule_reward import RuleReward
@@ -38,7 +39,7 @@ logger = Loggers("grpo_train")
 
 @ray.remote
 def train(config):
-    actor_config, ref_config, reward_config, rl_config, generate_config = parse_training_config(config)
+    actor_config, ref_config, reward_config, rl_config, generate_config, profiler_config = parse_training_config(config)
 
     tokenizer = get_tokenizer(tokenizer_model=actor_config.tokenizer_name_or_path,
                               prompt_type=actor_config.prompt_type, prompt_type_path=actor_config.prompt_type_path)
@@ -51,6 +52,8 @@ def train(config):
         megatron_config=actor_config,
         rl_config=rl_config,
         generate_config=generate_config,
+        profiler_config=profiler_config["actor"],
+        mstx_config=profiler_config["mstx"],
         model_provider=gpt_model_provider,
         tokenizer=tokenizer,
         initialize_func=initialize_megatron,
@@ -63,6 +66,8 @@ def train(config):
         placement_group=None,
         megatron_config=ref_config,
         rl_config=rl_config,
+        profiler_config=profiler_config["reference"],
+        mstx_config=profiler_config["mstx"],
         model_provider=gpt_model_provider,
         tokenizer=tokenizer,
         initialize_func=initialize_megatron,
@@ -78,6 +83,8 @@ def train(config):
             placement_group=None,
             megatron_config=reward_config,
             rl_config=rl_config,
+            profiler_config=profiler_config["reward"],
+            mstx_config=profiler_config["mstx"],
             model_provider=rm_model_provider,
             tokenizer=tokenizer,
             initialize_func=initialize_megatron,
@@ -89,7 +96,7 @@ def train(config):
 
     if rl_config.rule_reward:
         rule_reward = RuleReward.options(num_cpus=rl_config.num_cpus_for_local_task).remote()
-        rule_reward.initialize.remote(reward_config, rl_config, tokenizer)
+        rule_reward.initialize.remote(reward_config, rl_config, tokenizer, profiler_config["mstx"])
         reward_list.append(rule_reward)
 
     train_ds, _, _ = build_train_valid_test_datasets(
@@ -129,6 +136,7 @@ def train(config):
         train_iters=actor_config.train_iters,
         save_interval=actor_config.save_interval,
         dataset_additional_keys=actor_config.dataset_additional_keys,
+        profiler_config = profiler_config["trainer"],
         **rl_config.dict()
     )
 
@@ -154,7 +162,18 @@ def parse_training_config(config: Dict):
 
     validate_rl_args(actor_config, ref_config, reward_config, rl_config, generate_config)
 
-    return actor_config, ref_config, reward_config, rl_config, generate_config
+    profiler_config_dict = {}
+    profiler_config_dict.update(
+        {
+            "trainer": ProfilerConfig(config.get("profiler_config").get("trainer")),
+            "actor": ProfilerConfig(config.get("profiler_config").get("actor")),
+            "reference": ProfilerConfig(config.get("profiler_config").get("reference")),
+            "reward": ProfilerConfig(config.get("profiler_config").get("reward")),
+            "mstx": ProfilerConfig(config.get("profiler_config").get("mstx")),
+        }
+    )
+
+    return actor_config, ref_config, reward_config, rl_config, generate_config, profiler_config_dict
 
 
 def get_megatron_module():

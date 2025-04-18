@@ -9,12 +9,15 @@ import torch
 from mindspeed_rl.config_cls.megatron_config import MegatronConfig
 from mindspeed_rl.config_cls.rl_config import RLConfig
 from mindspeed_rl.config_cls.generate_config import GenerateConfig
+from mindspeed_rl.config_cls.profiler_config import ProfilerConfig   
 from mindspeed_rl.models.reference import Reference
 from mindspeed_rl.utils.pad_process import truncate_rows
 from mindspeed_rl.utils.tokenizer import BaseTokenizer
 from mindspeed_rl.workers.base_worker import BaseWorker
 from mindspeed_rl.utils.compute import get_parallel_state
 from mindspeed_rl.trainer.utils.parallel_state import is_pipeline_last_stage, get_tensor_model_parallel_rank
+from mindspeed_rl.utils.utils import get_rl_profiler, get_mstx_profiler
+from mindspeed_rl.utils.utils import mstx_timer_decorator
 
 
 @ray.remote(resources={"NPU": 0.3})
@@ -38,6 +41,8 @@ class ReferenceWorker(BaseWorker):
             megatron_config: MegatronConfig,
             rl_config: RLConfig,
             generate_config: GenerateConfig,
+            profiler_config: ProfilerConfig,
+            mstx_config: ProfilerConfig,
             model_provider: Callable,
             initialize_func: Callable,
             tokenizer: BaseTokenizer = None,
@@ -48,6 +53,7 @@ class ReferenceWorker(BaseWorker):
             megatron_config,
             rl_config,
             generate_config,
+            profiler_config,
             model_provider=model_provider,
             initialize_func=initialize_func,
             tokenizer=tokenizer,
@@ -55,6 +61,10 @@ class ReferenceWorker(BaseWorker):
             **kwargs
         )
         self.reference = None
+        self.prof_itreation = 0
+        self.mstx_prof = get_mstx_profiler(mstx_config, "reference_worker_mstx")
+        if self.mstx_prof:
+            self.mstx_prof.start()
 
     def initialize(self):
         self.setup_distributed_rank()
@@ -82,11 +92,16 @@ class ReferenceWorker(BaseWorker):
     def init_transfer_dock(self, td):
         self.td = td
 
+    @mstx_timer_decorator
     def compute_log_prob(self):
         experience_consumer_stage = 'ref_log_prob'
         experience_columns = ['input_ids', 'responses', 'response_length', 'prompt_length']
         experience_count = self.rl_config.experience_count_ref // self.parallel_state.get_data_parallel_world_size()
 
+        if self.prof_itreation == self.profiler_config.profile_iteration:
+            self.prof = get_rl_profiler(self.profiler_config, "reference_worker")
+            if self.prof:
+                self.prof.start()
         start_time_defined = False
         while self.all_consumed(experience_consumer_stage) > 0:
             batch_data, index = self.dispatch_transfer_dock_data(experience_consumer_stage, experience_columns,
@@ -120,6 +135,9 @@ class ReferenceWorker(BaseWorker):
                             cumulate=True
                         )
                     )
+                if self.prof_itreation == self.profiler_config.profile_iteration and self.prof:
+                    self.prof.step()
+
         parallel_state = get_parallel_state()
         use_vllm = False
         if is_pipeline_last_stage(parallel_state, use_vllm) and get_tensor_model_parallel_rank(parallel_state, use_vllm) == 0:
@@ -130,4 +148,7 @@ class ReferenceWorker(BaseWorker):
                         value=[round(ref_end_time, 4)]
                     )
             )
+        if self.mstx_prof:
+            self.mstx_prof.step()
         self.empty_cache()
+        self.prof_itreation += 1

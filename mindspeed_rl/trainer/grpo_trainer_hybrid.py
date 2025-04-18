@@ -9,12 +9,13 @@ from torch.utils.data import DataLoader
 from mindspeed_rl.utils.tokenizer import BaseTokenizer
 from mindspeed_rl.workers.rule_reward import RuleReward
 from mindspeed_rl.trainer.base import RayBaseTrainer
+from mindspeed_rl.config_cls.profiler_config import ProfilerConfig
 from mindspeed_rl.trainer.utils.transfer_dock import GRPOTransferDock
 from mindspeed_rl.trainer.utils.compute_utils import compute_advantage, compute_grpo_data_metrics
 from mindspeed_rl.workers.scheduler.launcher import RayActorGroup
 from mindspeed_rl.utils.loggers import Loggers
 from mindspeed_rl.utils.metrics import Metric
-from mindspeed_rl.utils.utils import metrics_post_processing, compute_tps, metrics_sort
+from mindspeed_rl.utils.utils import metrics_post_processing, compute_tps, metrics_sort, get_rl_profiler
 
 
 class RayGRPOTrainer(RayBaseTrainer):
@@ -61,6 +62,7 @@ class RayGRPOTrainer(RayBaseTrainer):
             dataset_additional_keys: List[str] = None,
             blocking: bool = False,
             num_cpus_for_local_task: int = 1,
+            profiler_config: ProfilerConfig = None,  
             **kwargs
     ):
         super().__init__(
@@ -87,6 +89,9 @@ class RayGRPOTrainer(RayBaseTrainer):
         self.transfer_dock = None
         self.metrics = Metric()
         self.transfer_dock_init()
+        self.prof_config = profiler_config
+        self.prof = get_rl_profiler(self.prof_config, "trainer")
+        self.prof_iteration = 0
         self.kwargs = kwargs
 
     def transfer_dock_init(self):
@@ -116,6 +121,9 @@ class RayGRPOTrainer(RayBaseTrainer):
             logger.info('async start grpo training at iteration: {}/{} ...'.format(iteration, self.train_iters))
 
         while iteration < self.train_iters:
+
+            if self.prof and self.prof_iteration == self.prof_config.profile_iteration:
+                self.prof.start()
 
             batch = next(data_iters)
             prompts = batch['prompts']
@@ -185,6 +193,11 @@ class RayGRPOTrainer(RayBaseTrainer):
             metrics.update(value=metrics_result)
             metrics.update(value=grpo_data_metrics)
             metrics.update("tokens/p/s", tps)
+
+            if self.prof and self.prof_iteration == self.prof_config.profile_iteration:
+                self.prof.step()
+
+            self.prof_iteration += 1
             iteration += 1
             logger.info(metrics.metric, iteration, self.train_iters)
             if self.tensorboard is not None:

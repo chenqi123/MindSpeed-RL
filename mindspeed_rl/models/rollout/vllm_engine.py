@@ -11,6 +11,7 @@ import torch
 import torch.distributed
 from torch.nn.utils.rnn import pad_sequence
 from transformers import AutoConfig
+from mindspeed_rl.utils.utils import mstx_timer_decorator
 
 
 def dummy_compile(*compile_args, **compile_kwargs):
@@ -237,6 +238,7 @@ class VLLMInferEngine(BaseInferEngine):
                 mla.w_vc = None
 
     @torch.no_grad()
+    @mstx_timer_decorator
     def generate_sequences(self, idx_list, **kwargs):
         self.init_cache_engine()
         with self.update_sampling_params(**kwargs):
