@@ -106,6 +106,7 @@ class IntegratedWorker(ActorHybridWorkerBase, ReferenceWorkerBase, RewardWorkerB
             self.actor_hybrid.train_actor.micro_batch_size = update_mbs
             args.micro_batch_size = update_mbs
 
+        print("Actor Hybrid Worker Update Start!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!")
         ActorHybridWorkerBase.update(self, kl_ctrl)
 
         args.micro_batch_size = mbs
