@@ -560,14 +560,22 @@ def trans_input_to_experience(experience_dict: Dict[str, Union[Tensor, List[Tens
                     f"value must divide num_responses, but got value: {len(value)}, num_responses: {num_responses}"
                 )
             if isinstance(value, Tensor):
+                if value.dtype == torch.int64:
+                    value = value.to(torch.int32)
                 value = value.reshape(len(value) // num_responses, num_responses, value.shape[1])
                 slices = torch.unbind(value, dim=0)
                 value = [[t.detach().clone() for t in torch.unbind(t_slice, dim=0)] for t_slice in slices]
             elif isinstance(value, List):
-                value = [
-                    [v.detach().clone() for v in value[i: i + num_responses]]
-                    for i in range(0, len(value), num_responses)
-                ]
+                value_new = []
+                for i in range(0, len(value), num_responses):
+                    value_inner = []
+                    for v in value[i: i + num_responses]:
+                        if v.dtype == torch.int64:
+                            v = v.to(torch.int32)
+                        value_inner.append(v.detach().clone())
+                    value_new.append(value_inner)
+                value = value_new
+
             experience_list.append(value)
 
     return experience_columns, experience_list
