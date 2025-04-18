@@ -115,8 +115,10 @@ class ActorHybridWorkerBase(BaseWorker):
         self.args.curr_iteration = self.iteration
 
         experience_consumer_stage = 'actor_train'
+
         experience_columns = ['responses', 'advantages', 'old_log_prob',
                              'ref_log_prob', 'input_ids', 'response_length', 'prompt_length']
+        
         experience_count = self.megatron_config.global_batch_size // self.parallel_state.get_data_parallel_world_size()
 
         #get lr
@@ -126,16 +128,19 @@ class ActorHybridWorkerBase(BaseWorker):
         ray.get(self.td.update_metrics.remote(key='grpo/lr', value=learning_rate)) 
 
         start_time_defined = False
+
         while self.all_consumed(experience_consumer_stage) > 0:
             batch_data, index = self.dispatch_transfer_dock_data(experience_consumer_stage,
                                                                  experience_columns,
                                                                  experience_count,
-                                                                 self.megatron_config.tensor_model_parallel_size)
+                                                                 self.megatron_config.tensor_model_parallel_size,
+                                                                 get_n_samples=False)
             if not start_time_defined:
                 start_time = time.time()
                 start_time_defined = True
             if batch_data and index:
                 metrics = self.actor_hybrid.update_actor(batch_data, kl_ctrl)
+
                 # self.empty_cache()
                 self.args.consumed_train_samples += self.megatron_config.global_batch_size // self.rl_config.n_samples_per_prompt
                 self.num_floating_point_operations_so_far += num_floating_point_operations(self.args,
@@ -149,7 +154,6 @@ class ActorHybridWorkerBase(BaseWorker):
                             cumulate=True
                         )
                     )
-
         self.iteration += 1
         self.sharding_manager.exit_train_mode()
 
@@ -187,19 +191,8 @@ class ActorHybridWorkerBase(BaseWorker):
                 prompts = truncate_rows(prompts_data, prompt_length_data)
                 prompts_list = [prompt.numpy().tolist() for prompt in prompts]
 
-                # inference
-                if self.generate_config.enable_partial_rollout:
-                    responses = self.actor_hybrid.generate_sequences(copy.deepcopy(prompts_list),
-                        max_tokens=self.generate_config.max_seq_len // self.generate_config.max_partial_times
-                    )
-                else:
-                    responses = self.actor_hybrid.generate_sequences(copy.deepcopy(prompts_list))
-
-                partial_rollout_indexes = []
-                if self.generate_config.enable_partial_rollout:
-                    for idx, response in enumerate(responses):
-                        if response[-1] != self.tokenizer.eod:
-                            partial_rollout_indexes.append(idx)
+                responses_pad_right = self.actor_hybrid.generate_sequences(copy.deepcopy(prompts_list))
+                responses = remove_padding_and_split_to_list(responses_pad_right, self.tokenizer.eod, pad_token_id)
 
                 responses_length = [torch.tensor([len(response)]) for response in responses]
                 # copy prompts (from 1 to n_samples_per_prompt)
@@ -218,7 +211,7 @@ class ActorHybridWorkerBase(BaseWorker):
                     'input_ids': input_ids_list,
                     'response_length': responses_length
                 }
-                self.collect_transfer_dock_data(outputs, index, partial_rollout_indexes, use_vllm=True)
+                self.collect_transfer_dock_data(outputs, index, use_vllm=True)
                 end_time = time.time()
                 ray.get(
                         self.td.update_metrics.remote(
@@ -227,61 +220,6 @@ class ActorHybridWorkerBase(BaseWorker):
                             cumulate=True
                         )
                 )
-        if self.generate_config.enable_partial_rollout:
-            while self.all_consumed('actor_partial_rollout') > 0:
-                batch_data, index = self.dispatch_transfer_dock_data(
-                    'actor_partial_rollout',
-                    ['prompts', 'responses', 'prompt_length'],
-                    experience_count,
-                    tp_size=self.megatron_config.tensor_model_parallel_size,
-                    use_vllm=True,
-                    get_n_samples=False
-                )
-                if batch_data and index:
-                    prompts = batch_data['prompts']
-                    prompts_list = remove_padding_and_split_to_list(prompts, self.tokenizer.eod, pad_token_id, to_list=True)
-                    first_stage_resps = remove_padding_and_split_to_list(batch_data['responses'], self.tokenizer.eod, pad_token_id)
-                    
-                    prompt_length = batch_data['prompt_length']
-
-                    max_tokens = self.generate_config.max_seq_len // self.generate_config.max_partial_times
-                    second_satge_resps = self.actor_hybrid.generate_sequences(
-                        copy.deepcopy(prompts_list), 
-                        max_tokens=max_tokens,
-                        n=1, 
-                    )
-                    partial_rollout_indexes = []
-                    for idx, response in enumerate(second_satge_resps):
-                        if response[-1] != self.tokenizer.eod:
-                            partial_rollout_indexes.append(idx)
-
-                    partial_rollout_merged_responses = []
-                    for first_resp, second_resp in zip(first_stage_resps, second_satge_resps):
-                        if first_resp[-1] == self.tokenizer.eod:
-                            first_resp = first_resp[:-1]
-                        partial_rollout_merged_responses.append(torch.cat((first_resp.cpu(), second_resp)))
-
-                    responses_length = [torch.tensor([len(resp)]) for resp in partial_rollout_merged_responses]
-                    
-                    prompts = [copy.deepcopy(p[:pl.item()]) for p, pl in zip(prompts, prompt_length)]
-                    
-                    input_ids_list = []
-                    for prompt, response in zip(prompts, partial_rollout_merged_responses):
-                        input_ids_list.append(torch.cat((prompt.cpu(), response), dim=0))
-
-                    outputs = {
-                        'responses': partial_rollout_merged_responses,
-                        'input_ids': input_ids_list,
-                        'response_length': responses_length
-                    }
-                    ray.get(
-                            self.td.update_metrics.remote(
-                                "timing/rollout", 
-                                value=[round(time.time(), 4), round(start_time, 4)], 
-                                cumulate=True
-                            )
-                    )
-                    self.collect_transfer_dock_data(outputs, index, partial_rollout_indexes, use_vllm=True)
 
         generate_end_time = time.time()
         parallel_state = get_parallel_state()
@@ -310,7 +248,8 @@ class ActorHybridWorkerBase(BaseWorker):
             batch_data, index = self.dispatch_transfer_dock_data(experience_consumer_stage,
                                                                  experience_columns,
                                                                  experience_count,
-                                                                 tp_size=self.megatron_config.tensor_model_parallel_size)
+                                                                 tp_size=self.megatron_config.tensor_model_parallel_size,
+                                                                 get_n_samples=False)
             if not start_time_defined:
                 start_time = time.time()
                 start_time_defined = True

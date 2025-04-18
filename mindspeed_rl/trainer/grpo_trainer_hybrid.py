@@ -15,7 +15,7 @@ from mindspeed_rl.workers.scheduler.launcher import RayActorGroup
 from mindspeed_rl.utils.loggers import Loggers
 from mindspeed_rl.utils.metrics import Metric
 from mindspeed_rl.utils.utils import metrics_post_processing, compute_tps, metrics_sort
-
+from mindspeed_rl.utils.utils import num_floating_point_operations, get_least_common_multiple
 
 class RayGRPOTrainer(RayBaseTrainer):
     """
@@ -60,8 +60,6 @@ class RayGRPOTrainer(RayBaseTrainer):
             dataset_additional_keys: List[str] = None,
             blocking: bool = False,
             num_cpus_for_local_task: int = 1,
-            max_partial_times: int = None,
-            max_seq_len: int = None,
             **kwargs
     ):
         super().__init__(
@@ -82,8 +80,6 @@ class RayGRPOTrainer(RayBaseTrainer):
             dataset_additional_keys=dataset_additional_keys,
             blocking=blocking,
             num_cpus_for_local_task=num_cpus_for_local_task,
-            max_partial_times=max_partial_times,
-            max_seq_len=max_seq_len,
             **kwargs
         )
 
@@ -93,7 +89,7 @@ class RayGRPOTrainer(RayBaseTrainer):
         self.kwargs = kwargs
 
     def transfer_dock_init(self):
-        self.transfer_dock = GRPOTransferDock.remote(self.global_batch_size, self.n_samples_per_prompt, self.max_seq_len, self.max_partial_times,
+        self.transfer_dock = GRPOTransferDock.remote(self.global_batch_size, self.n_samples_per_prompt,
                                                      self.metrics, addition_columns=self.dataset_additional_keys)
         self.actor_worker.sync_init_transfer_dock(self.transfer_dock)
         self.ref_worker.sync_init_transfer_dock(self.transfer_dock)
@@ -146,6 +142,7 @@ class RayGRPOTrainer(RayBaseTrainer):
                 self.actor_worker.compute_log_prob(blocking=self.blocking)
 
                 self.actor_worker.wait_all_ref_objs_run_over()
+                
                 self.ref_worker.wait_all_ref_objs_run_over()
                 for reward in self.reward_list:
                     if hasattr(reward, 'wait_all_ref_objs_run_over'):
@@ -179,12 +176,15 @@ class RayGRPOTrainer(RayBaseTrainer):
         logger.info('after grpo training is done')
 
     def compute_advantage(self, blocking=False):
+        experience_count = get_least_common_multiple(self.micro_batch_size,
+                                                     self.n_samples_per_prompt)
+        
         compute_advantage_ref = compute_advantage.options(num_cpus=self.num_cpus_for_local_task).remote(
             self.transfer_dock,
             self.gamma,
             self.lam,
             adv_estimator=self.adv_estimator,
-            experience_count=self.micro_batch_size,
+            experience_count=experience_count,
             tokenizer=self.tokenizer,
         )
         if blocking:

@@ -254,8 +254,6 @@ class GRPOTransferDock(TransferDock):
         self,
         prompts_num: int,
         n_samples_per_prompt: int,
-        max_seq_len: int = None,
-        max_partial_times: int = None,
         metrics=None,
         addition_columns: Union[List[str], None] = None,
         addition_consumers: Union[List[str], None] = None,
@@ -292,7 +290,6 @@ class GRPOTransferDock(TransferDock):
         self.experience_consumers = [
             "trainer",
             "actor_rollout",
-            "actor_partial_rollout",
             "actor_log_prob",
             "ref_log_prob",
             "actor_train",
@@ -327,11 +324,6 @@ class GRPOTransferDock(TransferDock):
             for key in self.experience_consumers
         }
         self.metrics = metrics
-        self.max_seq_len = max_seq_len
-        self.max_partial_times = max_partial_times
-        self.enable_partial_rollout = max_seq_len and max_partial_times
-        self.partial_rollout_status = torch.zeros(self.max_len, dtype=torch.int32)
-        self.completed_rollout = torch.zeros(self.max_len, dtype=torch.int32)
 
     def get_metrics(self):
         return self.metrics
@@ -345,8 +337,6 @@ class GRPOTransferDock(TransferDock):
         experience_columns: List[str],
         experience_count: int = None,
         indexes: List[int] = None,
-        pad_id: int = None,
-        multiple: int = 1,
         get_n_samples: bool = True,
     ):
         """Get padded experience data from GRPOTransferDock.
@@ -373,16 +363,6 @@ class GRPOTransferDock(TransferDock):
             if experience_column not in self.experience_columns:
                 raise ValueError(
                     f"get experience ERROR: {experience_column} not in TD experience_column {self.experience_columns}"
-                )
-
-        if consumer == "actor_partial_rollout":
-            if get_n_samples:
-                raise ValueError(
-                    "get_n_samples not supported when actor_partial_rollout"
-                )
-            if experience_columns != ["prompts", "responses", "prompt_length"]:
-                raise ValueError(
-                    "actor_partial_rollout need to get prompts and responses"
                 )
 
         if indexes is None:
@@ -417,28 +397,15 @@ class GRPOTransferDock(TransferDock):
             self.experience_consumer_status[consumer][indexes] = 1
             experience = self._get(experience_columns, indexes)
 
-        if consumer == "actor_partial_rollout":
-            self.experience_data_status["responses"][indexes] = 0
-            self.partial_rollout_status[indexes] = 0
-            self.experience_consumer_status[consumer][indexes] = 1
-
-            experience = self.post_process_partial_rollout(experience)
-
-        experience_batch = trans_experience_to_output(experience, experience_columns, pad_id, multiple)
+        experience_batch = {}
+        for i, experience_column in enumerate(experience_columns):
+            experience_batch[experience_column] = experience[i]
         return experience_batch, indexes
-
-    def post_process_partial_rollout(self, experience):
-        return [
-            [torch.cat((prom, resp)) for prom, resp in zip(experience[0], experience[1])],
-            experience[1],
-            experience[2],
-        ]
 
     def put_experience(
         self,
         data_dict: Dict[str, Union[Tensor, List[Tensor]]],
         indexes: List[int] = None,
-        partial_rollout_indexes=None,
     ):
         """Put data into specified columns and rows.
 
@@ -456,22 +423,6 @@ class GRPOTransferDock(TransferDock):
                 "put experience into TD without indexes, indexes must be provided"
             )
         experience_columns, experience = trans_input_to_experience(data_dict)
-        if "responses" in experience_columns:
-            if partial_rollout_indexes:
-                for idx, _ in enumerate(indexes):
-                    if idx not in partial_rollout_indexes:
-                        self.completed_rollout[indexes[idx]] = 1
-                    else:
-                        if (
-                            experience[experience_columns.index("responses")][idx].shape[0] < self.max_seq_len
-                        ):
-                            self.partial_rollout_status[indexes[idx]] = 1
-                            self.experience_consumer_status["actor_partial_rollout"][indexes[idx]] = 0
-                        else:
-                            self.completed_rollout[indexes[idx]] = 1
-            else:
-                self.completed_rollout[indexes] = 1
-
         self._put(experience_columns, experience, indexes)
 
     def put_prompts_experience(
@@ -536,25 +487,15 @@ class GRPOTransferDock(TransferDock):
 
         with self.consumer_sampling_lock[consumer]:
             not_consumed_indexes = self.experience_consumer_status[consumer] == 0
-            if consumer == "actor_partial_rollout":
-                data_ready_indexes = torch.all(
-                    torch.stack(
-                        [self.experience_data_status[single_column] == 1 for single_column in experience_columns]
-                    ), dim=0,
-                ) & (self.partial_rollout_status == 1)
-            else:
-                data_ready_indexes = torch.all(
-                    torch.stack(
-                        [self.experience_data_status[single_column] == 1 for single_column in experience_columns]
-                    ), dim=0,
-                ) & (self.partial_rollout_status != 1)
+            data_ready_indexes = torch.all(
+                torch.stack(
+                    [self.experience_data_status[single_column] == 1 for single_column in experience_columns]
+                ), dim=0,
+            )
             usable_indexes = (not_consumed_indexes & data_ready_indexes).nonzero(as_tuple=True)[0]
 
             if len(usable_indexes) < experience_count:
-                if consumer == "actor_partial_rollout":
-                    experience_count = len(usable_indexes)
-                else:
-                    return None
+                return None
 
             if experience_count > 0:
                 sampled_indexes = self.batch_balencing_sampler(
@@ -600,8 +541,6 @@ class GRPOTransferDock(TransferDock):
 
             experience_data_status_n_samples = {}
             for key, value in self.experience_data_status.items():
-                if key == "responses" and self.enable_partial_rollout:
-                    value = value & self.completed_rollout
                 experience_data_status_n_samples[key] = torch.all(
                     torch.tensor(
                         torch.reshape(value, (self.prompts_num, self.n_samples_per_prompt)) == 1
@@ -650,10 +589,7 @@ class GRPOTransferDock(TransferDock):
         Returns: True or False.
 
         """
-        if consumer == "actor_partial_rollout":
-            return self.completed_rollout.sum() == self.max_len
-        else:
-            return self.experience_consumer_status[consumer].sum() == self.max_len
+        return self.experience_consumer_status[consumer].sum() == self.max_len
 
     def clear(self):
         """Reset consumer status.Clear data and data status in GRPOTransferDock.
@@ -665,8 +601,6 @@ class GRPOTransferDock(TransferDock):
             key: torch.zeros(self.max_len, dtype=torch.int32)
             for key in self.experience_consumers
         }
-        self.partial_rollout_status = torch.zeros(self.max_len, dtype=int)
-        self.completed_rollout = torch.zeros(self.max_len, dtype=int)
         self.metrics.reset()
         self._clear_experience_data_and_status()
 
@@ -677,12 +611,6 @@ class GRPOTransferDock(TransferDock):
 
         """
         return self.experience_consumer_status
-
-    def get_partial_rollout_status(self):
-        return self.partial_rollout_status
-
-    def get_completed_rollout_status(self):
-        return self.completed_rollout
 
     def batch_balencing_sampler(
         self, experience_columns, usable_indexes, experience_count, target_seq_len=None
@@ -704,32 +632,25 @@ class GRPOTransferDock(TransferDock):
         return sampled_indexes
 
 
-def trans_experience_to_output(
-    experience: List[List[Tensor]],
-    experience_columns: List[str],
-    pad_id: int,
-    multiple: int,
+def pad_experience(
+        experience_batch: Dict[str, List[Tensor]],
+        pad_id: int,
+        multiple: int = 1,
 ):
-    """Merge and pad data into dict.
+    """ Pad dict data.
 
     Args:
-        experience: Data list.
-            [
-                [
-                    tensor([1, 1, 1, 1]),
-                    tensor([2, 2, 2, 2]),
-                    tensor([3, 3, 3, 3]),
-                    tensor([4, 4, 4, 4])
-                ],
-                [
-                    tensor([1]),
-                    tensor([2, 2]),
-                    tensor([3, 3, 3]),
-                    tensor([4, 4, 4, 4])
-                ]
-            ]
-        experience_columns: Columns for the corresponding data.
-            ['prompts', 'attention_mask']
+        experience_batch: Dict
+            {
+                'prompts': [ tensor([1, 1, 1, 1]), 
+                             tensor([2, 2, 2, 2]),
+                             tensor([3, 3, 3, 3]), 
+                             tensor([4, 4, 4, 4])], 
+                'attention_mask': [ tensor([1]), 
+                                    tensor([2, 2]), 
+                                    tensor([3, 3, 3]), 
+                                    tensor([4, 4, 4, 4])], 
+            }
         pad_id: Pad token.
             0.0
         multiple: The multiple of TP to pad.
@@ -750,17 +671,36 @@ def trans_experience_to_output(
         }
 
     """
-    batch = {}
-    for i, experience_column in enumerate(experience_columns):
-        experience_i_all = experience[i]
-        if experience_column in ["prompt_length", "response_length"]:
-            padded = torch.cat(experience_i_all).reshape(-1, 1)
-        elif experience_i_all[0].is_floating_point():
-            padded = pad_multiples(experience_i_all, pad_id=0.0, multiple=multiple)
-        else:
-            padded = pad_multiples(experience_i_all, pad_id=pad_id, multiple=multiple)
+    def pad_multiples(data_list: List[Tensor], pad_id: Union[float, int], multiple: int = 1) -> Tensor:
+        """Pad method for data list.
 
-        batch[experience_column] = padded
+        Args:
+            data_list: Data list.
+            pad_id: Pad token.
+            multiple: The multiple of TP to pad.
+
+        Returns: Padded tensor.
+
+        """
+        padded = pad_sequence(data_list, batch_first=True, padding_value=pad_id)
+        max_len = padded.size(1)
+        target_len = ((max_len + multiple - 1) // multiple) * multiple
+        padded = F.pad(padded, (0, target_len - max_len), value=pad_id)
+        return padded
+
+    batch={}
+    if not experience_batch:
+        print("===== get an empty experience_dict =====")
+    else:
+        for experience_column, experience in experience_batch.items():
+            if experience_column in ["prompt_length", "response_length"]:
+                padded = torch.cat(experience).reshape(-1, 1)
+            elif experience[0].is_floating_point():
+                padded = pad_multiples(experience, pad_id=0.0, multiple=multiple)
+            else:
+                padded = pad_multiples(experience, pad_id=pad_id, multiple=multiple)
+
+            batch[experience_column] = padded
 
     return batch
 
@@ -815,21 +755,111 @@ def trans_input_to_experience(experience_dict: Dict[str, Union[Tensor, List[Tens
     return experience_columns, experience_list
 
 
-def pad_multiples(
-    data_list: List[Tensor], pad_id: Union[float, int], multiple: int = 1
-) -> Tensor:
-    """Pad method for data list.
-
-    Args:
-        data_list: Data list.
-        pad_id: Pad token.
-        multiple: The multiple of TP to pad.
-
-    Returns: Padded tensor.
-
+def pack_experience_columns(experience_dict, experience_count):
+    """ 
+    Compress experiences by packing tensors into ONE.
+    from experience_dict
+        {
+            'prompts': [ tensor([1, 1, 1]), 
+                            tensor([2, 2, 2, 2]),
+                            tensor([3, 3, 3]), 
+                            tensor([4, 4, 4, 4])], 
+            'attention_mask': [ tensor([1]), 
+                                tensor([2, 2]), 
+                                tensor([3, 3, 3]), 
+                                tensor([4, 4, 4, 4])], 
+        }
+    To batch_data
+        {
+            'prompts': tensor([1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 4, 4, 4, 4]),
+            'attention_mask': tensor([1, 2, 2, 3, 3, 3, 4, 4, 4, 4])
+        }
+        batch_data_length
+        {
+            'prompts': tensor([3, 4, 3, 4]), 
+            'attention_mask': tensor([1, 2, 3, 4])
+        }
     """
-    padded = pad_sequence(data_list, batch_first=True, padding_value=pad_id)
-    max_len = padded.size(1)
-    target_len = ((max_len + multiple - 1) // multiple) * multiple
-    padded = F.pad(padded, (0, target_len - max_len), value=pad_id)
-    return padded
+    batch_data = {}
+    batch_data_length = {}
+
+    for key, value in experience_dict.items():
+        if len(value) != experience_count:
+            raise ValueError(f"experience '{key}' number does not match experience_count")
+
+        packed_experience = []
+        data_length = []
+        for i in range(experience_count):
+            packed_experience.extend(value[i].tolist())
+            data_length.append(len(value[i]))
+
+        batch_data[key] = torch.tensor(packed_experience)
+        batch_data_length[key] = torch.tensor(data_length)
+
+    return batch_data, batch_data_length
+
+def unpack_pad_experience(batch_data, batch_data_length, pad_id, multiple):
+    # optional: padding_side = "right" or "left"
+    """
+    1. restore the received experience dict
+    2. pad the tensor (consider the requirement of multiple)
+    from batch_data
+        {
+            'prompts': tensor([1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 4, 4, 4, 4]),
+            'attention_mask': tensor([1, 2, 2, 3, 3, 3, 4, 4, 4, 4])
+        }
+        batch_data_length
+        {
+            'prompts': tensor([3, 4, 3, 4]), 
+            'attention_mask': tensor([1, 2, 3, 4])
+        }
+    To padded_batch_data (multiple=2)
+        {
+            "prompts": tensor(
+                [[1, 1, 1, -1, -1, -1, -1, -1],
+                [2, 2, 2, 2, -1, -1, -1, -1],
+                [3, 3, 3, -1, -1, -1, -1, -1],
+                [4, 4, 4, 4, -1, -1, -1, -1]]),
+            "attention_mask": tensor(
+                [[1, -1, -1, -1, -1, -1, -1, -1],
+                [2, 2, -1, -1, -1, -1, -1, -1],
+                [3, 3, 3, -1, -1, -1, -1, -1],
+                [4, 4, 4, 4, -1, -1, -1, -1]]),
+        }
+    response_length??? prompt_length???
+    """
+    if set(batch_data.keys()) != set(batch_data_length.keys()):
+        raise ValueError(f"keys from batch_data and batch_data_length dictionaries do not match")
+    
+    data_device = batch_data[list(batch_data.keys())[0]].device  # 获取原始数据所在设备
+
+    padded_batch_data = {}
+    for key, length_list in batch_data_length.items():
+        if key in ['prompt_length', 'response_length']:
+            padded_batch_data[key] = batch_data[key].view(-1, 1)
+            continue
+        data = batch_data[key]
+        data_dtype = batch_data[key].dtype
+        
+        lengths = length_list.to(data_device)  
+        
+        # 计算最大长度
+        max_row_len = torch.max(lengths).item()
+        if multiple > 1:
+            max_row_len = ((max_row_len + multiple - 1) // multiple) * multiple
+        
+        # 预分配张量
+        padded_tensor = torch.full((len(lengths), max_row_len), pad_id,
+                                    dtype=data_dtype, device=data_device) ##### to device 要加上
+
+        cum_length = torch.cat([torch.tensor([0], device=data_device
+                                            ), torch.cumsum(lengths, 0)])
+        
+        for i in range(len(lengths)):
+            seq_len = lengths[i]
+            padded_tensor[i, :seq_len] = data[cum_length[i]:cum_length[i+1]]
+        padded_batch_data[key] = padded_tensor
+
+    return padded_batch_data
+
+

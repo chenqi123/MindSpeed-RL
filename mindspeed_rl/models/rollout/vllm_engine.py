@@ -266,6 +266,8 @@ class VLLMInferEngine(BaseInferEngine):
                     logprob.append(logprobs_dict[token_id].logprob)
                 logprobs.append(torch.tensor(logprob))
 
+        output_token_ids = pad_sequence(output_token_ids, batch_first=True,
+                                        padding_value=self.pad_token_id)
         if len(logprobs) > 0:
             logprobs = pad_sequence(logprobs, batch_first=True,
                                     padding_value=self.pad_token_id)

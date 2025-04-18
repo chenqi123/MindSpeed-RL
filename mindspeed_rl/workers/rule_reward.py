@@ -4,6 +4,7 @@ import ray
 from mindspeed_rl.models.rule_verifier import compute_verifier_score
 from mindspeed_rl.utils.loggers import Loggers
 from mindspeed_rl.utils.utils import get_least_common_multiple
+from mindspeed_rl.trainer.utils.transfer_dock import pad_experience
 
 logger = Loggers("rule_reward")
 
@@ -32,11 +33,11 @@ class RuleReward(object):
                     experience_consumer_stage,
                     experience_columns,
                     experience_count,
-                    pad_id=pad_token_id
                 )
             )  # cpu数据
 
             if batch_data and index:
+                batch_data = pad_experience(batch_data, pad_token_id)
                 if "categories" in batch_data.keys():
                     use_verifier_mask = batch_data["categories"][:, 0].squeeze().bool()
                     selected_index = [index[i] for i in range(len(index)) if use_verifier_mask[i]]
