@@ -110,7 +110,9 @@ class ActorHybridWorkerBase(BaseWorker):
         return self.args.consumed_train_samples
 
     def update(self, kl_ctrl=None):
+        start_sharding_enter_train = time.time()
         self.sharding_manager.enter_train_mode()
+        sharding_train_interval = time.time() - start_sharding_enter_train
 
         experience_consumer_stage = 'actor_train'
         experience_colums = ['responses', 'advantages', 'old_log_prob',
@@ -146,15 +148,25 @@ class ActorHybridWorkerBase(BaseWorker):
                             cumulate=True
                         )
                     )
-
+        start_sharding_exit_train = time.time()
         self.sharding_manager.exit_train_mode()
+        sharding_train_interval += (time.time() - start_sharding_exit_train)
+        ray.get(
+            self.td.update_metrics.remote(
+                "timing/resharding_to_train",
+                value=[sharding_train_interval],
+                cumulate=True
+            )
+        )
 
     def save_ckpt(self, iteration: int):
         self.save_checkpoint(iteration, self.model, self.optimizer, self.opt_param_scheduler,
                              self.num_floating_point_operations_so_far)
 
     def generate_sequences(self):
+        start_sharding_enter_infer = time.time()
         self.sharding_manager.enter_infer_mode()
+        sharding_infer_interval = time.time() - start_sharding_enter_infer
 
         experience_consumer_stage = 'actor_rollout'
         experience_colums = ['prompts', 'prompt_length']
@@ -217,16 +229,16 @@ class ActorHybridWorkerBase(BaseWorker):
         generate_end_time = time.time()
         parallel_state = get_parallel_state()
         use_vllm = True
-        if is_pipeline_last_stage(parallel_state, use_vllm) and get_tensor_model_parallel_rank(parallel_state, use_vllm) == 0:
-            ray.get(
-                    self.td.update_metrics.remote(
-                        "end_time/generate",
-                        value=[round(generate_end_time, 4)],
-                        cumulate=True
-                    )
-            )
-
+        start_sharding_exit_infer = time.time()
         self.sharding_manager.exit_infer_mode()
+        sharding_infer_interval += (time.time() - start_sharding_exit_infer)
+        ray.get(
+            self.td.update_metrics.remote(
+                "timing/resharding_to_infer",
+                value=[sharding_infer_interval],
+                cumulate=True
+            )
+        )
 
     def compute_log_prob(self):
         self.sharding_manager.enter_forward_mode()
