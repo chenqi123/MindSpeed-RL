@@ -79,6 +79,46 @@ def get_tune_attention_mask(attention_mask_1d, reset_attention_mask=True, tokeni
     return attention_mask
 
 
+def preprocess_packed_seqs(input_ids, attention_mask_1d, tp_size):
+    batch_size = input_ids.shape[0]
+    seqlens_in_batch = attention_mask_1d.sum(dim=-1, dtype=torch.int32)
+    pad_size = (tp_size - seqlens_in_batch % tp_size) % tp_size
+    seqlens_in_batch_padded = seqlens_in_batch + pad_size
+    cu_seqlens = torch.zeros(batch_size + 1, dtype=torch.int32, device=input_ids.device)
+    cu_seqlens[1:] = torch.cumsum(seqlens_in_batch, dim=0)
+    cu_seqlens_padded = torch.zeros(batch_size + 1, dtype=torch.int32, device=input_ids.device)
+    cu_seqlens_padded[1:] = torch.cumsum(seqlens_in_batch_padded, dim=0)
+    
+    pack_length = seqlens_in_batch_padded.sum().item()
+    input_ids_packed = torch.zeros(pack_length, dtype=input_ids.dtype, device=input_ids.device)
+    for i in range(batch_size):
+        input_ids_packed[cu_seqlens_padded[i]:cu_seqlens_padded[i] + seqlens_in_batch[i]] = input_ids[i, :seqlens_in_batch[i]]
+        
+    attention_mask_packed = torch.tril(torch.ones(pack_length, pack_length, device=input_ids.device))
+    for i in range(batch_size):
+        attention_mask_packed[cu_seqlens_padded[i + 1]:, cu_seqlens_padded[i]:cu_seqlens_padded[i + 1]] = 0
+        attention_mask_packed[:, cu_seqlens[i + 1]:cu_seqlens_padded[i + 1]] = 0
+    attention_mask_packed = (attention_mask_packed < 0.5).unsqueeze(0)
+    
+    position_ids_packed = torch.zeros(pack_length, dtype=torch.int32, device=input_ids.device)
+    for i in range(batch_size):
+        position_ids_packed[cu_seqlens_padded[i]:cu_seqlens_padded[i + 1]] = torch.arange(seqlens_in_batch_padded[i], device=input_ids.device)
+        
+    return input_ids_packed.unsqueeze(0), attention_mask_packed.unsqueeze(0), position_ids_packed.unsqueeze(0), seqlens_in_batch, cu_seqlens_padded
+
+
+def postprocess_packed_seqs(output,
+                            seqlens_in_batch,
+                            cu_seqlens_padded,
+                            batch_size,
+                            seq_len):
+    shape = [batch_size, seq_len] + list(output.shape[2:])  # 1,packed, dim -> batch_size, seq_len, dim
+    output_new = torch.zeros(shape, dtype=output.dtype, device=output.device)
+    for i in range(batch_size):
+        output_new[i, :seqlens_in_batch[i]] = output[0, cu_seqlens_padded[i]:cu_seqlens_padded[i] + seqlens_in_batch[i]]
+    return output_new
+
+
 def append_to_dict(data: Dict, new_data: Dict):
     for key, val in new_data.items():
         if key not in data:

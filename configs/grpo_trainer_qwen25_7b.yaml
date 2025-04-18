@@ -73,6 +73,7 @@ reward_config:
 
 rl_config:
   blocking: false
+  use_remove_padding: true
   experience_count: 2
   gamma: 1.0
   lam: 0.95
