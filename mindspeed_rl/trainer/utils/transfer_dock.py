@@ -12,6 +12,7 @@ from torch import Tensor
 from torch.nn import functional as F
 from torch.nn.utils.rnn import pad_sequence
 from mindspeed_rl.utils.loggers import Loggers
+from mindspeed_rl.trainer.utils.transfer_dock_profiler import TransferDockProfiler, get_var_memory_size
 
 
 logger = Loggers("transfer_dock")
@@ -39,6 +40,7 @@ class TransferDock(ABC):
         """
         super().__init__()
         self.max_len = max_len
+        self.profiler = TransferDockProfiler(self)
         self.experience_columns = experience_columns if experience_columns is not None else []
         self.experience_data = {key: [None for _ in range(self.max_len)] for key in self.experience_columns}
         self.experience_data_status = {
@@ -47,6 +49,15 @@ class TransferDock(ABC):
         self.index_dispatch_stop_signal = False
         self.timeout = timeout if timeout is not None else 300 # waite over 300s to log
         self.timeout_interval = timeout_interval if timeout_interval is not None else 5 # logger ever 5s
+
+        if self.profiler is not None:
+            self.profiler.record_memory_statistic(key='experience_data_frame',
+                                                  value=get_var_memory_size(self.experience_data))
+            self.profiler.record_memory_statistic(key='experience_data_status_frame',
+                                                  value=get_var_memory_size(self.experience_data_status))
+            self.profiler.record_memory_statistic(key='experience_data_status',
+                                                  value=sum([get_var_memory_size(value)
+                                                             for value in self.experience_data_status.values()]))
 
     def _put(
             self,
@@ -110,6 +121,9 @@ class TransferDock(ABC):
                 # input can rewrite experience data in TD
                 self.experience_data[single_column][index] = experience[column_idx][i]
                 self.experience_data_status[single_column][index] = 1
+                self.profiler and self.profiler.record_memory_statistic(
+                    key=f'experience_data_value_{single_column}',
+                    value=get_var_memory_size(self.experience_data[single_column][index]))
 
     def _put_without_index(self, experience_columns: List[str], experience: List[List[List[torch.Tensor]]]):
         """Put data into specified columns and random rows.
@@ -203,7 +217,9 @@ class TransferDock(ABC):
             data_ready = sum(itemgetter(*indexes)(self.experience_data_status[single_column])) == len(indexes)
         
         start_time = time.time()
+        data_ready_flag = data_ready
         while not data_ready:
+            self.profiler and self.profiler.record_wait_time_begin(single_column)
             elapsed_time = time.time() - start_time
             if elapsed_time > self.timeout and elapsed_time % self.timeout_interval < 0.1:
                 logger.warning(f"TIMEOUT: data_ready has slept {elapsed_time} second")
@@ -213,6 +229,9 @@ class TransferDock(ABC):
                 data_ready = self.experience_data_status[single_column][indexes] == 1
             else:
                 data_ready = sum(itemgetter(*indexes)(self.experience_data_status[single_column])) == len(indexes)
+
+        if not data_ready_flag and self.profiler:
+            self.profiler.record_wait_time_end(single_column)
 
     def _clear_experience_data_and_status(self):
         """Clear data and data status in TransferDock.
@@ -224,6 +243,7 @@ class TransferDock(ABC):
         self.experience_data_status = {
             key: torch.zeros(self.max_len, dtype=torch.int32) for key in self.experience_columns
         }
+        self.profiler and self.profiler.clear_experience_data_statistic()
 
     def get_experience_data(self):
         """Get all data in TransferDock.
@@ -248,6 +268,18 @@ class TransferDock(ABC):
 
         """
         return self.max_len
+
+    def get_experience_data_status_by_column(self, column: str):
+        if column not in self.experience_data_status:
+            logger.warning(f"{column} not in self.experience_data_status")
+            return None
+        return self.experience_data_status[column]
+
+    def get_experience_data_by_column(self, column: str):
+        if column not in self.experience_data:
+            logger.warning(f"{column} not in self.experience_data")
+            return None
+        return self.experience_data[column]
 
 
 @ray.remote(max_concurrency=100, num_cpus=10)
@@ -313,9 +345,11 @@ class GRPOTransferDock(TransferDock):
         super().__init__(self.max_len, self.experience_columns, timeout, timeout_interval)
 
     def get_metrics(self):
+        self.profiler and self.profiler.increment_remote_caller()
         return self.metrics
 
     def update_metrics(self, key="", value=None, cumulate=False):
+        self.profiler and self.profiler.increment_remote_caller()
         self.metrics.update(key, value, cumulate=cumulate)
 
     def get_experience(
@@ -340,6 +374,8 @@ class GRPOTransferDock(TransferDock):
         Returns: Data dict and row numbers.
 
         """
+        self.profiler and self.profiler.increment_remote_caller()
+        self.profiler and self.profiler.increment_get_data_count(experience_columns)
         # If consumer not in TD, raise ValueError
         if consumer not in self.experience_consumers:
             raise ValueError(f"get experience ERROR: {consumer} not in TD experience_consumers {self.experience_consumers}")
@@ -385,7 +421,9 @@ class GRPOTransferDock(TransferDock):
         Returns: None
 
         """
+        self.profiler and self.profiler.increment_remote_caller()
         experience_columns, experience = trans_input_to_experience(data_dict, num_responses)
+        self.profiler and self.profiler.increment_put_data_count(experience_columns)
         self._put(experience_columns, experience, indexes)
 
     def _sample_ready_index(self, consumer: str, mbs: int, experience_columns: List[str]) -> Optional[List[int]]:
@@ -401,12 +439,15 @@ class GRPOTransferDock(TransferDock):
         """
 
         start_time = time.time()
+        conflict_flag = self.consumer_sampling_signal[consumer]
+        conflict_flag and self.profiler and self.profiler.record_wait_lock_time_begin(consumer)
         while self.consumer_sampling_signal[consumer]:
             elapsed_time = time.time() - start_time
             if elapsed_time > self.timeout and elapsed_time % self.timeout_interval < 0.1:
                 logger.warning(f"TIMEOUT: consumer_sampling_signal has slept {elapsed_time} second")
             # only one process can sampele index. The others are waiting.
             time.sleep(0.1)
+        conflict_flag and self.profiler and self.profiler.record_wait_lock_time_end(consumer)
 
         self.consumer_sampling_signal[consumer] = True
         not_consumed_indexes = self.experience_consumer_status[consumer] == 0
@@ -436,6 +477,7 @@ class GRPOTransferDock(TransferDock):
         Returns: True or False.
 
         """
+        self.profiler and self.profiler.increment_remote_caller()
         return self.experience_consumer_status[consumer].sum() == self.max_len
 
     def clear(self):
@@ -444,6 +486,7 @@ class GRPOTransferDock(TransferDock):
         Returns: None
 
         """
+        self.profiler and self.profiler.increment_remote_caller()
         self.experience_consumer_status = {
             key: torch.zeros(self.max_len, dtype=torch.int32) for key in self.experience_consumers
         }
@@ -456,6 +499,7 @@ class GRPOTransferDock(TransferDock):
         Returns: Consumer status dict.
 
         """
+        self.profiler and self.profiler.increment_remote_caller()
         return self.experience_consumer_status
 
 
