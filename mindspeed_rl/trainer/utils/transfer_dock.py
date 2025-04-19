@@ -736,7 +736,13 @@ def trans_input_to_experience(experience_dict: Dict[str, Union[Tensor, List[Tens
         if value is not None:
             experience_columns.append(key)
             if isinstance(value, Tensor):
+                if value.dtype == torch.int64:
+                    value = value.to(torch.int32)
                 value = list(torch.unbind(value, dim=0))
+            elif isinstance(value, List):
+                value = [val.to(torch.int32) if val.dtype == torch.int64 else val for val in value]
+            else:
+                raise ValueError(f"value type {type(value)} not supported")
             experience_list.append(value)
 
     return experience_columns, experience_list
