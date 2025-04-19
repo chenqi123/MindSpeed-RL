@@ -278,9 +278,6 @@ def parse_args_from_config(config):
 
 
 def get_attr_wrapped_model(model, attr, allow_none=True, return_model_obj=False):
-    """Get an attribute from a wrapped model.
-    If return_model_obj is true, return the object that has the 'attr' attribute;
-    otherwise, return the attribute directly."""
     if isinstance(model, list):
         raise RuntimeError("_get_attr_wrapped_model given a list of models")
 
