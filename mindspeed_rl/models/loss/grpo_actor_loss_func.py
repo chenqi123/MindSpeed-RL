@@ -44,16 +44,17 @@ class GRPOActorLossFunc(BaseLossFunc):
         :return: 损失值和统计信息。
         """
         # compute log probs
-        log_probs = super().compute_log_probs(output=output, batch=batch)
+        log_probs, entropy = super().compute_log_probs(output=output, batch=batch, update=True)
         if forward_only:
             return log_probs
 
         response_mask, old_log_prob, advantages, ref_log_prob = self._get_policy_loss_input(batch=batch)
         # compute policy loss
-        pg_loss, pg_clipfrac, ppo_kl, kl_loss = self._compute_grpo_policy_loss(old_log_prob=old_log_prob,
+        pg_loss, pg_clipfrac, ppo_kl, kl_loss, entropy_loss = self._compute_grpo_policy_loss(old_log_prob=old_log_prob,
                                                                       log_prob=log_probs,
                                                                       ref_log_prob=ref_log_prob,
                                                                       advantages=advantages,
+                                                                      entropy=entropy,
                                                                       eos_mask=response_mask,
                                                                       cliprange=self.clip_ratio,
                                                                       kl_ctrl=self.kl_ctrl)
@@ -62,12 +63,13 @@ class GRPOActorLossFunc(BaseLossFunc):
             'actor/pg_loss': abs(pg_loss.detach().item()),
             'actor/pg_clipfrac': pg_clipfrac.detach().item(),
             'actor/ppo_kl': ppo_kl.detach().item(),
-            'actor/kl_loss': kl_loss.detach().item()
+            'actor/kl_loss': kl_loss.detach().item(),
+            'actor/entropy': entropy_loss.detach().item()
         }
         return policy_loss, stats
 
     @staticmethod
-    def _compute_grpo_policy_loss(old_log_prob, log_prob, ref_log_prob, advantages, eos_mask, cliprange, kl_ctrl):
+    def _compute_grpo_policy_loss(old_log_prob, log_prob, ref_log_prob, advantages, entropy, eos_mask, cliprange, kl_ctrl):
         """
         Args:
             old_log_prob: `(torch.Tensor)`
@@ -97,6 +99,8 @@ class GRPOActorLossFunc(BaseLossFunc):
         ratio = torch.exp(negative_approx_kl)
         ppo_kl = F.masked_mean(-negative_approx_kl, eos_mask)
 
+        entropy_loss = F.masked_mean(entropy, eos_mask)
+
         pg_losses = -advantages * ratio
         pg_losses2 = -advantages * torch.clamp(ratio, 1.0 - cliprange, 1.0 + cliprange)
 
@@ -108,5 +112,5 @@ class GRPOActorLossFunc(BaseLossFunc):
         kl_losses = ratio_kl - ref_approx_kl - 1
         kl_mean_loss = F.masked_mean(kl_losses, eos_mask)
         kl_loss = kl_mean_loss * kl_ctrl.value
-        pg_loss = pg_mean_loss + kl_mean_loss * kl_ctrl.value
-        return pg_loss, pg_mean_clipfrac, ppo_kl, kl_loss
+        pg_loss = pg_mean_loss + kl_mean_loss * kl_ctrl.value - 0.001 * entropy_loss
+        return pg_loss, pg_mean_clipfrac, ppo_kl, kl_loss, entropy_loss
