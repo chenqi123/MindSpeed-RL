@@ -185,7 +185,7 @@ class TransferDockProfiler:
         self.output_data(f"{os_available_memory} : {memory_info.available / (1024 ** 3):.2f} GB")
         self.output_data(f"{os_used_memory} : {memory_info.used / (1024 ** 3):.2f} GB")
         self.output_data(f"{os_memory_percent} : {memory_info.percent}%")
-        self.output_data(f"{os_cpu_total_percent} : {psutil.cpu_count() * 100}%")
+        self.output_data(f"{os_cpu_total_percent} : {psutil.cpu_percent(interval=1)}%")
         self.output_data(self.split_line)
 
     def dump_memory_statistic(self):
