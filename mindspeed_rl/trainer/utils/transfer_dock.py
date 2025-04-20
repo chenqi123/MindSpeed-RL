@@ -132,6 +132,9 @@ class TransferDock(ABC):
             for i, index in enumerate(indexes):
                 self.experience_data[single_column][index] = experience[column_idx][i]
                 self.experience_data_status[single_column][index] = 1
+                self.profiler and self.profiler.record_memory_statistic(
+                    key=f'experience_data_value_{single_column}',
+                    value=get_var_memory_size(self.experience_data[single_column][index]))
 
     def _get(self, experience_columns: List[str], indexes: List[int]):
         """Get data based on row and column numbers.
