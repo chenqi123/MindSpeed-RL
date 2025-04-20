@@ -7,7 +7,7 @@ import sys
 from typing import List
 import threading
 import time
-import datetime
+from datetime import datetime, timezone
 import inspect
 import torch
 import psutil
@@ -44,7 +44,7 @@ def get_var_memory_size(var):
 
 
 def get_current_time():
-    now = datetime.datetime.now()
+    now = datetime.datetime.now(tz=timezone.utc)
     return (f"{now.year}/{now.month:02d}/{now.day:02d} "
             f"{now.hour:02d}:{now.minute:02d}:{now.second:02d}.{now.microsecond:06d}")
 
