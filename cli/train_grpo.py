@@ -149,6 +149,8 @@ def train(config):
         train_iters=actor_config.train_iters,
         save_interval=actor_config.save_interval,
         dataset_additional_keys=actor_config.dataset_additional_keys,
+        max_seq_len=generate_config.max_seq_len,
+        max_partial_times=generate_config.max_partial_times,
         **rl_config.dict()
     )
 
@@ -220,8 +222,6 @@ def get_megatron_module():
         'local_ddp': LocalDDP,
         'distributed_data_parallel_config': DistributedDataParallelConfig,
         'vocab_parallel_cross_entropy': vocab_parallel_cross_entropy,
-        'setup_model_and_optimizer': setup_model_and_optimizer,
-        'model_type': ModelType,
     }
 
 
