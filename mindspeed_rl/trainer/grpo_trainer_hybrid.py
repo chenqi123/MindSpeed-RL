@@ -126,11 +126,19 @@ class RayGRPOTrainer(RayBaseTrainer):
                 self.actor_worker.generate_sequences(blocking=self.blocking)
 
                 # compute rm scores.
+                # for reward_worker in self.reward_list:
+                #     if isinstance(reward_worker, RayActorGroup):
+                #         reward_worker.compute_rm_score(blocking=self.blocking)
+                #     else:
+                #         self.rule_reward_compute_rm_score(reward_worker, blocking=False)
+            
+            # compute rm scores.
+                rule_reward_compute = []
                 for reward_worker in self.reward_list:
                     if isinstance(reward_worker, RayActorGroup):
                         reward_worker.compute_rm_score(blocking=self.blocking)
                     else:
-                        self.rule_reward_compute_rm_score(reward_worker, blocking=False)
+                        rule_reward_compute.append(reward_worker.compute_rm_score.remote())
 
                 # compute advantages, executed on the driver process
                 self.compute_advantage(blocking=False)

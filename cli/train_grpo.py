@@ -32,6 +32,7 @@ from mindspeed_rl.workers.actor_hybrid_worker import ActorHybridWorker
 from mindspeed_rl.workers.reference_woker import ReferenceWorker
 from mindspeed_rl.workers.reward_woker import RewardWorker
 from mindspeed_rl.workers.integrated_worker import IntegratedWorker
+from ray.util.placement_group import placement_group
 
 cur_file_dir = Path(__file__).absolute().parent.parent
 logger = Loggers("grpo_train")
@@ -107,9 +108,15 @@ def train(config):
             reward_list.append(reward_worker)
 
     if rl_config.rule_reward:
-        rule_reward = RuleReward.options(num_cpus=rl_config.num_cpus_for_local_task).remote()
-        rule_reward.initialize.remote(reward_config, rl_config, tokenizer)
-        reward_list.append(rule_reward)
+        pg = placement_group(
+            [{"CPU": rl_config.num_cpus_for_local_task} for _ in range(rl_config.rule_reward_num_process)],  # 每个Bundle资源需求
+            strategy='SPREAD'
+        )
+        ray.get(pg.ready())
+        for i in range(rl_config.rule_reward_num_process):
+            rule_reward = RuleReward.options(placement_group=pg, placement_group_bundle_index=i).remote()
+            rule_reward.initialize.remote(reward_config, rl_config, tokenizer)
+            reward_list.append(rule_reward)
 
     train_ds, _, _ = build_train_valid_test_datasets(
         data_prefix=[actor_config.data_path, ],
