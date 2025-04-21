@@ -267,10 +267,8 @@ class ActorHybridWorkerBase(BaseWorker):
                     prompt_length = batch_data['prompt_length']
                     if pre_iter_avg_seq_length and pre_iter_std_seq_length and max_tokens_first_stage:
                         max_tokens = (self.generate_config.max_seq_len - max_tokens_first_stage) // self.generate_config.max_partial_times
-                        self.print0(f"[tmp log][maxt partial tokens second stage]{max_tokens}")
                     else:
                         max_tokens = (self.generate_config.max_seq_len - self.generate_config.sampling_config["max_tokens"]) // self.generate_config.max_partial_times
-                        self.print0(f"[tmp log][maxt partial tokens second stage]{max_tokens}")
 
                     second_satge_resps = self.actor_hybrid.generate_sequences(
                         copy.deepcopy(prompts_list), 
