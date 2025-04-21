@@ -26,6 +26,10 @@ megatron_training:
   init_method_std: 0.01
   hidden_dropout: 0.0
   distributed_backend: nccl
+  use_deter_comp: false
+  seed: 1234
+  no_shuffle: false
+  full_shuffle_instruction_dataset: true
   no_shared_storage: true
   variable_seq_lengths: true
   dataset_additional_keys: ['labels',]
@@ -71,6 +75,7 @@ reward_config:
   no_load_rng: true
 
 rl_config:
+  guarantee_order: false
   blocking: false
   gamma: 1.0
   lam: 0.95
