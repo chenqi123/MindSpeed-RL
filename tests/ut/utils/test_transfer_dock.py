@@ -137,7 +137,7 @@ class TestGRPOTransferDock(DistributedTest):
         )
 
         assert output_indexes == get_indexes
-        assert experience_batch["prompts"].size(0) == get_mbs
+        assert len(experience_batch["prompts"]) == get_mbs
 
     def test_put_experience(self):
         put_mbs = 4
