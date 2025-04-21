@@ -132,7 +132,7 @@ class TestGRPOTransferDock(DistributedTest):
 
         experience_batch, output_indexes = ray.get(
             self.td.get_experience.remote(
-                consumer="actor_rollout", experience_columns=["prompts"], indexes=get_indexes, pad_id=0.0
+                consumer="actor_rollout", experience_columns=["prompts"], indexes=get_indexes
             )
         )
 
