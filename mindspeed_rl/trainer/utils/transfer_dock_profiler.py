@@ -56,7 +56,7 @@ class TransferDockProfiler:
     def __init__(self, td_instance,
                  profiler_interval_secs: int = 5,
                  profiler_level: int = 2,
-                 profiler_file_path: str = 'td_profiling.log',
+                 profiler_file_path: str = 'outputs/td_profiling.log',
                  profiler_control_file: str = '.profiling_ctrl'):
         """TransferDockProfiler initialize
 
@@ -73,6 +73,7 @@ class TransferDockProfiler:
         self.profiler_control_file = profiler_control_file
         self.memory_statistic = {}
         self.op_statistic = {
+            'put_prompts_experience': 0,
             'put_experience': 0,
             'put_experience_columns': {},
             'get_experience': 0,
@@ -87,6 +88,9 @@ class TransferDockProfiler:
         self.wait_experience_time = {}
         self.format_key_pad = 64
         self.split_line = '-' * (self.format_key_pad + 16)
+        dir_path = os.path.dirname(self.profiler_file_path)
+        if not os.path.exists(dir_path):
+            os.makedirs(dir_path)
         if os.path.exists(self.profiler_file_path):
             os.remove(self.profiler_file_path)
         self.start_profiling_timer()
@@ -142,7 +146,7 @@ class TransferDockProfiler:
         if ret != 0:
             return
 
-        self.output_data(f"dump host operation system information:")
+        self.output_data(f"dump device memory information:")
         self.output_data(self.split_line)
         for i in range(device_count):
             ret = acl.rt.set_device(i)
@@ -153,9 +157,9 @@ class TransferDockProfiler:
                 hbm_total = f"  device {i} HBM total".ljust(self.format_key_pad)
                 hbm_free = f"  device {i} HBM free".ljust(self.format_key_pad)
                 hbm_used = f"  device {i} HBM use".ljust(self.format_key_pad)
-                self.output_data(f"{hbm_total}: {total_mem_hbm / (1024 ** 3):.2f} GB")
-                self.output_data(f"{hbm_free}: {free_mem_hbm / (1024 ** 3):.2f} GB")
-                self.output_data(f"{hbm_used}: {(total_mem_hbm - free_mem_hbm) / (1024 ** 3):.2f} GB")
+                self.output_data(f"{hbm_total} : {total_mem_hbm / (1024 ** 3):.2f} GB")
+                self.output_data(f"{hbm_free} : {free_mem_hbm / (1024 ** 3):.2f} GB")
+                self.output_data(f"{hbm_used} : {(total_mem_hbm - free_mem_hbm) / (1024 ** 3):.2f} GB")
             acl.rt.reset_device(i)
         acl.finalize()
         self.output_data(self.split_line)
