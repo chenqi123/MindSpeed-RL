@@ -72,6 +72,7 @@ class TransferDockProfiler:
         self.profiler_file_path = profiler_file_path
         self.profiler_control_file = profiler_control_file
         self.memory_statistic = {}
+        self.memory_statistic_lock = threading.Lock()
         self.op_statistic = {
             'put_prompts_experience': 0,
             'put_experience': 0,
@@ -84,8 +85,12 @@ class TransferDockProfiler:
             'clear': 0,
             'get_consumer_status': 0,
         }
+        self.put_experience_lock = threading.Lock()
+        self.get_experience_lock = threading.Lock()
         self.conflict_lock_time = {}
+        self.conflict_lock_time_lock = threading.Lock()
         self.wait_experience_time = {}
+        self.wait_experience_time_lock = threading.Lock()
         self.format_key_pad = 64
         self.split_line = '-' * (self.format_key_pad + 16)
         dir_path = os.path.dirname(self.profiler_file_path)
@@ -118,18 +123,20 @@ class TransferDockProfiler:
         """
         memory profiling
         """
-        if key not in self.memory_statistic:
-            self.memory_statistic[key] = value
-        else:
-            self.memory_statistic[key] += value
+        with self.memory_statistic_lock:
+            if key not in self.memory_statistic:
+                self.memory_statistic[key] = value
+            else:
+                self.memory_statistic[key] += value
 
     def decrement_memory_statistic(self, key: str, value: int):
         """
         memory profiling
         """
-        if key in self.memory_statistic:
-            if value <= self.memory_statistic[key]:
-                self.memory_statistic[key] -= value
+        with self.memory_statistic_lock:
+            if key in self.memory_statistic:
+                if value <= self.memory_statistic[key]:
+                    self.memory_statistic[key] -= value
 
     def output_data(self, data: str):
         if self.profiler_file_path is None:
@@ -193,14 +200,15 @@ class TransferDockProfiler:
         self.output_data(self.split_line)
 
     def dump_memory_statistic(self):
-        total_memory = sum(self.memory_statistic.values())
-        self.output_data(f"dump td alloc memory statistic:")
-        self.output_data(self.split_line)
-        self.output_data(f"  total memory: {total_memory}")
-        self.output_data(self.split_line)
-        for key, value in self.memory_statistic.items():
-            self.output_data(f"  memory {key.ljust(self.format_key_pad - 8)}: {value}")
-        self.output_data(self.split_line)
+        with self.memory_statistic_lock:
+            total_memory = sum(self.memory_statistic.values())
+            self.output_data(f"dump td alloc memory statistic:")
+            self.output_data(self.split_line)
+            self.output_data(f"  total memory: {total_memory}")
+            self.output_data(self.split_line)
+            for key, value in self.memory_statistic.items():
+                self.output_data(f"  memory {key.ljust(self.format_key_pad - 8)}: {value}")
+            self.output_data(self.split_line)
 
     def dump_op_statistic(self):
         self.output_data(f"dump operation statistic:")
@@ -210,28 +218,32 @@ class TransferDockProfiler:
                 continue
             self.output_data(f"  operation {key.ljust(self.format_key_pad - 11)}: {value}")
 
-        for key, value in self.op_statistic['put_experience_columns'].items():
-            self.output_data(f"    put_experience_columns {key.ljust(self.format_key_pad - 26)}: {value}")
-        for key, value in self.op_statistic['get_experience_columns'].items():
-            self.output_data(f"    get_experience_columns {key.ljust(self.format_key_pad - 26)}: {value}")
+        with self.put_experience_lock:
+            for key, value in self.op_statistic['put_experience_columns'].items():
+                self.output_data(f"    put_experience_columns {key.ljust(self.format_key_pad - 26)}: {value}")
+        with self.get_experience_lock:
+            for key, value in self.op_statistic['get_experience_columns'].items():
+                self.output_data(f"    get_experience_columns {key.ljust(self.format_key_pad - 26)}: {value}")
         self.output_data(self.split_line)
 
     def dump_conflict_lock_time(self):
         self.output_data(f"dump get experience sample ready detail:")
         self.output_data(self.split_line)
-        for key, value in self.conflict_lock_time.items():
-            for record in value:
-                self.output_data(f"  consumer {key.ljust(self.format_key_pad - 10)}: "
-                                 f"{record['begin']} - {record['end']}")
+        with self.conflict_lock_time_lock:
+            for key, value in self.conflict_lock_time.items():
+                for record in value:
+                    self.output_data(f"  consumer {key.ljust(self.format_key_pad - 10)}: "
+                                     f"{record['begin']} - {record['end']}")
         self.output_data(self.split_line)
 
     def dump_wait_experience_time(self):
         self.output_data(f"dump wait experience detail:")
         self.output_data(self.split_line)
-        for key, value in self.wait_experience_time.items():
-            for record in value:
-                self.output_data(f"  wait experience {key.ljust(self.format_key_pad - 17)}: "
-                                 f"{record['begin']} - {record['end']}")
+        with self.wait_experience_time_lock:
+            for key, value in self.wait_experience_time.items():
+                for record in value:
+                    self.output_data(f"  wait experience {key.ljust(self.format_key_pad - 17)}: "
+                                     f"{record['begin']} - {record['end']}")
 
     def do_get_experience_status(self, para: List[str]):
         if len(para) == 1:
@@ -291,16 +303,18 @@ class TransferDockProfiler:
                 self.parse_command(line)
 
     def increment_put_data_count(self, experience_columns: List[str]):
-        for column in experience_columns:
-            if column not in self.op_statistic['put_experience_columns']:
-                self.op_statistic['put_experience_columns'][column] = 0
-            self.op_statistic['put_experience_columns'][column] += 1
+        with self.put_experience_lock:
+            for column in experience_columns:
+                if column not in self.op_statistic['put_experience_columns']:
+                    self.op_statistic['put_experience_columns'][column] = 0
+                self.op_statistic['put_experience_columns'][column] += 1
 
     def increment_get_data_count(self, experience_columns: List[str]):
-        for column in experience_columns:
-            if column not in self.op_statistic['get_experience_columns']:
-                self.op_statistic['get_experience_columns'][column] = 0
-            self.op_statistic['get_experience_columns'][column] += 1
+        with self.get_experience_lock:
+            for column in experience_columns:
+                if column not in self.op_statistic['get_experience_columns']:
+                    self.op_statistic['get_experience_columns'][column] = 0
+                self.op_statistic['get_experience_columns'][column] += 1
 
     def increment_remote_caller(self):
         current_frame = inspect.currentframe()
@@ -311,42 +325,47 @@ class TransferDockProfiler:
         self.op_statistic[function_name] += 1
 
     def clear_experience_data_statistic(self):
-        for key in self.memory_statistic:
-            if key.startswith('experience_data_value_'):
-                self.memory_statistic[key] = 0
+        with self.memory_statistic_lock:
+            for key in self.memory_statistic:
+                if key.startswith('experience_data_value_'):
+                    self.memory_statistic[key] = 0
 
     def record_wait_time_begin(self, single_column: str):
-        if single_column not in self.wait_experience_time:
-            self.wait_experience_time[single_column] = []
-        self.wait_experience_time[single_column].append({"begin": get_current_time(), "end": None})
+        with self.wait_experience_time_lock:
+            if single_column not in self.wait_experience_time:
+                self.wait_experience_time[single_column] = []
+            self.wait_experience_time[single_column].append({"begin": get_current_time(), "end": None})
 
     def record_wait_time_end(self, single_column: str):
-        if single_column not in self.wait_experience_time:
-            logger.warning(f"not found record wait time begin")
-            return
-        last_record = self.wait_experience_time[single_column][-1]
-        if 'begin' not in last_record and 'end' not in last_record:
-            logger.warning(f"not found last record wait time begin and end")
-            return
-        last_record['end'] = get_current_time()
+        with self.wait_experience_time_lock:
+            if single_column not in self.wait_experience_time:
+                logger.warning(f"not found record wait time begin")
+                return
+            last_record = self.wait_experience_time[single_column][-1]
+            if 'begin' not in last_record and 'end' not in last_record:
+                logger.warning(f"not found last record wait time begin and end")
+                return
+            last_record['end'] = get_current_time()
 
     def record_wait_lock_time_begin(self, consumer: str,
                                     experience_count: int,
                                     experience_columns: List[str]):
         key = f"{consumer}_{experience_count}_[{'/'.join(experience_columns)}]"
-        if key not in self.conflict_lock_time:
-            self.conflict_lock_time[key] = []
-        if len(self.conflict_lock_time[key]) > 0:
-            if (self.conflict_lock_time[key][-1]['begin'] is not None and
-                    self.conflict_lock_time[key][-1]['end'] is None):
-                return
-        self.conflict_lock_time[key].append({"begin": get_current_time(), "end": None})
+        with self.conflict_lock_time_lock:
+            if key not in self.conflict_lock_time:
+                self.conflict_lock_time[key] = []
+            if len(self.conflict_lock_time[key]) > 0:
+                if (self.conflict_lock_time[key][-1]['begin'] is not None and
+                        self.conflict_lock_time[key][-1]['end'] is None):
+                    return
+            self.conflict_lock_time[key].append({"begin": get_current_time(), "end": None})
 
     def record_wait_lock_time_end(self, consumer: str,
                                   experience_count: int,
                                   experience_columns: List[str]):
         key = f"{consumer}_{experience_count}_[{'/'.join(experience_columns)}]"
-        if key not in self.conflict_lock_time:
-            logger.warning(f"not found record wait lock time begin")
-        if len(self.conflict_lock_time[key]) > 0:
-            self.conflict_lock_time[key][-1]['end'] = get_current_time()
+        with self.conflict_lock_time_lock:
+            if key not in self.conflict_lock_time:
+                logger.warning(f"not found record wait lock time begin")
+            if len(self.conflict_lock_time[key]) > 0:
+                self.conflict_lock_time[key][-1]['end'] = get_current_time()
