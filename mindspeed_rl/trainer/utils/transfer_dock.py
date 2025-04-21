@@ -863,7 +863,7 @@ def unpack_pad_experience(batch_data, batch_data_length, pad_id, multiple):
         cum_length = torch.cat([torch.tensor([0], device=data_device
                                              ), torch.cumsum(lengths, 0)])
 
-        for i in range(len(lengths)):
+        for i, _ in enumerate(lengths):
             seq_len = lengths[i]
             padded_tensor[i, :seq_len] = data[cum_length[i]:cum_length[i + 1]]
         padded_batch_data[key] = padded_tensor
