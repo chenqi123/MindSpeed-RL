@@ -5,6 +5,7 @@ import dataclasses
 import copy
 from typing import Callable
 
+import math
 import ray
 from torch import nn
 import torch
@@ -159,6 +160,14 @@ class ActorHybridWorkerBase(BaseWorker):
                              self.num_floating_point_operations_so_far)
 
     def generate_sequences(self):
+        if self.generate_config.enable_partial_rollout:
+            metrics_result = ray.get(self.td.get_metrics.remote())
+            pre_iter_avg_seq_length = metrics_result.metric['response_length/mean']
+            pre_iter_std_seq_length = metrics_result.metric['response_length/std']
+            max_tokens_first_stage = None
+            if pre_iter_avg_seq_length and pre_iter_std_seq_length:
+                k = self.generate_config.k
+                max_tokens_first_stage = round(pre_iter_avg_seq_length[0] + pre_iter_std_seq_length[0] * k)
         self.sharding_manager.enter_infer_mode()
 
         experience_consumer_stage = 'actor_rollout'
@@ -169,13 +178,14 @@ class ActorHybridWorkerBase(BaseWorker):
         pad_token_id = self.tokenizer.pad if self.tokenizer.pad else self.tokenizer.eod
 
         start_time_defined = False
+        total_partial_rollout_indexes = []
         while self.all_consumed(experience_consumer_stage, use_vllm=True) > 0:
             batch_data, index = self.dispatch_transfer_dock_data(
                 experience_consumer_stage,
                 experience_columns,
                 experience_count,
-                tp_size=self.megatron_config.tensor_model_parallel_size,
-                use_vllm=True
+                tp_size=self.generate_config.infer_tensor_parallel_size,
+                use_vllm=True,
             )
             if not start_time_defined:
                 start_time = time.time()
@@ -188,8 +198,18 @@ class ActorHybridWorkerBase(BaseWorker):
                 prompts = truncate_rows(prompts_data, prompt_length_data)
                 prompts_list = [prompt.numpy().tolist() for prompt in prompts]
 
-                responses_pad_right = self.actor_hybrid.generate_sequences(copy.deepcopy(prompts_list))
-                responses = remove_padding_and_split_to_list(responses_pad_right, self.tokenizer.eod, pad_token_id)
+                # inference
+                if self.generate_config.enable_partial_rollout and pre_iter_avg_seq_length and pre_iter_std_seq_length and max_tokens_first_stage:
+                    responses = self.actor_hybrid.generate_sequences(copy.deepcopy(prompts_list), max_tokens=max_tokens_first_stage)
+                else:
+                    responses = self.actor_hybrid.generate_sequences(copy.deepcopy(prompts_list))
+
+                partial_rollout_indexes = []
+                if self.generate_config.enable_partial_rollout:
+                    for idx, response in enumerate(responses):
+                        if response[-1] != self.tokenizer.eod:
+                            partial_rollout_indexes.append(idx)
+                            total_partial_rollout_indexes.append(index[idx])
 
                 responses_length = [torch.tensor([len(response)]) for response in responses]
                 # copy prompts (from 1 to n_samples_per_prompt)
@@ -208,7 +228,7 @@ class ActorHybridWorkerBase(BaseWorker):
                     'input_ids': input_ids_list,
                     'response_length': responses_length
                 }
-                self.collect_transfer_dock_data(outputs, index, use_vllm=True)
+                self.collect_transfer_dock_data(outputs, index, partial_rollout_indexes, use_vllm=True)
                 end_time = time.time()
                 ray.get(
                         self.td.update_metrics.remote(
@@ -218,6 +238,77 @@ class ActorHybridWorkerBase(BaseWorker):
                         )
                 )
 
+        if self.generate_config.enable_partial_rollout:
+            metrics_result = ray.get(self.td.get_metrics.remote())
+            pre_total_partial_rollout_indexes = metrics_result.metric['total_partial_rollout_indexes']
+
+            if pre_total_partial_rollout_indexes:
+                dp_num = self.generate_config.data_parallel_size
+                experience_count = math.ceil(len(pre_total_partial_rollout_indexes)/dp_num)
+            else:
+                experience_count = self.generate_config.partial_micro_batch_size
+
+            while self.all_consumed('actor_partial_rollout', use_vllm=True) > 0:
+                batch_data, index = self.dispatch_transfer_dock_data(
+                    'actor_partial_rollout',
+                    ['prompts', 'responses', 'prompt_length'],
+                    experience_count,
+                    tp_size=self.generate_config.infer_tensor_parallel_size,
+                    use_vllm=True,
+                    get_n_samples=False,
+                    target_seq_len=pre_iter_avg_seq_length
+                )
+                if batch_data and index:
+                    prompts = batch_data['prompts']
+                    prompts_list = remove_padding_and_split_to_list(prompts, self.tokenizer.eod, pad_token_id, to_list=True)
+                    first_stage_resps = remove_padding_and_split_to_list(batch_data['responses'], self.tokenizer.eod, pad_token_id)
+                    
+                    prompt_length = batch_data['prompt_length']
+                    if pre_iter_avg_seq_length and pre_iter_std_seq_length and max_tokens_first_stage:
+                        max_tokens = (self.generate_config.max_seq_len - max_tokens_first_stage) // self.generate_config.max_partial_times
+                        self.print0(f"[tmp log][maxt partial tokens second stage]{max_tokens}")
+                    else:
+                        max_tokens = (self.generate_config.max_seq_len - self.generate_config.sampling_config["max_tokens"]) // self.generate_config.max_partial_times
+                        self.print0(f"[tmp log][maxt partial tokens second stage]{max_tokens}")
+
+                    second_satge_resps = self.actor_hybrid.generate_sequences(
+                        copy.deepcopy(prompts_list), 
+                        max_tokens=max_tokens,
+                        n=1, 
+                    )
+                    partial_rollout_indexes = []
+                    for idx, response in enumerate(second_satge_resps):
+                        if response[-1] != self.tokenizer.eod:
+                            partial_rollout_indexes.append(idx)
+
+                    partial_rollout_merged_responses = []
+                    for first_resp, second_resp in zip(first_stage_resps, second_satge_resps):
+                        if first_resp[-1] == self.tokenizer.eod:
+                            first_resp = first_resp[:-1]
+                        partial_rollout_merged_responses.append(torch.cat((first_resp.cpu(), second_resp)))
+
+                    responses_length = [torch.tensor([len(resp)]) for resp in partial_rollout_merged_responses]
+                    
+                    prompts = [copy.deepcopy(p[:pl.item()]) for p, pl in zip(prompts, prompt_length)]
+                    
+                    input_ids_list = []
+                    for prompt, response in zip(prompts, partial_rollout_merged_responses):
+                        input_ids_list.append(torch.cat((prompt.cpu(), response), dim=0))
+
+                    outputs = {
+                        'responses': partial_rollout_merged_responses,
+                        'input_ids': input_ids_list,
+                        'response_length': responses_length
+                    }
+                    ray.get(
+                            self.td.update_metrics.remote(
+                                "timing/rollout", 
+                                value=[round(time.time(), 4), round(start_time, 4)], 
+                                cumulate=True
+                            )
+                    )
+                    self.collect_transfer_dock_data(outputs, index, partial_rollout_indexes, use_vllm=True)
+        from datetime import datetime
         generate_end_time = time.time()
         parallel_state = get_parallel_state()
         use_vllm = True
@@ -229,6 +320,14 @@ class ActorHybridWorkerBase(BaseWorker):
                         cumulate=True
                     )
             )
+            if self.generate_config.enable_partial_rollout:
+                ray.get(
+                    self.td.update_metrics.remote(
+                        "total_partial_rollout_indexes", 
+                        value=total_partial_rollout_indexes,
+                        cumulate=True
+                    )
+                )
 
         self.sharding_manager.exit_infer_mode()
 

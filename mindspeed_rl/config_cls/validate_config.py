@@ -31,6 +31,13 @@ def validate_rl_args(
             f"Actor.seq_length={actor_config.seq_length} vs "
             f"GenerateConfig.max_model_len={generate_config.max_model_len}")
 
+    # 校验partial_rollout参数合理性
+    if generate_config.enable_partial_rollout:
+        if generate_config.max_seq_len % generate_config.max_partial_times != 0:
+            raise ValueError(
+                f"max_seq_len {generate_config.max_seq_len} "
+                f"must be divisible by max_partial_times {generate_config.max_partial_times}")
+
     # 校验资源分配合理性
     def _validate_resource(resource, t_size, p_size, c_size, component):
         product = t_size * p_size * c_size
