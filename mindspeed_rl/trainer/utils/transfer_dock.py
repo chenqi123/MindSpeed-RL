@@ -71,7 +71,7 @@ class TransferDock(ABC):
     def _put(
         self,
         experience_columns: List[str],
-        experience: List[List[List[torch.Tensor]]],
+        experience: List[List[torch.Tensor]],
         indexes: List[int] = None,
     ):
         """Put data into specified columns and rows.
@@ -254,6 +254,8 @@ class GRPOTransferDock(TransferDock):
         self,
         prompts_num: int,
         n_samples_per_prompt: int,
+        max_seq_len: int = None,
+        max_partial_times: int = None,
         metrics=None,
         addition_columns: Union[List[str], None] = None,
         addition_consumers: Union[List[str], None] = None,
@@ -290,6 +292,7 @@ class GRPOTransferDock(TransferDock):
         self.experience_consumers = [
             "trainer",
             "actor_rollout",
+            "actor_partial_rollout",
             "actor_log_prob",
             "ref_log_prob",
             "actor_train",
@@ -324,6 +327,11 @@ class GRPOTransferDock(TransferDock):
             for key in self.experience_consumers
         }
         self.metrics = metrics
+        self.max_seq_len = max_seq_len
+        self.max_partial_times = max_partial_times
+        self.enable_partial_rollout = max_seq_len and max_partial_times
+        self.partial_rollout_status = torch.zeros(self.max_len, dtype=torch.int32)
+        self.completed_rollout = torch.zeros(self.max_len, dtype=torch.int32)
 
     def get_metrics(self):
         return self.metrics
@@ -340,6 +348,7 @@ class GRPOTransferDock(TransferDock):
         pad_id: int = None,
         multiple: int = 1,
         get_n_samples: bool = True,
+        target_seq_len: int = None
     ):
         """Get padded experience data from GRPOTransferDock.
 
@@ -367,16 +376,26 @@ class GRPOTransferDock(TransferDock):
                     f"get experience ERROR: {experience_column} not in TD experience_column {self.experience_columns}"
                 )
 
+        if consumer == "actor_partial_rollout":
+            if get_n_samples:
+                raise ValueError(
+                    "get_n_samples not supported when actor_partial_rollout"
+                )
+            if experience_columns != ["prompts", "responses", "prompt_length"]:
+                raise ValueError(
+                    "actor_partial_rollout need to get prompts and responses"
+                )
+
         if indexes is None:
             if experience_count > self.max_len:
                 raise ValueError(
                     f"TD max_len: {self.max_len} need >= experience_count: {experience_count}"
                 )
-
-            if self.max_len % experience_count != 0:
-                raise ValueError(
-                    f"TD max_len:{self.max_len} need be divisible by experience_count: {experience_count}"
-                )
+            if consumer != "actor_partial_rollout":
+                if self.max_len % experience_count != 0:
+                    raise ValueError(
+                        f"TD max_len:{self.max_len} need be divisible by experience_count: {experience_count}"
+                    )
 
             if get_n_samples:
                 if experience_count % self.n_samples_per_prompt != 0:
@@ -389,7 +408,7 @@ class GRPOTransferDock(TransferDock):
                 )
             else:
                 indexes = self._sample_ready_index(
-                    consumer, experience_count, experience_columns
+                    consumer, experience_count, experience_columns, target_seq_len
                 )
 
             if not indexes:
@@ -399,17 +418,34 @@ class GRPOTransferDock(TransferDock):
             self.experience_consumer_status[consumer][indexes] = 1
             experience = self._get(experience_columns, indexes)
 
+        if consumer == "actor_partial_rollout":
+            self.experience_data_status["responses"][indexes] = 0
+            self.partial_rollout_status[indexes] = 0
+            self.experience_consumer_status[consumer][indexes] = 1
+
+            experience = self.post_process_partial_rollout(experience)
+
         experience_batch = trans_experience_to_output(experience, experience_columns, pad_id, multiple)
         return experience_batch, indexes
+
+    @staticmethod
+    def post_process_partial_rollout(experience):
+        return [
+            [torch.cat((prom, resp)) for prom, resp in zip(experience[0], experience[1])],
+            experience[1],
+            experience[2],
+        ]
 
     def put_experience(
         self,
         data_dict: Dict[str, Union[Tensor, List[Tensor]]],
-        indexes: List[int] = None
+        indexes: List[int] = None,
+        partial_rollout_indexes=None,
     ):
         """Put data into specified columns and rows.
 
         Args:
+            partial_rollout_indexes: Partial rollout responses indexes.
             data_dict: Data dict to put in GRPOTransferDock.
             indexes: Rows to put data in.
 
@@ -422,6 +458,22 @@ class GRPOTransferDock(TransferDock):
                 "put experience into TD without indexes, indexes must be provided"
             )
         experience_columns, experience = trans_input_to_experience(data_dict)
+        if "responses" in experience_columns:
+            if partial_rollout_indexes:
+                for idx, _ in enumerate(indexes):
+                    if idx not in partial_rollout_indexes:
+                        self.completed_rollout[indexes[idx]] = 1
+                    else:
+                        if (
+                            experience[experience_columns.index("responses")][idx].shape[0] < self.max_seq_len
+                        ):
+                            self.partial_rollout_status[indexes[idx]] = 1
+                            self.experience_consumer_status["actor_partial_rollout"][indexes[idx]] = 0
+                        else:
+                            self.completed_rollout[indexes[idx]] = 1
+            else:
+                self.completed_rollout[indexes] = 1
+
         self._put(experience_columns, experience, indexes)
 
     def put_prompts_experience(
@@ -486,18 +538,28 @@ class GRPOTransferDock(TransferDock):
 
         with self.consumer_sampling_lock[consumer]:
             not_consumed_indexes = self.experience_consumer_status[consumer] == 0
-            data_ready_indexes = torch.all(
-                torch.stack(
-                    [self.experience_data_status[single_column] == 1 for single_column in experience_columns]
-                ), dim=0,
-            )
+            if consumer == "actor_partial_rollout":
+                data_ready_indexes = torch.all(
+                    torch.stack(
+                        [self.experience_data_status[single_column] == 1 for single_column in experience_columns]
+                    ), dim=0,
+                ) & (self.partial_rollout_status == 1)
+            else:
+                data_ready_indexes = torch.all(
+                    torch.stack(
+                        [self.experience_data_status[single_column] == 1 for single_column in experience_columns]
+                    ), dim=0,
+                ) & (self.partial_rollout_status != 1)
             usable_indexes = (not_consumed_indexes & data_ready_indexes).nonzero(as_tuple=True)[0]
 
             if len(usable_indexes) < experience_count:
-                return None
+                if consumer == "actor_partial_rollout":
+                    experience_count = len(usable_indexes)
+                else:
+                    return None
 
             if experience_count > 0:
-                sampled_indexes = self.batch_balencing_sampler(
+                sampled_indexes = self.batch_balancing_sampler(
                     experience_columns, usable_indexes, experience_count, target_seq_len
                 )
                 self.experience_consumer_status[consumer][sampled_indexes] = 1
@@ -519,7 +581,7 @@ class GRPOTransferDock(TransferDock):
             consumer: GRPO task stage to sample in.
             experience_count: Number for rows to sample.
             experience_columns: Columns from which to sample.
-            target_seq_len: Sample according with seq_len and target_seq_len.
+            target_seq_len: Sample according to seq_len and target_seq_len.
 
         Returns: Sampled row numbers.
 
@@ -540,6 +602,8 @@ class GRPOTransferDock(TransferDock):
 
             experience_data_status_n_samples = {}
             for key, value in self.experience_data_status.items():
+                if key == "responses" and self.enable_partial_rollout:
+                    value = value & self.completed_rollout
                 experience_data_status_n_samples[key] = torch.all(
                     torch.tensor(
                         torch.reshape(value, (self.prompts_num, self.n_samples_per_prompt)) == 1
@@ -557,7 +621,7 @@ class GRPOTransferDock(TransferDock):
             if len(usable_indexes) < experience_count_n_samples:
                 return None
 
-            sampled_indexes_n_sample = self.batch_balencing_sampler(
+            sampled_indexes_n_sample = self.batch_balancing_sampler(
                 experience_columns,
                 usable_indexes,
                 experience_count_n_samples,
@@ -588,7 +652,10 @@ class GRPOTransferDock(TransferDock):
         Returns: True or False.
 
         """
-        return self.experience_consumer_status[consumer].sum() == self.max_len
+        if consumer == "actor_partial_rollout":
+            return self.completed_rollout.sum() == self.max_len
+        else:
+            return self.experience_consumer_status[consumer].sum() == self.max_len
 
     def clear(self):
         """Reset consumer status.Clear data and data status in GRPOTransferDock.
@@ -600,6 +667,8 @@ class GRPOTransferDock(TransferDock):
             key: torch.zeros(self.max_len, dtype=torch.int32)
             for key in self.experience_consumers
         }
+        self.partial_rollout_status = torch.zeros(self.max_len, dtype=torch.int32)
+        self.completed_rollout = torch.zeros(self.max_len, dtype=torch.int32)
         self.metrics.reset()
         self._clear_experience_data_and_status()
 
@@ -611,10 +680,16 @@ class GRPOTransferDock(TransferDock):
         """
         return self.experience_consumer_status
 
-    def batch_balencing_sampler(
+    def get_partial_rollout_status(self):
+        return self.partial_rollout_status
+
+    def get_completed_rollout_status(self):
+        return self.completed_rollout
+
+    def batch_balancing_sampler(
         self, experience_columns, usable_indexes, experience_count, target_seq_len=None
     ):
-        if target_seq_len is None:
+        if not target_seq_len:
             weights = torch.ones(len(usable_indexes))
         else:
             seq_len = torch.tensor(
@@ -623,7 +698,7 @@ class GRPOTransferDock(TransferDock):
                     for idx in usable_indexes
                 ]
             )
-            weights = torch.sigmoid(1 / (torch.abs(seq_len - target_seq_len) + 0.001), dim=0)
+            weights = torch.sigmoid(1 / (torch.abs(seq_len - target_seq_len[0]) + 0.001))
 
         sampled_indexes_idx = torch.multinomial(weights, experience_count, replacement=False).tolist()
         sampled_indexes = [int(usable_indexes[i]) for i in sampled_indexes_idx]
@@ -709,8 +784,6 @@ def trans_input_to_experience(experience_dict: Dict[str, Union[Tensor, List[Tens
                     tensor([3, 3, 3]),
                     tensor([4, 4, 4, 4])]
             }
-        num_responses: The number of data to put in each row.
-            2
 
     Returns: Columns and data list.
         ['prompts', 'attention_mask']
@@ -722,7 +795,7 @@ def trans_input_to_experience(experience_dict: Dict[str, Union[Tensor, List[Tens
                 tensor([4, 4, 4, 4])
             ],
             [
-                tensor([1)],
+                tensor([1]),
                 tensor([2, 2]),
                 tensor([3, 3, 3]),
                 tensor([4, 4, 4, 4])
