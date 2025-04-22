@@ -19,7 +19,7 @@ from mindspeed_rl.models.rollout.vllm_engine import VLLMInferEngine
 from mindspeed_rl.utils.tokenizer import BaseTokenizer
 from mindspeed_rl.workers.base_worker import BaseWorker
 from mindspeed_rl.workers.resharding.megatron_sharding_manager import MegatronShardingManager, MegatronOffLoader
-from mindspeed_rl.utils.utils import num_floating_point_operations, get_least_common_multiple
+from mindspeed_rl.utils.utils import num_floating_point_operations, get_least_common_multiple, get_attr_wrapped_model
 from mindspeed_rl.utils.pad_process import remove_padding_and_split_to_list, truncate_rows
 from mindspeed_rl.utils.compute import get_parallel_state
 from mindspeed_rl.trainer.utils.parallel_state import is_pipeline_last_stage, get_tensor_model_parallel_rank
@@ -69,6 +69,7 @@ class ActorHybridWorkerBase(BaseWorker):
     def initialize(self):
         self.setup_distributed_rank()
         self.model, self.optimizer, self.opt_param_scheduler = self._build_model_optimizer()
+        self._set_no_sync_func()
         self.actor_offloader = MegatronOffLoader(self.model, self.optimizer)
         if self.generate_config.offload_train_optimizer:
             self.actor_offloader.offload_optimizer()
@@ -115,17 +116,20 @@ class ActorHybridWorkerBase(BaseWorker):
         self.args.curr_iteration = self.iteration
 
         experience_consumer_stage = 'actor_train'
+
         experience_columns = ['responses', 'advantages', 'old_log_prob',
                              'ref_log_prob', 'input_ids', 'response_length', 'prompt_length']
+        
         experience_count = self.megatron_config.global_batch_size // self.parallel_state.get_data_parallel_world_size()
 
         #get lr
         learning_rate = None
         for param_group in self.optimizer.param_groups:
             learning_rate = param_group['lr']
-        ray.get(self.td.update_metrics.remote(key='grpo/lr', value=learning_rate)) 
+        ray.get(self.td.update_metrics.remote(key='grpo/lr', value=learning_rate))
 
         start_time_defined = False
+        count = 0
         while self.all_consumed(experience_consumer_stage) > 0:
             batch_data, index = self.dispatch_transfer_dock_data(experience_consumer_stage,
                                                                  experience_columns,
@@ -137,12 +141,13 @@ class ActorHybridWorkerBase(BaseWorker):
                 start_time_defined = True
             if batch_data and index:
                 metrics = self.actor_hybrid.update_actor(batch_data, kl_ctrl)
+
                 # self.empty_cache()
                 self.args.consumed_train_samples += self.megatron_config.global_batch_size // self.rl_config.n_samples_per_prompt
                 self.num_floating_point_operations_so_far += num_floating_point_operations(self.args,
                                                                                            self.megatron_config.global_batch_size)
                 if self.parallel_state.is_pipeline_last_stage() and self.parallel_state.get_tensor_model_parallel_rank() == 0:
-                    ray.get(self.td.update_metrics.remote(value=metrics))
+                    ray.get(self.td.update_metrics.remote(value=metrics, cumulate=True))
                     ray.get(
                         self.td.update_metrics.remote(
                             "timing/update", 
@@ -192,7 +197,7 @@ class ActorHybridWorkerBase(BaseWorker):
                 responses = remove_padding_and_split_to_list(responses_pad_right, self.tokenizer.eod, pad_token_id)
 
                 responses_length = [torch.tensor([len(response)]) for response in responses]
-                # copy prompts (from 1 to n_samples_per_prompt)
+
                 prompts_data = prompts
                 prompts = []
                 for prompt in prompts_data:
@@ -217,19 +222,6 @@ class ActorHybridWorkerBase(BaseWorker):
                             cumulate=True
                         )
                 )
-
-        generate_end_time = time.time()
-        parallel_state = get_parallel_state()
-        use_vllm = True
-        if is_pipeline_last_stage(parallel_state, use_vllm) and get_tensor_model_parallel_rank(parallel_state, use_vllm) == 0:
-            ray.get(
-                    self.td.update_metrics.remote(
-                        "end_time/generate",
-                        value=[round(generate_end_time, 4)],
-                        cumulate=True
-                    )
-            )
-
         self.sharding_manager.exit_infer_mode()
 
     def compute_log_prob(self):
@@ -362,6 +354,15 @@ class ActorHybridWorkerBase(BaseWorker):
             megatron_offloader=self.actor_offloader
         )
         return sharding_manager
+
+    def _set_no_sync_func(self):
+        config = get_attr_wrapped_model(self.model[0], 'config', allow_none=False)
+
+        if isinstance(self.model[0], self.distributed_data_parallel) and config.no_sync_func is None:
+            # Megatron requires no_sync_func properly to correctly trigger DP reduce
+            config.no_sync_func = [model_chunk.no_sync for model_chunk in self.model]
+            if len(self.model) == 1:
+                config.no_sync_func = config.no_sync_func[0]
 
 
 @ray.remote(resources={"NPU": 0.7})
