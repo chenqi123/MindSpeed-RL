@@ -88,6 +88,7 @@ class RayGRPOTrainer(RayBaseTrainer):
         self.metrics = Metric()
         self.transfer_dock_init()
         self.kwargs = kwargs
+        self.set_actor_log_prob_skip_flag()
 
     def transfer_dock_init(self):
         self.transfer_dock = GRPOTransferDock.remote(self.global_batch_size, self.n_samples_per_prompt,
@@ -99,6 +100,13 @@ class RayGRPOTrainer(RayBaseTrainer):
                 reward.sync_init_transfer_dock(self.transfer_dock)
             else:
                 reward.init_transfer_dock.remote(self.transfer_dock)
+
+    def set_actor_log_prob_skip_flag(self):
+        global_batch_size = self.actor_worker.megatron_config.global_batch_size
+        mini_batch_size = self.actor_worker.rl_config.mini_batch_size
+        n_samples_per_prompt = self.actor_worker.rl_config.n_samples_per_prompt
+        self.skip_actor_log_prob = global_batch_size * n_samples_per_prompt == mini_batch_size
+        self.actor_worker.skip_actor_log_prob = self.skip_actor_log_prob
 
     def fit(self, data_loader: DataLoader):
         """
@@ -140,7 +148,8 @@ class RayGRPOTrainer(RayBaseTrainer):
                 self.ref_worker.compute_ref_log_prob(blocking=self.blocking)
 
                 # compute old log_prob
-                self.actor_worker.compute_log_prob(blocking=self.blocking)
+                if not self.skip_actor_log_prob:
+                    self.actor_worker.compute_log_prob(blocking=self.blocking)
 
                 self.actor_worker.wait_all_ref_objs_run_over()
                 
@@ -150,7 +159,7 @@ class RayGRPOTrainer(RayBaseTrainer):
                         reward.wait_all_ref_objs_run_over()
 
                 # update actor
-                self.actor_worker.update(self.kl_ctrl)
+                self.actor_worker.update(self.kl_ctrl, self.skip_actor_log_prob)
 
                 # collect metrics
                 grpo_data_metrics = compute_grpo_data_metrics(self.transfer_dock,
