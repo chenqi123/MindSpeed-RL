@@ -314,9 +314,11 @@ class BaseWorker(BaseRayWorker, ABC):
 
             index_without_pad = index.cpu().numpy().tolist()[:batch_data_shape[0]]
 
-        padded_batch_data = unpack_pad_experience(batch_data, batch_data_length, pad_id, tp_size)
-
-        return padded_batch_data, index_without_pad
+        if batch_data:
+            padded_batch_data = unpack_pad_experience(batch_data, batch_data_length, pad_id, tp_size)
+            return padded_batch_data, index_without_pad
+        else:
+            return {}, []
 
     def collect_transfer_dock_data(self, output, index, use_vllm=False):
         if is_pipeline_last_stage(self.parallel_state, use_vllm) and get_tensor_model_parallel_rank(self.parallel_state,

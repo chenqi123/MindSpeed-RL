@@ -689,7 +689,7 @@ def pad_experience(
 
     batch = {}
     if not experience_batch:
-        print("===== get an empty experience_dict =====")
+        raise ValueError("ERROR: when pad, get an empty experience_batch")
     else:
         for experience_column, experience in experience_batch.items():
             if experience_column in ["prompt_length", "response_length"]:
@@ -785,12 +785,16 @@ def pack_experience_columns(experience_dict, experience_count):
             'attention_mask': tensor([1, 2, 3, 4])
         }
     """
+
+    if not experience_dict:
+        raise ValueError(f"ERROR: when pack, get an empty experience_dict")
+
     batch_data = {}
     batch_data_length = {}
 
     for key, value in experience_dict.items():
         if len(value) != experience_count:
-            raise ValueError(f"experience '{key}' number does not match experience_count")
+            raise ValueError(f"ERROR: when pack, experience '{key}' number does not match experience_count")
         packed_experience = []
         data_length = []
         for i in range(experience_count):
@@ -831,8 +835,11 @@ def unpack_pad_experience(batch_data, batch_data_length, pad_id, multiple):
                 [4, 4, 4, 4, -1, -1, -1, -1]]),
         }
     """
+    if not batch_data:
+        raise ValueError(f"ERROR: empty batch_data")
+
     if set(batch_data.keys()) != set(batch_data_length.keys()):
-        raise ValueError(f"keys from batch_data and batch_data_length dictionaries do not match")
+        raise ValueError(f"ERROR: when unpack, keys from batch_data and batch_data_length dictionaries do not match")
 
     data_device = batch_data[list(batch_data.keys())[0]].device
 
