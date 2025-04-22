@@ -72,13 +72,12 @@ class TransferDock(ABC):
 
         self.profiler = TransferDockProfiler(self)
         if self.profiler is not None:
-            self.profiler.record_memory_statistic(key='experience_data_frame',
+            self.profiler.record_memory_statistic(key='experience_data_total',
                                                   value=get_var_memory_size(self.experience_data))
-            self.profiler.record_memory_statistic(key='experience_data_status_frame',
-                                                  value=get_var_memory_size(self.experience_data_status))
             self.profiler.record_memory_statistic(key='experience_data_status',
                                                   value=sum([get_var_memory_size(value)
-                                                             for value in self.experience_data_status.values()]))
+                                                             for value in self.experience_data_status.values()]) +
+                                                  get_var_memory_size(self.experience_data_status))
 
     def _put(
         self,
@@ -198,7 +197,6 @@ class TransferDock(ABC):
         start_time = time.time()
         data_ready_flag = data_ready
         while not data_ready:
-            self.profiler and self.profiler.record_wait_time_begin(single_column)
             elapsed_time = time.time() - start_time
             if (
                 elapsed_time > self.timeout
@@ -212,8 +210,6 @@ class TransferDock(ABC):
                 data_ready = sum(
                     itemgetter(*indexes)(self.experience_data_status[single_column])
                 ) == len(indexes)
-        if not data_ready_flag and self.profiler:
-            self.profiler.record_wait_time_end(single_column)
 
     def _clear_experience_data_and_status(self, indexes=None):
         """Clear data and data status in TransferDock.
@@ -660,7 +656,11 @@ class GRPOTransferDock(TransferDock):
         Returns: True or False.
 
         """
-        self.profiler and self.profiler.increment_remote_caller()
+        if self.profiler:
+            self.profiler.increment_remote_caller()
+            self.profiler.increment_all_consumed_counter()
+            if self.profiler.is_need_trace_profiling():
+                self.profiler.trace_task()
         return self.experience_consumer_status[consumer].sum() == self.max_len
 
     def clear(self):

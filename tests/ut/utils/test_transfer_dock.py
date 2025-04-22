@@ -2,10 +2,12 @@
 # Copyright (c) 2025, HUAWEI CORPORATION. All rights reserved.
 import random
 import pytest
+from unittest.mock import MagicMock
 
 import ray
 import torch
 
+import mindspeed_rl
 from mindspeed_rl.trainer.utils import TransferDock, GRPOTransferDock
 from tests.test_tools.dist_test import DistributedTest
 from mindspeed_rl.utils.metrics import Metric
@@ -20,6 +22,7 @@ def setup_teardown_transfer_dock(request):
     self.timeout = 10
     self.timeout_interval = 2
     self.default_experience_columns = ["default"]
+    mindspeed_rl.trainer.utils.transfer_dock.TransferDockProfiler = MagicMock(return_value=None)
     self.td = TransferDock(prompts_num=self.prompts_num,
                            n_samples_per_prompt=self.n_samples_per_prompt,
                            experience_columns=self.default_experience_columns,
@@ -36,6 +39,7 @@ def setup_teardown_grpo_transfer_dock_function(request):
     self.n_samples_per_prompt = 1
     self.max_len = self.prompts_num * self.n_samples_per_prompt
     metrics = Metric()
+    mindspeed_rl.trainer.utils.transfer_dock.TransferDockProfiler = MagicMock(return_value=None)
     self.td = GRPOTransferDock.remote(prompts_num=self.prompts_num, 
                                       n_samples_per_prompt=self.n_samples_per_prompt,
                                       metrics=metrics)

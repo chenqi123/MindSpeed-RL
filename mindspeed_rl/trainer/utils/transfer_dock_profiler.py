@@ -4,11 +4,12 @@
 
 import os
 import sys
-from typing import List
+from typing import List, Dict
 import threading
-import time
 from datetime import datetime, timezone
 import inspect
+import csv
+import glob
 import torch
 import psutil
 import acl
@@ -22,17 +23,13 @@ logger = Loggers("transfer_dock_profiler")
 def get_var_memory_size(var):
     if isinstance(var, torch.Tensor):
         return var.element_size() * var.nelement()
-    elif isinstance(var, list):
+    elif isinstance(var, list) and isinstance(var[0], torch.Tensor):
         return sum([element.element_size() * element.nelement()
                     for element in var if isinstance(element, torch.Tensor)])
     if isinstance(var, dict):
         memory_size = 0
         for value in var.values():
-            if isinstance(value, torch.Tensor):
-                memory_size += value.element_size() * value.nelement()
-            elif isinstance(value, list):
-                memory_size += sum([element.element_size() * element.nelement()
-                                    for element in value if isinstance(element, torch.Tensor)])
+            memory_size += get_var_memory_size(value)
         if memory_size > 0:
             return memory_size
 
@@ -54,7 +51,7 @@ class TransferDockProfiler:
     TransferDockProfiler is a profiler tools for TransferDock
     """
     def __init__(self, td_instance,
-                 profiler_interval_secs: int = 5,
+                 profiler_interval_secs: int = 1,
                  profiler_level: int = 2,
                  profiler_file_path: str = 'outputs/td_profiling.log',
                  profiler_control_file: str = '.profiling_ctrl'):
@@ -87,37 +84,56 @@ class TransferDockProfiler:
         }
         self.put_experience_lock = threading.Lock()
         self.get_experience_lock = threading.Lock()
-        self.conflict_lock_time = {}
-        self.conflict_lock_time_lock = threading.Lock()
-        self.wait_experience_time = {}
-        self.wait_experience_time_lock = threading.Lock()
+        self.get_waiting_time = {}
+        self.get_waiting_time_lock = threading.Lock()
         self.format_key_pad = 64
         self.split_line = '-' * (self.format_key_pad + 16)
+        self.all_consumed_counter = 0
+        self.last_profiling_time = get_current_time()
         dir_path = os.path.dirname(self.profiler_file_path)
         if not os.path.exists(dir_path):
             os.makedirs(dir_path)
         if os.path.exists(self.profiler_file_path):
             os.remove(self.profiler_file_path)
+        csv_files = glob.glob(f"{os.path.dirname(self.profiler_file_path)}/*.csv")
+        for csv_file in csv_files:
+            os.remove(csv_file)
         self.start_profiling_timer()
+
+    def increment_all_consumed_counter(self):
+        self.all_consumed_counter += 1
+
+    def is_need_trace_profiling(self):
+        return self.all_consumed_counter > 128
 
     def start_profiling_timer(self):
         threading.Timer(self.profiler_interval_secs, self.interval_task).start()
 
     def interval_task(self):
+        self.last_profiling_time = get_current_time()
         self.output_data('+' * 80)
-        profiling_time = time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(time.time()))
-        self.output_data(f"PROFILING TIME: {profiling_time}")
+        self.output_data(f"PROFILING TIME: {self.last_profiling_time}")
         self.output_data('+' * 80)
         self.dump_host_os_information()
         self.dump_device_memory()
         self.dump_memory_statistic()
         self.dump_op_statistic()
         if self.profiler_level >= 1:
-            self.dump_conflict_lock_time()
-            self.dump_wait_experience_time()
+            self.dump_get_waiting_time()
         if self.profiler_level >= 2:
             self.dump_custom_statistic()
         self.start_profiling_timer()
+
+    def trace_task(self):
+        time_format = "%Y/%m/%d %H:%M:%S.%f"
+        begin_time = datetime.strptime(self.last_profiling_time, time_format)
+        end_time = datetime.strptime(get_current_time(), time_format)
+        between_time = end_time - begin_time
+        if between_time.microseconds >= 100000:
+            self.interval_task()
+            self.all_consumed_counter = 0
+        else:
+            self.all_consumed_counter = self.all_consumed_counter // 2
 
     def record_memory_statistic(self, key: str, value: int):
         """
@@ -128,6 +144,8 @@ class TransferDockProfiler:
                 self.memory_statistic[key] = value
             else:
                 self.memory_statistic[key] += value
+            if key.startswith('experience_data_value_'):
+                self.memory_statistic['experience_data_total'] += value
 
     def decrement_memory_statistic(self, key: str, value: int):
         """
@@ -137,13 +155,23 @@ class TransferDockProfiler:
             if key in self.memory_statistic:
                 if value <= self.memory_statistic[key]:
                     self.memory_statistic[key] -= value
+            if key.startswith('experience_data_value_'):
+                self.memory_statistic['experience_data_total'] -= value
 
     def output_data(self, data: str):
-        if self.profiler_file_path is None:
-            logger.info(data)
-        else:
-            with open(self.profiler_file_path, 'a') as f:
-                f.write(data + '\n')
+        pass
+
+    def output_csv(self, output_type: str, data: Dict[str, any]):
+        file_name = f"{self.profiler_file_path[:-4]}_{output_type}.csv"
+        file_exists = os.path.exists(file_name)
+        with open(file_name, mode=f"a", newline='', encoding='utf-8') as file:
+            writer = csv.writer(file)
+            items = list(data.items())
+            items.insert(0, ("time", get_current_time()))
+            data = dict(items)
+            if not file_exists:
+                writer.writerow(list(data.keys()))
+            writer.writerow(list(data.values()))
 
     def dump_device_memory(self):
         ret = acl.init()
@@ -173,14 +201,10 @@ class TransferDockProfiler:
 
     def dump_host_os_information(self):
         process = psutil.Process(os.getpid())
+        process_mem_info = process.memory_info()
+        process_cpu_info = process.cpu_percent(interval=5)
         memory_info = psutil.virtual_memory()
-        cpu_percent = psutil.cpu_percent(interval=1, percpu=True)
-        core_percent = ''
-        for idx, percent in enumerate(cpu_percent):
-            core_percent += f"core {idx}: {percent}%  "
-            if (idx + 9) % 8 == 0:
-                core_percent += '\n'
-
+        cpu_percent = process.cpu_percent(interval=5)
         self.output_data(f"dump host operation system information:")
         self.output_data(self.split_line)
         td_rss_memory = "  td process rss memory(MB)".ljust(self.format_key_pad)
@@ -190,14 +214,21 @@ class TransferDockProfiler:
         os_used_memory = "  os used memory(GB)".ljust(self.format_key_pad)
         os_memory_percent = "  os memory percent".ljust(self.format_key_pad)
         os_cpu_total_percent = "  os cpu total percent".ljust(self.format_key_pad)
-        self.output_data(f"{td_rss_memory} : {process.memory_info().rss / (1024 ** 2):.2f} MB")
-        self.output_data(f"{td_cpu_percent} : {process.cpu_percent(interval=1):.2f}%")
+        self.output_data(f"{td_rss_memory} : {process_mem_info.rss / (1024 ** 2):.2f} MB")
+        self.output_data(f"{td_cpu_percent} : {process_cpu_info:.2f}%")
         self.output_data(f"{os_total_memory} : {memory_info.total / (1024 ** 3):.2f} GB")
         self.output_data(f"{os_available_memory} : {memory_info.available / (1024 ** 3):.2f} GB")
         self.output_data(f"{os_used_memory} : {memory_info.used / (1024 ** 3):.2f} GB")
         self.output_data(f"{os_memory_percent} : {memory_info.percent}%")
-        self.output_data(f"{os_cpu_total_percent} : {psutil.cpu_percent(interval=1)}%")
+        self.output_data(f"{os_cpu_total_percent} : {cpu_percent}%")
         self.output_data(self.split_line)
+        self.output_csv(output_type="host_os",
+                        data={
+                            "cpu_percent": f"{cpu_percent:.2f}",
+                            "memory_used": f"{memory_info.used / (1024 ** 3):.2f}",
+                            "process_cpu_percent": f"{process_cpu_info:.2f}",
+                            "process_memory_used": f"{process_mem_info.rss / (1024 ** 2):.2f}",
+                        })
 
     def dump_memory_statistic(self):
         with self.memory_statistic_lock:
@@ -209,14 +240,20 @@ class TransferDockProfiler:
             for key, value in self.memory_statistic.items():
                 self.output_data(f"  memory {key.ljust(self.format_key_pad - 8)}: {value}")
             self.output_data(self.split_line)
+            self.output_csv(output_type="td_memory",
+                            data={"total_memory": f"{total_memory / (1024 ** 2):.2f}"})
 
     def dump_op_statistic(self):
         self.output_data(f"dump operation statistic:")
         self.output_data(self.split_line)
+        data_dict = {}
         for key, value in self.op_statistic.items():
             if key == 'put_experience_columns' or key == 'get_experience_columns':
                 continue
             self.output_data(f"  operation {key.ljust(self.format_key_pad - 11)}: {value}")
+            data_dict[key] = value
+            self.op_statistic[key] = 0
+        self.output_csv(output_type="op_statistic", data=data_dict)
 
         with self.put_experience_lock:
             for key, value in self.op_statistic['put_experience_columns'].items():
@@ -226,24 +263,37 @@ class TransferDockProfiler:
                 self.output_data(f"    get_experience_columns {key.ljust(self.format_key_pad - 26)}: {value}")
         self.output_data(self.split_line)
 
-    def dump_conflict_lock_time(self):
+    def dump_get_waiting_time(self):
         self.output_data(f"dump get experience sample ready detail:")
         self.output_data(self.split_line)
-        with self.conflict_lock_time_lock:
-            for key, value in self.conflict_lock_time.items():
+        time_format = "%Y/%m/%d %H:%M:%S.%f"
+        between_time_min = 0.0
+        between_time_max = 0.0
+        between_time_mean = 0.0
+        counter = 0
+        with self.get_waiting_time_lock:
+            for key, value in self.get_waiting_time.items():
                 for record in value:
                     self.output_data(f"  consumer {key.ljust(self.format_key_pad - 10)}: "
                                      f"{record['begin']} - {record['end']}")
+                    if record['end'] is None:
+                        continue
+                    counter += 1
+                    start_time = datetime.strptime(record['begin'], time_format)
+                    end_time = datetime.strptime(record['end'], time_format)
+                    time_difference = end_time - start_time
+                    between_time_min = min(between_time_min, time_difference.microseconds)
+                    between_time_max = max(between_time_max, time_difference.microseconds)
+                    between_time_mean += time_difference.microseconds
         self.output_data(self.split_line)
-
-    def dump_wait_experience_time(self):
-        self.output_data(f"dump wait experience detail:")
-        self.output_data(self.split_line)
-        with self.wait_experience_time_lock:
-            for key, value in self.wait_experience_time.items():
-                for record in value:
-                    self.output_data(f"  wait experience {key.ljust(self.format_key_pad - 17)}: "
-                                     f"{record['begin']} - {record['end']}")
+        if counter > 0:
+            between_time_mean /= counter
+            self.output_csv(output_type='wait_experience_time',
+                            data={
+                                "between_time_min": f"{int(between_time_min / 1000)}",
+                                "between_time_max": f"{int(between_time_max / 1000)}",
+                                "between_time_mean": f"{int(between_time_mean / 1000)}",
+                            })
 
     def do_get_experience_status(self, para: List[str]):
         if len(para) == 1:
@@ -330,42 +380,25 @@ class TransferDockProfiler:
                 if key.startswith('experience_data_value_'):
                     self.memory_statistic[key] = 0
 
-    def record_wait_time_begin(self, single_column: str):
-        with self.wait_experience_time_lock:
-            if single_column not in self.wait_experience_time:
-                self.wait_experience_time[single_column] = []
-            self.wait_experience_time[single_column].append({"begin": get_current_time(), "end": None})
-
-    def record_wait_time_end(self, single_column: str):
-        with self.wait_experience_time_lock:
-            if single_column not in self.wait_experience_time:
-                logger.warning(f"not found record wait time begin")
-                return
-            last_record = self.wait_experience_time[single_column][-1]
-            if 'begin' not in last_record and 'end' not in last_record:
-                logger.warning(f"not found last record wait time begin and end")
-                return
-            last_record['end'] = get_current_time()
-
     def record_wait_lock_time_begin(self, consumer: str,
                                     experience_count: int,
                                     experience_columns: List[str]):
         key = f"{consumer}_{experience_count}_[{'/'.join(experience_columns)}]"
-        with self.conflict_lock_time_lock:
-            if key not in self.conflict_lock_time:
-                self.conflict_lock_time[key] = []
-            if len(self.conflict_lock_time[key]) > 0:
-                if (self.conflict_lock_time[key][-1]['begin'] is not None and
-                        self.conflict_lock_time[key][-1]['end'] is None):
+        with self.get_waiting_time_lock:
+            if key not in self.get_waiting_time:
+                self.get_waiting_time[key] = []
+            if len(self.get_waiting_time[key]) > 0:
+                if (self.get_waiting_time[key][-1]['begin'] is not None and
+                        self.get_waiting_time[key][-1]['end'] is None):
                     return
-            self.conflict_lock_time[key].append({"begin": get_current_time(), "end": None})
+            self.get_waiting_time[key].append({"begin": get_current_time(), "end": None})
 
     def record_wait_lock_time_end(self, consumer: str,
                                   experience_count: int,
                                   experience_columns: List[str]):
         key = f"{consumer}_{experience_count}_[{'/'.join(experience_columns)}]"
-        with self.conflict_lock_time_lock:
-            if key not in self.conflict_lock_time:
+        with self.get_waiting_time_lock:
+            if key not in self.get_waiting_time:
                 logger.warning(f"not found record wait lock time begin")
-            if len(self.conflict_lock_time[key]) > 0:
-                self.conflict_lock_time[key][-1]['end'] = get_current_time()
+            if len(self.get_waiting_time[key]) > 0:
+                self.get_waiting_time[key][-1]['end'] = get_current_time()
