@@ -227,3 +227,9 @@ bash examples/r1/qwen25/r1_zero_qwen25_7b_worker.sh
 
 
 ***注意：所有节点的代码、权重、数据等路径的层级要保持一致，且启动ray的时候都位于MindSpeed-RL目录下***
+
+## 性能调优
+
+为了实现最佳训练效率，我们可以使用MindSpeed-RL的profiler模块进行性能调优。
+
+性能数据采集及分析参考[性能调优](../features/profiler.md).

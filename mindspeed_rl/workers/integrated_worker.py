@@ -9,8 +9,10 @@ import torch
 from mindspeed_rl.config_cls.megatron_config import MegatronConfig
 from mindspeed_rl.config_cls.rl_config import RLConfig
 from mindspeed_rl.config_cls.generate_config import GenerateConfig
+from mindspeed_rl.config_cls.profiler_config import ProfilerConfig   
 from mindspeed_rl.utils.tokenizer import BaseTokenizer
 from mindspeed_rl.workers.resharding.megatron_sharding_manager import MegatronOffLoader
+from mindspeed_rl.utils.utils import mstx_timer_decorator, profiler_start, profiler_step
 
 from mindspeed_rl.workers.actor_hybrid_worker import ActorHybridWorkerBase
 from mindspeed_rl.workers.reference_woker import ReferenceWorkerBase
@@ -30,6 +32,7 @@ class IntegratedWorker(ActorHybridWorkerBase, ReferenceWorkerBase, RewardWorkerB
         generate_config: GenerateConfig Configuration for generation/inference (e.g., vLLM settings).
         model_provider: Callable Function to provide the model instance.
         initialize_func: Callable Function to initialize the model and environment.
+        profiler_config: ProfilerConfig, Configuration for profiling.
         tokenizer: BaseTokenizer = None Object to retrieve the tokenizer.
         get_megatron_module: Callable = megatron_module from get_megatron_module.
         **kwargs: Additional parameters for base class argument passing.
@@ -42,6 +45,7 @@ class IntegratedWorker(ActorHybridWorkerBase, ReferenceWorkerBase, RewardWorkerB
             generate_config: GenerateConfig,
             model_provider: Callable,
             initialize_func: Callable,
+            profiler_config: ProfilerConfig = None,
             tokenizer: BaseTokenizer = None,
             get_megatron_module: Callable = None,
             **kwargs
@@ -55,6 +59,7 @@ class IntegratedWorker(ActorHybridWorkerBase, ReferenceWorkerBase, RewardWorkerB
             generate_config,
             model_provider=model_provider,
             initialize_func=initialize_func,
+            profiler_config=profiler_config,
             tokenizer=tokenizer,
             get_megatron_module=get_megatron_module,
             **kwargs
@@ -65,12 +70,13 @@ class IntegratedWorker(ActorHybridWorkerBase, ReferenceWorkerBase, RewardWorkerB
         self.reference = None
         self.ref_model = None
         self.ref_manager = None
-
+        self.profiler_config = profiler_config
 
     def initialize(self):
 
         # Based on Actor
         ActorHybridWorkerBase.initialize(self)
+        self.integrated_profiler = profiler_start(self.profiler_config, self.profiler_config.role)
 
         # Add Reference
         self.ref_model = self.get_model(self.model_provider, self.model_type, wrap_with_ddp=False)
@@ -89,10 +95,15 @@ class IntegratedWorker(ActorHybridWorkerBase, ReferenceWorkerBase, RewardWorkerB
             micro_batch_size=self.megatron_config.micro_batch_size
         )
 
+    @mstx_timer_decorator
     def compute_ref_log_prob(self):
+        compute_log_prob_profiler = profiler_start(self.profiler_config, role="reference_compute_log_prob",
+                                                   profiler_iteration=self.actor_prof_iteration)
         self.ref_manager.onload_param()
         ReferenceWorkerBase.compute_ref_log_prob(self)
         self.ref_manager.offload_param()
+        profiler_step(compute_log_prob_profiler)
+
 
     def update(self, kl_ctrl=None):
         # set update mbs
@@ -108,5 +119,6 @@ class IntegratedWorker(ActorHybridWorkerBase, ReferenceWorkerBase, RewardWorkerB
 
         ActorHybridWorkerBase.update(self, kl_ctrl)
 
+        profiler_step(self.integrated_profiler)
         args.micro_batch_size = mbs
         self.actor_hybrid.train_actor.micro_batch_size = mbs
