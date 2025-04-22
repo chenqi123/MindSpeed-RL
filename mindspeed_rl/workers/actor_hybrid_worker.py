@@ -144,7 +144,7 @@ class ActorHybridWorkerBase(BaseWorker):
                 self.num_floating_point_operations_so_far += num_floating_point_operations(self.args,
                                                                                            self.megatron_config.global_batch_size)
                 if self.parallel_state.is_pipeline_last_stage() and self.parallel_state.get_tensor_model_parallel_rank() == 0:
-                    ray.get(self.td.update_metrics.remote(value=metrics))
+                    ray.get(self.td.update_metrics.remote(value=metrics, cumulate=True))
                     ray.get(
                         self.td.update_metrics.remote(
                             "timing/update", 
@@ -263,7 +263,7 @@ class ActorHybridWorkerBase(BaseWorker):
                     prompts = batch_data['prompts']
                     prompts_list = remove_padding_and_split_to_list(prompts, self.tokenizer.eod, pad_token_id, to_list=True)
                     first_stage_resps = remove_padding_and_split_to_list(batch_data['responses'], self.tokenizer.eod, pad_token_id)
-                    
+
                     prompt_length = batch_data['prompt_length']
                     if pre_iter_avg_seq_length and pre_iter_std_seq_length and max_tokens_first_stage:
                         max_tokens = (self.generate_config.max_seq_len - max_tokens_first_stage) // self.generate_config.max_partial_times
@@ -271,9 +271,9 @@ class ActorHybridWorkerBase(BaseWorker):
                         max_tokens = (self.generate_config.max_seq_len - self.generate_config.sampling_config["max_tokens"]) // self.generate_config.max_partial_times
 
                     second_satge_resps = self.actor_hybrid.generate_sequences(
-                        copy.deepcopy(prompts_list), 
+                        copy.deepcopy(prompts_list),
                         max_tokens=max_tokens,
-                        n=1, 
+                        n=1,
                     )
                     partial_rollout_indexes = []
                     for idx, response in enumerate(second_satge_resps):
@@ -287,9 +287,9 @@ class ActorHybridWorkerBase(BaseWorker):
                         partial_rollout_merged_responses.append(torch.cat((first_resp.cpu(), second_resp)))
 
                     responses_length = [torch.tensor([len(resp)]) for resp in partial_rollout_merged_responses]
-                    
+
                     prompts = [copy.deepcopy(p[:pl.item()]) for p, pl in zip(prompts, prompt_length)]
-                    
+
                     input_ids_list = []
                     for prompt, response in zip(prompts, partial_rollout_merged_responses):
                         input_ids_list.append(torch.cat((prompt.cpu(), response), dim=0))
@@ -301,8 +301,8 @@ class ActorHybridWorkerBase(BaseWorker):
                     }
                     ray.get(
                             self.td.update_metrics.remote(
-                                "timing/rollout", 
-                                value=[round(time.time(), 4), round(start_time, 4)], 
+                                "timing/rollout",
+                                value=[round(time.time(), 4), round(start_time, 4)],
                                 cumulate=True
                             )
                     )
@@ -322,7 +322,7 @@ class ActorHybridWorkerBase(BaseWorker):
             if self.generate_config.enable_partial_rollout:
                 ray.get(
                     self.td.update_metrics.remote(
-                        "total_partial_rollout_indexes", 
+                        "total_partial_rollout_indexes",
                         value=total_partial_rollout_indexes,
                         cumulate=True
                     )
