@@ -331,3 +331,27 @@ class BaseWorker(BaseRayWorker, ABC):
                                                                                                     use_vllm) == 0:
             output = {key: value.cpu() if not isinstance(value, List) else value for key, value in output.items()}
             self.td.put_experience.remote(data_dict=output, indexes=index)
+
+    def get_dp_range_indexes(self, experience_count, use_vllm=False):
+        if use_vllm:
+            current_dp_rank, dp_world_size = self.get_vllm_dp_rank()
+        else:
+            current_dp_rank = self.parallel_state.get_data_parallel_rank()
+            dp_world_size = self.parallel_state.get_data_parallel_world_size()
+        assign_batch_size = self.megatron_config.global_batch_size // dp_world_size
+        return get_current_dp_range_indexes(experience_count=experience_count,
+                                            assign_batch_size=assign_batch_size,
+                                            current_dp_rank=current_dp_rank)
+
+    @staticmethod
+    def get_vllm_dp_rank():
+        get_rollout_data_parallel_rank = torch.distributed.get_rank()
+        vllm_dp_groups = get_vllm_tp_group_ranks()
+        if vllm_dp_groups is None:
+            raise ValueError("vllm dp groups is None")
+        for index, dp_group in enumerate(vllm_dp_groups):
+            if get_rollout_data_parallel_rank in dp_group:
+                current_dp_rank = index
+        return current_dp_rank, len(vllm_dp_groups)
+
+
