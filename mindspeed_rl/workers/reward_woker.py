@@ -95,7 +95,7 @@ class RewardWorkerBase(BaseWorker):
                                                                  tp_size=self.megatron_config.tensor_model_parallel_size,
                                                                  indexes=sorted_indexes.pop(
                                                                      0) if self.rl_config.guarantee_order else None,
-                                                                 get_n_samples=False)
+                                                                 )
             if not start_time_defined:
                 start_time = time.time()
                 start_time_defined = True

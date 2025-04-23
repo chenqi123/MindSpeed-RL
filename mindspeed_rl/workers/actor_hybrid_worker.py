@@ -111,13 +111,17 @@ class ActorHybridWorkerBase(BaseWorker):
         return self.args.consumed_train_samples
 
     def update(self, kl_ctrl=None):
+        start_sharding_enter_train = time.time()
         self.sharding_manager.enter_train_mode()
+        sharding_train_interval = time.time() - start_sharding_enter_train
 
         self.args.curr_iteration = self.iteration
 
         experience_consumer_stage = 'actor_train'
+
         experience_columns = ['responses', 'advantages', 'old_log_prob',
                              'ref_log_prob', 'input_ids', 'response_length', 'prompt_length']
+
         experience_count = self.megatron_config.global_batch_size // self.parallel_state.get_data_parallel_world_size()
 
         #get lr
@@ -128,6 +132,7 @@ class ActorHybridWorkerBase(BaseWorker):
         sorted_indexes = self.get_dp_range_indexes(experience_count,
                                                    use_vllm=False) if self.rl_config.guarantee_order else None
         start_time_defined = False
+        count = 0
         while self.all_consumed(experience_consumer_stage, sorted_indexes) > 0:
             batch_data, index = self.dispatch_transfer_dock_data(experience_consumer_stage,
                                                                  experience_columns,
@@ -141,6 +146,7 @@ class ActorHybridWorkerBase(BaseWorker):
                 start_time_defined = True
             if batch_data and index:
                 metrics = self.actor_hybrid.update_actor(batch_data, kl_ctrl)
+
                 # self.empty_cache()
                 self.args.consumed_train_samples += self.megatron_config.global_batch_size // self.rl_config.n_samples_per_prompt
                 self.num_floating_point_operations_so_far += num_floating_point_operations(self.args,
@@ -156,14 +162,25 @@ class ActorHybridWorkerBase(BaseWorker):
                     )
 
         self.iteration += 1
+        start_sharding_exit_train = time.time()
         self.sharding_manager.exit_train_mode()
+        sharding_train_interval += (time.time() - start_sharding_exit_train)
+        ray.get(
+            self.td.update_metrics.remote(
+                "timing/resharding_to_train",
+                value=[sharding_train_interval],
+                cumulate=True
+            )
+        )
 
     def save_ckpt(self, iteration: int):
         self.save_checkpoint(iteration, self.model, self.optimizer, self.opt_param_scheduler,
                              self.num_floating_point_operations_so_far)
 
     def generate_sequences(self):
+        start_sharding_enter_infer = time.time()
         self.sharding_manager.enter_infer_mode()
+        sharding_infer_interval = time.time() - start_sharding_enter_infer
 
         experience_consumer_stage = 'actor_rollout'
         experience_columns = ['prompts', 'prompt_length']
@@ -199,7 +216,7 @@ class ActorHybridWorkerBase(BaseWorker):
                 responses = remove_padding_and_split_to_list(responses_pad_right, self.tokenizer.eod, pad_token_id)
 
                 responses_length = [torch.tensor([len(response)]) for response in responses]
-                # copy prompts (from 1 to n_samples_per_prompt)
+
                 prompts_data = prompts
                 prompts = []
                 for prompt in prompts_data:
@@ -224,7 +241,17 @@ class ActorHybridWorkerBase(BaseWorker):
                             cumulate=True
                         )
                 )
+
+        start_sharding_exit_infer = time.time()
         self.sharding_manager.exit_infer_mode()
+        sharding_infer_interval += (time.time() - start_sharding_exit_infer)
+        ray.get(
+            self.td.update_metrics.remote(
+                "timing/resharding_to_infer",
+                value=[sharding_infer_interval],
+                cumulate=True
+            )
+        )
 
     def compute_log_prob(self):
         self.sharding_manager.enter_forward_mode()
