@@ -130,7 +130,7 @@ class ActorHybridWorkerBase(BaseWorker):
         ray.get(self.td.update_metrics.remote(key='grpo/lr', value=learning_rate))
 
         start_time_defined = False
-        count = 0
+
         while self.all_consumed(experience_consumer_stage) > 0:
             batch_data, index = self.dispatch_transfer_dock_data(experience_consumer_stage,
                                                                  experience_columns,
@@ -143,7 +143,6 @@ class ActorHybridWorkerBase(BaseWorker):
             if batch_data and index:
                 metrics = self.actor_hybrid.update_actor(batch_data, kl_ctrl)
 
-                # self.empty_cache()
                 self.args.consumed_train_samples += self.megatron_config.global_batch_size // self.rl_config.n_samples_per_prompt
                 self.num_floating_point_operations_so_far += num_floating_point_operations(self.args,
                                                                                            self.megatron_config.global_batch_size)

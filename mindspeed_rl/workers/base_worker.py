@@ -218,7 +218,6 @@ class BaseWorker(BaseRayWorker, ABC):
                 get_pipeline_model_parallel_rank(self.parallel_state, use_vllm) == 0:
             batch_data, index = ray.get(self.td.get_experience.remote(experience_consumer_stage, experience_columns,
                                                                       experience_count,
-                                                                      multiple=tp_size,
                                                                       get_n_samples=get_n_samples,
                                                                       target_seq_len=target_seq_len))  # cpu数据
             if not index:  # 判断是否取出数据，未取出数据为-1
