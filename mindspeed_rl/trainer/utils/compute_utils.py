@@ -227,7 +227,7 @@ def compute_grpo_data_metrics(
                                                   assign_batch_size=global_batch_size) if guarantee_order else None
     while not ray.get(td.all_consumed.remote(experience_consumer_stage)):
         batch, index = ray.get(
-            td.get_experience.remote(experience_consumer_stage, experience_columns, experience_count, pad_id=pad_id,
+            td.get_experience.remote(experience_consumer_stage, experience_columns, experience_count,
                                      indexes=sorted_indexes.pop(0) if guarantee_order else None)
         )
         if batch and index:
