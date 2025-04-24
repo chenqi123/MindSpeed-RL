@@ -149,7 +149,7 @@ class BaseWorker(BaseRayWorker, ABC):
         self.td = None
         self.args = None
 
-    def all_consumed(self, experience_consumer_stage, use_vllm=False):
+    def all_consumed(self, experience_consumer_stage, sorted_indexes, use_vllm=False):
         if use_vllm:
             current_device = next(self.inference_model.model.parameters()).device
         else:
