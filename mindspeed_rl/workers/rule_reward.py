@@ -36,8 +36,7 @@ class RuleReward(object):
                 self.td.get_experience.remote(
                     experience_consumer_stage,
                     experience_columns,
-                    experience_count,
-                    pad_id=pad_token_id
+                    experience_count
                 )
             )  # cpu数据
 
