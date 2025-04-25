@@ -833,7 +833,7 @@ def trans_input_to_experience(experience_dict: Dict[str, Union[Tensor, List[Tens
     return experience_columns, experience_list
 
 
-def pack_experience_columns(experience_dict, experience_count):
+def pack_experience_columns(experience_dict):
     """
     Compress experiences by packing tensors into ONE.
     from experience_dict
@@ -858,25 +858,11 @@ def pack_experience_columns(experience_dict, experience_count):
             'attention_mask': tensor([1, 2, 3, 4])
         }
     """
-
-    if not experience_dict:
-        raise ValueError(f"ERROR: when pack, get an empty experience_dict")
-
     batch_data = {}
     batch_data_length = {}
-
-    for key, value in experience_dict.items():
-        if len(value) != experience_count:
-            raise ValueError(f"ERROR: when pack, experience '{key}' number does not match experience_count")
-        packed_experience = []
-        data_length = []
-        for i in range(experience_count):
-            packed_experience.extend(value[i].tolist())
-            data_length.append(len(value[i]))
-
-        batch_data[key] = torch.tensor(packed_experience, dtype=value[0].dtype)
-        batch_data_length[key] = torch.tensor(data_length, dtype=torch.int32)
-
+    for column, experiences in experience_dict.items():
+        batch_data[column] = torch.cat(experiences)
+        batch_data_length[column] = torch.tensor([len(e) for e in experiences], dtype=torch.int32)
     return batch_data, batch_data_length
 
 
