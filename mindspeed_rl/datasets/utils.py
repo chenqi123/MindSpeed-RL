@@ -139,8 +139,8 @@ def _build_index_mappings(
                 shuffle_idx.extend(new_document_ids.tolist())
                 epoch += 1
 
-            if full_shuffle_instruction_dataset:
-                random.shuffle(shuffle_idx)
+            # if full_shuffle_instruction_dataset:
+            #     random.shuffle(shuffle_idx)
 
             np.save(shuffle_idx_filename, shuffle_idx, allow_pickle=True)
 
@@ -171,8 +171,8 @@ def _build_sequential_idx(nb_documents: int, start_index):
 
 def _build_shuffle_idx(nb_documents: int, start_index, np_rng, no_shuffle):
     """Build the range [0, dataset_size) and shuffle."""
-    if not no_shuffle:
-        result = _build_sequential_idx(nb_documents, start_index)
+    result = _build_sequential_idx(nb_documents, start_index)
     # in-place shuffling
-    np_rng.shuffle(result)
+    # if not no_shuffle:
+    #     np_rng.shuffle(result)
     return result
