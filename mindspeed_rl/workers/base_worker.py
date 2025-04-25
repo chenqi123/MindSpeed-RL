@@ -36,6 +36,8 @@ logger = Loggers("base_worker")
 
 _DP_RANGE_DATA_CONSUMED_FLAG = 0
 
+_DP_RANGE_DATA_NOT_CONSUMED_FLAG = 1
+
 
 class BaseRayWorker:
     def __init__(self):
@@ -152,6 +154,8 @@ class BaseWorker(BaseRayWorker, ABC):
     def all_consumed(self, experience_consumer_stage, sorted_indexes, use_vllm=False):
         if self.rl_config.guarantee_order and not sorted_indexes:
             return _DP_RANGE_DATA_CONSUMED_FLAG
+        elif self.rl_config.guarantee_order:
+            return _DP_RANGE_DATA_NOT_CONSUMED_FLAG
         if use_vllm:
             current_device = next(self.inference_model.model.parameters()).device
         else:
