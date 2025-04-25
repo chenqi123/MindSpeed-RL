@@ -359,6 +359,7 @@ class MegatronConfig(BaseConfig):
         self.recompute_activation_function = False
         self.swap_attention = False
 
-
+        self.use_ascend_coc = False
+        self.coc_fused_kernel = False
 
         self.update(training_config, model_config)
