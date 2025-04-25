@@ -150,6 +150,8 @@ class BaseWorker(BaseRayWorker, ABC):
         self.args = None
 
     def all_consumed(self, experience_consumer_stage, sorted_indexes, use_vllm=False):
+        if self.rl_config.guarantee_order and not sorted_indexes:
+            return _DP_RANGE_DATA_CONSUMED_FLAG
         if use_vllm:
             current_device = next(self.inference_model.model.parameters()).device
         else:
@@ -161,8 +163,6 @@ class BaseWorker(BaseRayWorker, ABC):
                                   device=current_device)
         torch.distributed.all_reduce(status, group=get_model_parallel_group(self.parallel_state, use_vllm),
                                      op=torch.distributed.ReduceOp.MAX)
-        if self.rl_config.guarantee_order and not sorted_indexes:
-            return _DP_RANGE_DATA_CONSUMED_FLAG
         return status
 
     def setup_distributed_rank(self):
