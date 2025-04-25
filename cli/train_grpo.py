@@ -1,5 +1,4 @@
 # Copyright (c) 2025, HUAWEI CORPORATION. All rights reserved.
-# Copyright (c) 2022, NVIDIA CORPORATION. All rights reserved.
 """
 Note that we don't combine the main with trainer as trainer is used by other main.
 """
@@ -13,6 +12,7 @@ import hydra
 import ray
 import torch
 import yaml
+from torch.utils.data import RandomSampler, SequentialSampler
 
 from mindspeed_rl.config_cls.validate_config import validate_rl_args
 from mindspeed_rl.utils import get_tokenizer
@@ -128,9 +128,17 @@ def train(config):
     actor_worker.wait_all_ref_objs_run_over()
 
     consumed_train_samples = actor_worker.get_consumed_train_samples()
+
+    if not actor_config.no_shuffle:
+        train_dataloader_generator = torch.Generator()
+        train_dataloader_generator.manual_seed(1234)
+        sampler = RandomSampler(data_source=train_ds, generator=train_dataloader_generator)
+    else:
+        sampler = SequentialSampler(data_source=train_ds)
     data_loader = PromptDataLoader(
         train_ds, consumed_train_samples, actor_config.global_batch_size,
-        actor_config.num_workers, actor_config.seed, actor_config.dataset_additional_keys
+        actor_config.num_workers, actor_config.seed, actor_config.dataset_additional_keys,
+        sampler
     )
     logger.info('after dataloader is built')
 

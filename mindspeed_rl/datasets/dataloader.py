@@ -188,7 +188,8 @@ class PromptDataLoader(torch.utils.data.DataLoader):
                  global_batch_size,
                  num_workers,
                  seed,
-                 dataset_additional_keys):
+                 dataset_additional_keys,
+                 sampler):
 
 
         batch_sampler = PromptSampler(
@@ -211,5 +212,5 @@ class PromptDataLoader(torch.utils.data.DataLoader):
                         num_workers=num_workers,
                         generator=torch.Generator().manual_seed(seed),
                         collate_fn=collator,
-                        pin_memory=True
-                         )
+                        pin_memory=True,
+                        sampler=sampler)

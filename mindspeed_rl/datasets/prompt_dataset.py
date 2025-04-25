@@ -31,6 +31,7 @@ class PromptDataset(BaseDataset):
             pad_token: int = 0,
             eos_token: int = 1,
             extra_param: Any = None,
+            no_shuffle: bool = False,
             **kwargs,
     ):
         self.data_prefix = data_prefix
@@ -53,7 +54,8 @@ class PromptDataset(BaseDataset):
                                                        num_samples=self.num_samples,
                                                        seed=seed,
                                                        full_shuffle_instruction_dataset=full_shuffle_instruction_dataset,
-                                                       parallel_state=None)
+                                                       parallel_state=None,
+                                                       no_shuffle=no_shuffle)
             dataset_type = "Prompt_DS_Packed"
         else:
             raise NotImplementedError('non packed data are not supported yet.')
