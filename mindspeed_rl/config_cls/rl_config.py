@@ -47,6 +47,7 @@ class RLConfig(BaseConfig):
     def __init__(self, config_dict):
         self.runtime_env_path = 'configs/envs/runtime_env.yaml'
         self.rule_reward = True
+        self.rule_reward_num_process=1
         self.beta = 0.1
         self.actor_resource = None
         self.reference_resource = None

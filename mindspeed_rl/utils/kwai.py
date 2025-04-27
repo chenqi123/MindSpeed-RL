@@ -12,7 +12,12 @@ from .evaluation_utils.math_util import evaluate_math
 import time
 import ray
 from tqdm.asyncio import tqdm
-
+import time
+import multiprocessing as mp
+from multiprocessing import Process, Queue
+import signal
+import time
+from contextlib import contextmanager
 
 def validate_response_structure(processed_str: str, task: str) -> bool:
     """只检查是否有</think>标签且标签前有内容"""
@@ -30,15 +35,18 @@ def validate_response_structure(processed_str: str, task: str) -> bool:
     
     return validation_passed
 
-
-def process_completion(completion, task, reference):
-    if task == "code":
-        return evaluate_code(completion, reference)
-    elif task == "math":
-        return evaluate_math(completion, str(reference))
-    else:
-        print('task')
-        raise NotImplementedError
+def process_completion(q, completions, tasks, references):
+    result = []
+    for completion, task, reference in zip(completions, tasks, references):
+        if task == "code":
+            result.append([evaluate_code(completion, reference)])
+        elif task == "math":
+            result.append([evaluate_math(completion, str(reference))])
+        else:
+            print('task')
+            raise NotImplementedError
+    q.put(result)
+    return 
 
 
 def get_format_score(validation_passed):
@@ -149,27 +157,89 @@ async def parallel_evaluate_continual_async(completions, references, tasks, num_
         scores.append(total_score)
     return scores
 
-@ray.remote
-def process_row(completion, reference, task, timeout=300.0):
+
+# @ray.remote
+def process_row(completion, reference, task, max_num_workers=8):
     """
     Process a single row synchronously.
     """
-    try:
-        result = process_completion(completion, task, reference)
-        return [result]
-    except Exception as e:
-        print(f"Error processing completion in Process_Row function: {completion[:10]}, Error: {e}")
-        return None
+    length = len(completion)
+    timeout = length / max_num_workers * 100
+    print('zyl_timeout : ',timeout)
+    result = multiprocess_executor(process_completion, completion, task, reference, timeout_seconds=timeout, max_num_workers=max_num_workers)
+    return result
+
+def multiprocess_executor(worker, completion, tasks, reference, timeout_seconds=30, max_num_workers=8):
+    if not completion:
+        return []
+
+    # 根据数据量调整进程数，保证每个进程至少有一个任务
+    num_workers = min(len(completion), mp.cpu_count() - 1, max_num_workers)
+    batch_size = len(completion) // num_workers
+
+    processes = []
+    lengths = []
+    queues = []  # 每个进程一个队列，用于按顺序接收返回结果
+
+    for i in range(num_workers):
+        start_index = i * batch_size
+        end_index = (i + 1) * batch_size if i < num_workers - 1 else len(completion)
+        batch_length = end_index - start_index
+        lengths.append(batch_length)
+        sequence_batch = completion[start_index:end_index]
+        answer_batch = reference[start_index:end_index]
+        task_batch = tasks[start_index:end_index]
+        print(f'zyl_task_batch = {task_batch}')
+        q = Queue()
+        queues.append(q)
+        p = Process(target=worker, args=(q, sequence_batch, task_batch, answer_batch))
+        processes.append(p)
+        p.start()
+
+    final_results = []
+    for i, p in enumerate(processes):
+        p.join(timeout=timeout_seconds)
+        if p.is_alive():
+            p.terminate()
+            # 修改打印信息，和实际返回的 0.0 一致，也可按需改为[-1]
+            print(f'进程 {i} 超时，返回一个大小为 {lengths[i]} 的 [0.0] 列表')
+            for _ in range(lengths[i]):
+                final_results.append([(False, 'No answer found')])
+        else:
+            try:
+                # 从对应的队列中获取返回值
+                res = queues[i].get_nowait()
+                final_results.extend(res)
+            except Exception:
+                for _ in range(lengths[i]):
+                    final_results.append([(False, 'No answer found')])
+    return final_results
 
 def sequential_evaluate_continual(completions, references, tasks):
     """
     Evaluate rows sequentially without concurrency.
     """
+    # num_workers = 1
     scores = []
     futures = []
-    for completion, reference, task in zip(completions, references, tasks):
-        futures.append(process_row.remote(completion, reference, task ))
-    results = ray.get(futures)
+    temp_list = []
+    # batch_size = len(completions) // num_workers
+    
+    # for i in range(num_workers):
+    # start_index = i * batch_size
+    # end_index = (i + 1) * batch_size if i < num_workers - 1 else len(completions)
+    # batch_length = end_index - start_index
+    # completion = completions[start_index:end_index]
+    # reference = references[start_index:end_index]
+    # task = tasks[start_index:end_index]
+    # futures.append(process_row.remote(completion, reference, task, 4))
+
+    # results = ray.get(futures)
+    results = process_row(completions, references, tasks)
+    # print('========================================')
+    # print(f'zyl_________-111111111111 = {results}')
+    # # results = [item for sublist in results for item in sublist]
+    # # print(f'zyl_________-111111111111 = {results}')
     for completion, reference, task, result in zip(completions, references, tasks, results):
         validation_passed = validate_response_structure(completion, task)
 
@@ -206,8 +276,6 @@ def sequential_evaluate_continual(completions, references, tasks):
     return scores
 
 
-
-
 def compute_score(queue, sequences, answers, tasks, *kwargs):
     do_print = True
     # completions = [completions]
@@ -223,7 +291,6 @@ def compute_score(queue, sequences, answers, tasks, *kwargs):
     try:
         res = sequential_evaluate_continual(sequences, answers, tasks)
         print("res:", res[0])
-        # return res
     except asyncio.TimeoutError as e:
         print('Global timeout in reward computing! Setting all as 0.5.')
         res = [0.02 for _ in range(len(sequences))]
