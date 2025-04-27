@@ -184,19 +184,11 @@ class PromptDataLoader(torch.utils.data.DataLoader):
     """
     def __init__(self,
                  dataset,
-                 consumed_samples,
+                 sampler,
                  global_batch_size,
                  num_workers,
                  seed,
-                 dataset_additional_keys,
-                 sampler):
-
-
-        # batch_sampler = PromptSampler(
-        #     total_samples=len(dataset),
-        #     consumed_samples=consumed_samples,
-        #     batch_size=global_batch_size)
-
+                 dataset_additional_keys):
         def collator(features, return_tensors=None):
             features_dict = {}
 
@@ -208,9 +200,10 @@ class PromptDataLoader(torch.utils.data.DataLoader):
             return features_dict
 
         super().__init__(dataset,
-                        # batch_sampler=batch_sampler,
                         num_workers=num_workers,
                         generator=torch.Generator().manual_seed(seed),
                         collate_fn=collator,
                         pin_memory=True,
-                        sampler=sampler)
+                        sampler=sampler,
+                        batch_size=global_batch_size,
+                        drop_last=True)

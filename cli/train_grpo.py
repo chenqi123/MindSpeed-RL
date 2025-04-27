@@ -131,15 +131,16 @@ def train(config):
 
     if not actor_config.no_shuffle:
         train_dataloader_generator = torch.Generator()
-        train_dataloader_generator.manual_seed(1234)
+        train_dataloader_generator.manual_seed(actor_config.seed)
         sampler = RandomSampler(data_source=train_ds, generator=train_dataloader_generator)
     else:
         sampler = SequentialSampler(data_source=train_ds)
     data_loader = PromptDataLoader(
-        train_ds, consumed_train_samples, actor_config.global_batch_size,
+        train_ds, sampler, actor_config.global_batch_size,
         actor_config.num_workers, actor_config.seed, actor_config.dataset_additional_keys,
-        sampler
     )
+    [next(data_loader) for _ in range(consumed_train_samples // actor_config.global_batch_size)]
+
     logger.info('after dataloader is built')
 
     reference_worker.wait_all_ref_objs_run_over()
