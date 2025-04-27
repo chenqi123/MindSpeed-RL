@@ -14,6 +14,7 @@ import numpy as np
 import torch
 import torch_npu
 from torch import Tensor
+from megatron.core import parallel_state as mpu
 
 
 def get_current_dp_range_indexes(experience_count, assign_batch_size, current_dp_rank=0):
@@ -83,6 +84,65 @@ def get_tune_attention_mask(attention_mask_1d, reset_attention_mask=True, tokeni
     attention_mask = attention_mask.masked_fill((attention_mask_1d < 0.5).view(-1, 1, 1, seq_length), value=0)
     attention_mask = (attention_mask < 0.5)
     return attention_mask
+
+
+def preprocess_packed_seqs(input_ids, attention_mask_1d):
+    batch_size = input_ids.shape[0]
+    seqlens_in_batch = attention_mask_1d.sum(dim=-1, dtype=torch.int32)
+    tp_size = mpu.get_tensor_model_parallel_world_size()
+    cp_size = mpu.get_context_parallel_world_size()
+    cp_rank = mpu.get_context_parallel_rank()
+    if cp_size > 1:
+        align_size = tp_size * cp_size * 2
+    else:
+        align_size = tp_size
+    pad_size = (align_size - seqlens_in_batch % align_size) % align_size
+    seqlens_in_batch_padded = seqlens_in_batch + pad_size
+    cu_seqlens = torch.zeros(batch_size + 1, dtype=torch.int32, device=input_ids.device)
+    cu_seqlens[1:] = torch.cumsum(seqlens_in_batch, dim=0)
+    cu_seqlens_padded = torch.zeros(batch_size + 1, dtype=torch.int32, device=input_ids.device)
+    cu_seqlens_padded[1:] = torch.cumsum(seqlens_in_batch_padded, dim=0)
+    
+    shape = list(input_ids.shape[1:])
+    shape[0] = seqlens_in_batch_padded.sum().item() // cp_size
+    input_ids_packed = torch.zeros(shape, dtype=input_ids.dtype, device=input_ids.device)
+    for i in range(batch_size):
+        if cp_size <= 1:
+            seqlen = seqlens_in_batch[i]
+            input_ids_packed[cu_seqlens_padded[i]:cu_seqlens_padded[i] + seqlen] = input_ids[i, :seqlen]
+            continue
+        seqlen = seqlens_in_batch_padded[i] // cp_size
+        half_seqlen = seqlen // 2
+        start_idx = cu_seqlens_padded[i] // cp_size
+        # split to 2 chunks
+        d = input_ids[i, :seqlen]
+        input_ids_packed[start_idx:start_idx + half_seqlen] = d[half_seqlen * cp_rank:half_seqlen * (cp_rank + 1)]
+
+        remain_start = seqlens_in_batch_padded[i] - half_seqlen * (cp_rank + 1)
+        remain_end = seqlens_in_batch_padded[i] - half_seqlen * cp_rank 
+        remain_end = min(remain_end, d.shape[0])
+        remain_len = remain_end - remain_start
+        if remain_len > 0:
+            input_ids_packed[start_idx + half_seqlen:start_idx + half_seqlen +
+                            remain_len] = d[remain_start:remain_end]
+
+    position_ids_packed = torch.zeros(shape, dtype=torch.int32, device=input_ids.device)
+    for i in range(batch_size):
+        position_ids_packed[cu_seqlens_padded[i]:cu_seqlens_padded[i + 1]] = torch.arange(seqlens_in_batch_padded[i], device=input_ids.device)
+        
+    return input_ids_packed.unsqueeze(0), position_ids_packed.unsqueeze(0), seqlens_in_batch, cu_seqlens_padded
+
+
+def postprocess_packed_seqs(output,
+                            seqlens_in_batch,
+                            cu_seqlens_padded,
+                            batch_size,
+                            seq_len):
+    shape = [batch_size, seq_len] + list(output.shape[2:])  # 1,packed, dim -> batch_size, seq_len, dim
+    output_new = torch.zeros(shape, dtype=output.dtype, device=output.device)
+    for i in range(batch_size):
+        output_new[i, :seqlens_in_batch[i]] = output[0, cu_seqlens_padded[i]:cu_seqlens_padded[i] + seqlens_in_batch[i]]
+    return output_new
 
 
 def append_to_dict(data: Dict, new_data: Dict):
