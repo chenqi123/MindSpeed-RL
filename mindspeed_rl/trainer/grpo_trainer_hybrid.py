@@ -103,14 +103,12 @@ class RayGRPOTrainer(RayBaseTrainer):
             else:
                 reward.init_transfer_dock.remote(self.transfer_dock)
 
-    def fit(self, data_loader: DataLoader):
+    def fit(self, data_iters):
         """
         The utils loop of GRPO
         """
         logger = Loggers('grpo_trainer_hybrid')
         metrics = Metric()
-
-        data_iters = iter(data_loader)
 
         iteration = self.actor_worker.get_iteration()
 

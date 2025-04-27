@@ -138,7 +138,8 @@ def train(config):
         train_ds, sampler, actor_config.global_batch_size,
         actor_config.num_workers, actor_config.seed, actor_config.dataset_additional_keys,
     )
-    [next(data_loader) for _ in range(consumed_train_samples // actor_config.global_batch_size)]
+    data_iters = iter(data_loader)
+    [next(data_iters) for _ in range(consumed_train_samples // actor_config.global_batch_size)]
 
     logger.info('after dataloader is built')
 
@@ -160,7 +161,7 @@ def train(config):
         **rl_config.dict()
     )
 
-    trainer.fit(data_loader)
+    trainer.fit(data_iters)
     logger.info("training process successfully!")
 
 
