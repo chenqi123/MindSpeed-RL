@@ -104,15 +104,11 @@ def _build_index_mappings(
         seed,
         full_shuffle_instruction_dataset,
         parallel_state,
-        no_shuffle
 ):
     """
     - `shuffle_index` is [num_epoch * len(self.mtf)]
     - `sample_index` is [num_sample, 2] (storing the start and end of the sample). We query the sample via `self.shuffle_index[start:end]`
     """
-
-    # rng state
-    np_rng = np.random.RandomState(seed=seed)
 
     # Filename of the index mappings.
     _filename = data_prefix
@@ -133,14 +129,12 @@ def _build_index_mappings(
                 new_document_ids = _build_shuffle_idx(
                     nb_documents=nb_documents,
                     start_index=start_index,
-                    np_rng=np_rng,
-                    no_shuffle=no_shuffle
                 )
                 shuffle_idx.extend(new_document_ids.tolist())
                 epoch += 1
 
-            # if full_shuffle_instruction_dataset:
-            #     random.shuffle(shuffle_idx)
+            if full_shuffle_instruction_dataset:
+                random.shuffle(shuffle_idx)
 
             np.save(shuffle_idx_filename, shuffle_idx, allow_pickle=True)
 
@@ -169,7 +163,7 @@ def _build_sequential_idx(nb_documents: int, start_index):
     return result
 
 
-def _build_shuffle_idx(nb_documents: int, start_index, np_rng, no_shuffle):
+def _build_shuffle_idx(nb_documents: int, start_index):
     """Build the range [0, dataset_size) and shuffle."""
     result = _build_sequential_idx(nb_documents, start_index)
 

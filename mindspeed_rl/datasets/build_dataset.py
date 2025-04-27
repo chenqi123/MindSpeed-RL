@@ -33,7 +33,6 @@ def build_train_valid_test_datasets(
         tokenizer: Any = None,
         parallel_state: Any = None,
         full_shuffle_instruction_dataset: bool = False,
-        no_shuffle: bool = False,
         reset_position_ids: bool = False,
         prompt_type: str = None,
         prompt_type_path: str = None,
@@ -52,7 +51,6 @@ def build_train_valid_test_datasets(
         tokenizer: tokenizer by get_tokenizer
         parallel_state: megatron parallel state
         full_shuffle_instruction_dataset: full shuffle for all index
-        no_shuffle: do not use shuffle index
         reset_position_ids: support for TND Training
         prompt_type: for instruction training, model related
         prompt_type_path: the path to templates.json
@@ -76,7 +74,6 @@ def build_train_valid_test_datasets(
         dataset_cls=dataset_cls,
         parallel_state=parallel_state,
         full_shuffle_instruction_dataset=full_shuffle_instruction_dataset,
-        no_shuffle=no_shuffle,
         reset_position_ids=reset_position_ids,
         prompt_type=prompt_type,
         prompt_type_path=prompt_type_path,
@@ -96,7 +93,6 @@ def _build_train_valid_test_datasets(
         dataset_cls=None,
         parallel_state=None,
         full_shuffle_instruction_dataset=None,
-        no_shuffle=False,
         reset_position_ids=None,
         prompt_type=None,
         prompt_type_path=None,
@@ -143,7 +139,6 @@ def _build_train_valid_test_datasets(
                 documents=documents,
                 seed=seed,
                 full_shuffle_instruction_dataset=full_shuffle_instruction_dataset,
-                no_shuffle=no_shuffle,
                 reset_position_ids=reset_position_ids,
                 prompt_type=prompt_type,
                 prompt_type_path=prompt_type_path,
