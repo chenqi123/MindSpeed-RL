@@ -5,6 +5,7 @@ from typing import Callable
 
 import ray
 import torch
+import logging as logger
 
 from mindspeed_rl.config_cls.megatron_config import MegatronConfig
 from mindspeed_rl.config_cls.rl_config import RLConfig
@@ -138,6 +139,7 @@ class ReferenceWorkerBase(BaseWorker):
                         value=[round(ref_end_time, 4)]
                     )
             )
+        logger.info("finish compute ref log prob")
         self.empty_cache()
 
 
