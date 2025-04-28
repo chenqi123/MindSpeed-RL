@@ -27,7 +27,6 @@ from mindspeed_rl.datasets.prompt_dataset import PromptDataset
 from mindspeed_rl.datasets.dataloader import PromptDataLoader
 from mindspeed_rl.workers.rule_reward import RuleReward
 from mindspeed_rl.trainer.grpo_trainer_hybrid import RayGRPOTrainer
-from mindspeed_rl.workers.scheduler.launcher import RayActorGroup
 from mindspeed_rl.workers.actor_hybrid_worker import ActorHybridWorker
 from mindspeed_rl.workers.reference_woker import ReferenceWorker
 from mindspeed_rl.workers.reward_woker import RewardWorker
@@ -38,6 +37,11 @@ logger = Loggers("grpo_train")
 
 @ray.remote
 def train(config):
+    if hasattr(config, "ai_framework") and config.ai_framework == "mindspore":
+        from mindspeed_rl.workers.scheduler.launcher import RayActorGroupMs as RayActorGroup
+    else:
+        from mindspeed_rl.workers.scheduler.launcher import RayActorGroup
+
     actor_config, ref_config, reward_config, rl_config, generate_config = parse_training_config(config)
 
     tokenizer = get_tokenizer(tokenizer_model=actor_config.tokenizer_name_or_path,
