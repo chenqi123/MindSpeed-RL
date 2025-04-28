@@ -2,10 +2,10 @@
 
 import time
 from typing import Callable
+import logging as logger
 
 import ray
 import torch
-import logging as logger
 
 from mindspeed_rl.config_cls.megatron_config import MegatronConfig
 from mindspeed_rl.config_cls.rl_config import RLConfig
