@@ -13,7 +13,6 @@ import hydra
 import ray
 import torch
 import yaml
-from torch.utils.data import RandomSampler, SequentialSampler
 from ray.util import placement_group
 
 from mindspeed_rl.config_cls.validate_config import validate_rl_args
@@ -143,15 +142,10 @@ def train(config):
 
     consumed_train_samples = actor_worker.get_consumed_train_samples()
 
-    if not actor_config.no_shuffle:
-        train_dataloader_generator = torch.Generator()
-        train_dataloader_generator.manual_seed(actor_config.seed)
-        sampler = RandomSampler(data_source=train_ds, generator=train_dataloader_generator)
-    else:
-        sampler = SequentialSampler(data_source=train_ds)
     data_loader = PromptDataLoader(
-        train_ds, sampler, actor_config.global_batch_size,
+        train_ds, actor_config.global_batch_size,
         actor_config.num_workers, actor_config.seed, actor_config.dataset_additional_keys,
+        actor_config.no_shuffle
     )
     data_iters = iter(data_loader)
     [next(data_iters) for _ in range(consumed_train_samples // actor_config.global_batch_size)]

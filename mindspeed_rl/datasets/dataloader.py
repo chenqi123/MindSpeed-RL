@@ -5,10 +5,10 @@ from dataclasses import dataclass
 from typing import Sequence, Dict, Any
 
 import torch
+from torch.utils.data import RandomSampler, SequentialSampler
 from transformers import DataCollatorForSeq2Seq
 
 from .data_samplers import PretrainingSampler
-from .data_samplers import PromptSampler
 
 
 class InstructionDataLoader(torch.utils.data.DataLoader):
@@ -184,11 +184,11 @@ class PromptDataLoader(torch.utils.data.DataLoader):
     """
     def __init__(self,
                  dataset,
-                 sampler,
                  global_batch_size,
                  num_workers,
                  seed,
-                 dataset_additional_keys):
+                 dataset_additional_keys,
+                 no_shuffle):
         def collator(features, return_tensors=None):
             features_dict = {}
 
@@ -198,6 +198,13 @@ class PromptDataLoader(torch.utils.data.DataLoader):
                 features_dict[add_key] = [torch.tensor(value[add_key]) for value in features]
 
             return features_dict
+
+        if not no_shuffle:
+            train_dataloader_generator = torch.Generator()
+            train_dataloader_generator.manual_seed(seed)
+            sampler = RandomSampler(data_source=dataset, generator=train_dataloader_generator)
+        else:
+            sampler = SequentialSampler(data_source=dataset)
 
         super().__init__(dataset,
                         num_workers=num_workers,

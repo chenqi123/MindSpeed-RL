@@ -138,9 +138,6 @@ class ReferenceWorkerBase(BaseWorker):
                         value=[round(ref_end_time, 4)]
                     )
             )
-
-        print('finish calc log prob')
-
         self.empty_cache()
 
 

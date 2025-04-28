@@ -112,14 +112,6 @@ class RayGRPOTrainer(RayBaseTrainer):
         self.skip_actor_log_prob = (global_batch_size * n_samples_per_prompt == mini_batch_size and epochs == 1)
         self.actor_worker.skip_actor_log_prob = self.skip_actor_log_prob
 
-    def set_actor_log_prob_skip_flag(self):
-        global_batch_size = self.actor_worker.megatron_config.global_batch_size
-        mini_batch_size = self.actor_worker.rl_config.mini_batch_size
-        n_samples_per_prompt = self.actor_worker.rl_config.n_samples_per_prompt
-        epochs = self.actor_worker.rl_config.epochs
-        self.skip_actor_log_prob = (global_batch_size * n_samples_per_prompt == mini_batch_size and epochs == 1)
-        self.actor_worker.skip_actor_log_prob = self.skip_actor_log_prob
-
     def fit(self, data_iters):
         """
         The utils loop of GRPO
