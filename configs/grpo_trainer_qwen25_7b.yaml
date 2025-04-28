@@ -73,6 +73,7 @@ reward_config:
 
 rl_config:
   guarantee_order: false
+  use_remove_padding: false
   blocking: false
   gamma: 1.0
   lam: 0.95
