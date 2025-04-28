@@ -105,12 +105,14 @@ class ActorHybridWorkerBase(BaseWorker):
         self.empty_cache()
 
     def get_iteration(self):
-        return self.megatron_config.iteration
+        return self.args.iteration
 
     def get_consumed_train_samples(self):
         return self.args.consumed_train_samples
 
-    def update(self, kl_ctrl=None):
+    def update(self, kl_ctrl=None, skip_actor_log_prob=False):
+        if skip_actor_log_prob:
+            self.sharding_manager.enter_forward_mode()
         start_sharding_enter_train = time.time()
         self.sharding_manager.enter_train_mode()
         sharding_train_interval = time.time() - start_sharding_enter_train
@@ -123,6 +125,8 @@ class ActorHybridWorkerBase(BaseWorker):
                              'ref_log_prob', 'input_ids', 'response_length', 'prompt_length']
 
         experience_count = self.megatron_config.global_batch_size // self.parallel_state.get_data_parallel_world_size()
+        if skip_actor_log_prob:
+            experience_columns.remove('old_log_prob')
 
         #get lr
         learning_rate = None
@@ -300,39 +304,11 @@ class ActorHybridWorkerBase(BaseWorker):
                         )
                 )
 
-
         # self.empty_cache()
-
-    def _get_megatron_optimizer(
-            self,
-            model,
-            no_wd_decay_cond=None,
-            scale_lr_cond=None,
-            lr_mult=1.0
-    ):
-        args = self.args
-        kwargs = {}
-        for f in dataclasses.fields(OptimizerConfig):
-            if hasattr(args, f.name):
-                kwargs[f.name] = getattr(args, f.name)
-        config = OptimizerConfig(**kwargs)
-
-        optimizer = self.get_megatron_optimizer(config, model, no_wd_decay_cond,
-                                                scale_lr_cond, lr_mult)
-        opt_param_scheduler = self.get_optimizer_param_scheduler(optimizer)
-        return optimizer, opt_param_scheduler
 
     def _build_model_optimizer(self):
         actor_module, optimizer, opt_param_scheduler = self.setup_model_and_optimizer(
             self.model_provider, self.model_type.encoder_or_decoder)
-
-        # load checkpoint
-        if self.megatron_config.load is not None or self.megatron_config.pretrained_checkpoint is not None:
-            self.megatron_config.iteration, self.megatron_config.num_floating_point_operations_so_far = self.load_checkpoint(
-                actor_module, optimizer, opt_param_scheduler)
-        else:
-            self.megatron_config.iteration = 0
-            self.megatron_config.num_floating_point_operations_so_far = 0
 
         self.iteration = self.get_iteration()
 
