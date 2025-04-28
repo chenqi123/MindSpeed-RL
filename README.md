@@ -73,7 +73,7 @@ MindSpeed-RL是基于昇腾生态的强化学习加速框架，旨在为华为 [
 <table>
   <thead>
     <tr>
-      <th>训练算法</th>
+      <th>算法</th>
       <th>训练指南</th>
       <th>支持模型</th>
       <th>发布状态</th>
@@ -86,6 +86,15 @@ MindSpeed-RL是基于昇腾生态的强化学习加速框架，旨在为华为 [
       <td  rowspan="1">
         <a href="examples/sft/sft_qwen25_7b.sh">Qwen2.5-7B</a> <br>
         <a href="examples/sft/sft_qwen25_32b.sh">Qwen2.5-32B</a> <br>
+      </td>
+      <td> Preview</td>
+    </tr>
+    <tr>
+      <td>拒绝采样</td>
+      <td> <a href="./docs/algorithms/rejection_sampling.md">Doc</a></td>
+      <td  rowspan="1">
+        <a href="examples/rejection_sampling/rejection_sampling_qwen25_7b.sh">Qwen2.5-7B</a> <br>
+        <a href="examples/rejection_sampling/rejection_sampling_qwen25_32b.sh">Qwen2.5-32B</a> <br>
       </td>
       <td> Preview</td>
     </tr>
