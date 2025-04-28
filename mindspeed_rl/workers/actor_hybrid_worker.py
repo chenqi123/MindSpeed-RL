@@ -14,12 +14,13 @@ from mindspeed_rl.config_cls.megatron_config import MegatronConfig
 from mindspeed_rl.utils.optimizer_module import OptimizerConfig
 from mindspeed_rl.config_cls.rl_config import RLConfig
 from mindspeed_rl.config_cls.generate_config import GenerateConfig
+from mindspeed_rl.config_cls.profiler_config import ProfilerConfig
 from mindspeed_rl.models.actor_rollout_hybrid import ActorRolloutHybrid
 from mindspeed_rl.models.rollout.vllm_engine import VLLMInferEngine
 from mindspeed_rl.utils.tokenizer import BaseTokenizer
 from mindspeed_rl.workers.base_worker import BaseWorker
 from mindspeed_rl.workers.resharding.megatron_sharding_manager import MegatronShardingManager, MegatronOffLoader
-from mindspeed_rl.utils.utils import num_floating_point_operations, get_least_common_multiple, get_attr_wrapped_model
+from mindspeed_rl.utils.utils import num_floating_point_operations, get_least_common_multiple, get_attr_wrapped_model, mstx_timer_decorator, profiler_start, profiler_step
 from mindspeed_rl.utils.pad_process import remove_padding_and_split_to_list, truncate_rows
 from mindspeed_rl.utils.compute import get_parallel_state
 from mindspeed_rl.trainer.utils.parallel_state import is_pipeline_last_stage, get_tensor_model_parallel_rank
@@ -35,6 +36,7 @@ class ActorHybridWorkerBase(BaseWorker):
         generate_config: GenerateConfig Configuration for generation/inference (e.g., vLLM settings).
         model_provider: Callable Function to provide the model instance.
         initialize_func: Callable Function to initialize the model and environment.
+        profiler_config: ProfilerConfig, Configuration for profiling.
         tokenizer: BaseTokenizer = None Object to retrieve the tokenizer.
         get_megatron_module: Callable = megatron_module from get_megatron_module.
         **kwargs: Additional parameters for base class argument passing.
@@ -47,6 +49,7 @@ class ActorHybridWorkerBase(BaseWorker):
             generate_config: GenerateConfig,
             model_provider: Callable,
             initialize_func: Callable,
+            profiler_config: ProfilerConfig = None,
             tokenizer: BaseTokenizer = None,
             get_megatron_module: Callable = None,
             **kwargs
@@ -57,6 +60,7 @@ class ActorHybridWorkerBase(BaseWorker):
             generate_config,
             model_provider=model_provider,
             initialize_func=initialize_func,
+            profiler_config=profiler_config,
             tokenizer=tokenizer,
             get_megatron_module=get_megatron_module,
             **kwargs
@@ -65,9 +69,13 @@ class ActorHybridWorkerBase(BaseWorker):
         self.num_floating_point_operations_so_far = 0
         self.actor_hybrid = None
         self.actor_offloader = None
+        self.actor_profiler = None
+        self.actor_profiler_config = profiler_config
+        self.prof_iteration = 1
 
     def initialize(self):
         self.setup_distributed_rank()
+        self.actor_profiler = profiler_start(self.actor_profiler_config, "actor")
         self.model, self.optimizer, self.opt_param_scheduler = self._build_model_optimizer()
         self._set_no_sync_func()
         self.actor_offloader = MegatronOffLoader(self.model, self.optimizer)
@@ -110,6 +118,7 @@ class ActorHybridWorkerBase(BaseWorker):
     def get_consumed_train_samples(self):
         return self.args.consumed_train_samples
 
+    @mstx_timer_decorator
     def update(self, kl_ctrl=None, skip_actor_log_prob=False):
         if skip_actor_log_prob:
             self.sharding_manager.enter_forward_mode()
@@ -135,6 +144,8 @@ class ActorHybridWorkerBase(BaseWorker):
         ray.get(self.td.update_metrics.remote(key='grpo/lr', value=learning_rate))
         sorted_indexes = self.get_dp_range_indexes(experience_count,
                                                    use_vllm=False) if self.rl_config.guarantee_order else None
+        actor_update_profiler = profiler_start(self.actor_profiler_config, role="actor_update",
+                                               profiler_iteration=self.prof_iteration)
         start_time_defined = False
         count = 0
         while self.all_consumed(experience_consumer_stage, sorted_indexes) > 0:
@@ -166,6 +177,8 @@ class ActorHybridWorkerBase(BaseWorker):
                     )
 
         self.iteration += 1
+        profiler_step(actor_update_profiler)
+        self.prof_iteration += 1
         start_sharding_exit_train = time.time()
         self.sharding_manager.exit_train_mode()
         sharding_train_interval += (time.time() - start_sharding_exit_train)
@@ -176,11 +189,13 @@ class ActorHybridWorkerBase(BaseWorker):
                 cumulate=True
             )
         )
+        profiler_step(self.actor_profiler)
 
     def save_ckpt(self, iteration: int):
         self.save_checkpoint(iteration, self.model, self.optimizer, self.opt_param_scheduler,
                              self.num_floating_point_operations_so_far)
 
+    @mstx_timer_decorator
     def generate_sequences(self):
         start_sharding_enter_infer = time.time()
         self.sharding_manager.enter_infer_mode()
@@ -195,6 +210,8 @@ class ActorHybridWorkerBase(BaseWorker):
         sorted_indexes = self.get_dp_range_indexes(experience_count,
                                                    use_vllm=True) if self.rl_config.guarantee_order else None
 
+        actor_generate_profiler = profiler_start(self.actor_profiler_config, role="actor_generate",
+                                                 profiler_iteration=self.prof_iteration)
         start_time_defined = False
         while self.all_consumed(experience_consumer_stage, sorted_indexes, use_vllm=True) > 0:
             batch_data, index = self.dispatch_transfer_dock_data(
@@ -245,7 +262,7 @@ class ActorHybridWorkerBase(BaseWorker):
                             cumulate=True
                         )
                 )
-
+        profiler_step(actor_generate_profiler)
         start_sharding_exit_infer = time.time()
         self.sharding_manager.exit_infer_mode()
         sharding_infer_interval += (time.time() - start_sharding_exit_infer)
@@ -257,6 +274,7 @@ class ActorHybridWorkerBase(BaseWorker):
             )
         )
 
+    @mstx_timer_decorator
     def compute_log_prob(self):
         self.sharding_manager.enter_forward_mode()
 
@@ -267,6 +285,8 @@ class ActorHybridWorkerBase(BaseWorker):
         sorted_indexes = self.get_dp_range_indexes(experience_count,
                                                    use_vllm=False) if self.rl_config.guarantee_order else None
 
+        actor_compute_log_prob_profiler = profiler_start(self.actor_profiler_config, role="actor_compute_log_prob",
+                                                         profiler_iteration=self.prof_iteration)
         start_time_defined = False
         while self.all_consumed(experience_consumer_stage, sorted_indexes) > 0:
             batch_data, index = self.dispatch_transfer_dock_data(experience_consumer_stage,
@@ -303,6 +323,8 @@ class ActorHybridWorkerBase(BaseWorker):
                             cumulate=True
                         )
                 )
+
+        profiler_step(actor_compute_log_prob_profiler)
 
         # self.empty_cache()
 
