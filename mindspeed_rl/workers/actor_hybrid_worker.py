@@ -171,7 +171,8 @@ class ActorHybridWorkerBase(BaseWorker):
             max_tokens_first_stage = None
             if pre_iter_avg_seq_length and pre_iter_std_seq_length:
                 k = self.generate_config.k
-                max_tokens_first_stage = round(pre_iter_avg_seq_length[0] + pre_iter_std_seq_length[0] * k)
+                max_tokens_first_stage = min(round(pre_iter_avg_seq_length[0] + pre_iter_std_seq_length[0] * k),
+                                             self.generate_config.max_seq_len)
         self.sharding_manager.enter_infer_mode()
 
         experience_consumer_stage = 'actor_rollout'
