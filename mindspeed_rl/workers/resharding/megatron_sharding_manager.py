@@ -18,91 +18,9 @@
 Megatron Sharding Mananger:
 Manager used to shard weight and offload/onload optimizer from training stage to inference stage
 """
-from itertools import chain
-from collections import defaultdict
-
-import torch
-import torch.distributed
 
 from mindspeed_rl.workers.resharding.vllm_weight_container import MegatronStyleVllmWeightContainer
 from mindspeed_rl.workers.resharding.weight_adaptor import get_weight_adaptor
-
-
-class MegatronOffLoader:
-    def __init__(self, megatron_model=None, optimizer=None, wrap_with_ddp=True):
-        self.optimizer = optimizer
-        self.model = megatron_model
-        self.wrap_with_ddp = wrap_with_ddp
-
-        self.tensor_to_cpu_states_map = dict()
-
-    def offload_grad(self):
-        for model in self.model:
-            for buffer in chain(model.buffers, model.expert_parallel_buffers):
-                self.swap_tensors_to_host(buffer.grad_data, copy_data=False)
-
-    def onload_grad(self):
-        for model in self.model:
-            for buffer in chain(model.buffers, model.expert_parallel_buffers):
-                self.swap_tensors_to_device(buffer.grad_data, copy_data=False)
-
-    def offload_optimizer(self):
-        for param_group in self.optimizer.optimizer.param_groups:
-            for param in param_group['params']:
-                param.data = param.data.to("cpu", non_blocking=False)
-        self.optimizer.optimizer.state = self._move_to_device(self.optimizer.optimizer.state, "cpu")
-
-    def onload_optimizer(self):
-        for param_group in self.optimizer.optimizer.param_groups:
-            for param in param_group['params']:
-                param.data = param.data.to(torch.cuda.current_device(), non_blocking=False)
-        self.optimizer.optimizer.state = self._move_to_device(self.optimizer.optimizer.state,
-                                                              torch.cuda.current_device())
-
-    def _move_to_device(self, data, device):
-        if isinstance(data, defaultdict):
-            return defaultdict(data.default_factory,
-                               {key: self._move_to_device(value, device) for key, value in data.items()})
-        elif isinstance(data, dict):
-            return {key: self._move_to_device(value, device) for key, value in data.items()}
-        elif isinstance(data, torch.Tensor):
-            return data.to(device, non_blocking=False)
-        else:
-            return data
-
-    def offload_param(self):
-        if self.wrap_with_ddp:
-            for model in self.model:
-                for buffer in chain(model.buffers, model.expert_parallel_buffers):
-                    self.swap_tensors_to_host(buffer.param_data)
-        else:
-            for item in self.model:
-                item.to('cpu')
-
-    def onload_param(self):
-        if self.wrap_with_ddp:
-            for model in self.model:
-                for buffer in chain(model.buffers, model.expert_parallel_buffers):
-                    self.swap_tensors_to_device(buffer.param_data)
-        else:
-            for item in self.model:
-                item.to(torch.cuda.current_device())
-
-    def swap_tensors_to_host(self, tensor, copy_data=True):
-        if tensor not in self.tensor_to_cpu_states_map:
-            self.tensor_to_cpu_states_map[tensor] = torch.empty_like(tensor, device='cpu')
-        if tensor.storage().size() != 0:
-            if copy_data:
-                cpu_state = self.tensor_to_cpu_states_map[tensor]
-                cpu_state.copy_(tensor, non_blocking=False)
-            tensor.storage().resize_(0)
-
-    def swap_tensors_to_device(self, tensor, copy_data=True):
-        if tensor.storage().size() == 0:
-            cpu_state = self.tensor_to_cpu_states_map[tensor]
-            tensor.storage().resize_(cpu_state.storage().size())
-            if copy_data:
-                tensor.copy_(cpu_state, non_blocking=False)
 
 
 class MegatronShardingManager:

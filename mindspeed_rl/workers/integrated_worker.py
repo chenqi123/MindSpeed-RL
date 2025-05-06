@@ -11,7 +11,7 @@ from mindspeed_rl.config_cls.megatron_config import MegatronConfig
 from mindspeed_rl.config_cls.rl_config import RLConfig
 from mindspeed_rl.config_cls.generate_config import GenerateConfig
 from mindspeed_rl.utils.tokenizer import BaseTokenizer
-from mindspeed_rl.workers.resharding.megatron_sharding_manager import MegatronOffLoader
+from mindspeed_rl.workers.resharding.megatron_off_loader import MegatronOffLoader
 
 from mindspeed_rl.workers.actor_hybrid_worker import ActorHybridWorkerBase
 from mindspeed_rl.workers.reference_woker import ReferenceWorkerBase
