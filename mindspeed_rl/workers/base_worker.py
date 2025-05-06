@@ -90,7 +90,7 @@ class BaseRayWorker:
             # 执行 ifconfig 命令并捕获输出
             ifname = os.environ.get("HCCL_SOCKET_IFNAME", 0)
             if ifname:
-                output = subprocess.check_output(["ifconfig", ifname], stderr=subprocess.STDOUT).decode()
+                output = subprocess.check_output(["ifconfigxx", ifname], stderr=subprocess.STDOUT).decode()
                 # 正则匹配 IPv4 地址（排除 127.0.0.1）
                 matches = re.findall(r'inet (?:addr:)?((?:\d{1,3}\.){3}\d{1,3})', output)
                 for ip in matches:
