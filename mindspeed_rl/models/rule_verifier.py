@@ -1,4 +1,5 @@
 import re
+import json
 import time
 import multiprocessing as mp
 from multiprocessing import Process, Queue
@@ -9,6 +10,7 @@ from mindspeed_rl.utils.loggers import Loggers
 from mindspeed_rl.utils.math_eval_toolkit.grader import math_equal
 from mindspeed_rl.utils.math_eval_toolkit.parser import extract_answer
 from mindspeed_rl.utils.kwai import compute_score as kwai_score
+from mindspeed_rl.utils.code_eval_toolkit import InterpreterFactory
 
 logger = Loggers("Rule verify")
 
@@ -119,6 +121,43 @@ def compute_verifier_score(batch, megatron_config, rl_config, tokenizer, ignore_
 
     return scores, metrics
 
+def code_grader(result):
+    if not result['compile']:
+        return -1
+
+    run_results = [item['output'] == item['run_output'] for item in result['testcase_results']]
+    if not any(run_results):
+        return -0.5
+
+    if all(run_results):
+        return 1
+
+    return 0.1
+
+
+def code_acc(queue, sequences, answers, *args, **kwargs):
+    scores = []
+    pattern = r'```python(.*?)```'
+    for sequence, answer in zip(sequences, answers):
+        matches = re.findall(pattern, sequence, re.DOTALL)
+        if matches:
+            code = max(matches, key=lambda x: len(x.strip()))
+        else:
+            scores.append(-1)
+            continue
+
+        tests = json.loads(answer)
+        test_cases = [{'input': i, 'output': j} for i, j in zip(tests['inputs'], tests['outputs'])]
+        executor = InterpreterFactory().create("python", code, test_cases=test_cases, code_type="acm", timeout_ms=10000)
+        result = executor.run()
+        score = code_grader(result)
+        scores.append(score)
+
+    if queue is not None:
+        queue.put(scores)
+
+    return scores
+
 
 def verifier(responses, data, config, **kwargs):
     """
@@ -142,7 +181,8 @@ def verifier(responses, data, config, **kwargs):
         "step": reasoning_steps_reward,
         "strict_format": strict_format_reward,
         "base_acc": base_model_accuracy_reward,
-        "kwai": kwai_score
+        "kwai": kwai_score,
+        "code_acc": code_acc
     }
 
     labels = data["labels"]
