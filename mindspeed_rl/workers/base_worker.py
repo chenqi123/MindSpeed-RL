@@ -198,9 +198,8 @@ class BaseWorker(BaseRayWorker, ABC):
         """Clear GPU cache (can be overridden by subclasses)"""
         torch.cuda.empty_cache()
 
-    def dispatch_transfer_dock_data(self, experience_consumer_stage,
-                                    experience_colums, experience_count, n_samples_per_prompt=1, tp_size=1,
-                                    use_vllm=False):
+    def dispatch_transfer_dock_data(self, experience_consumer_stage, experience_columns, experience_count,
+                                dp_indexes: List[int] = None, n_samples_per_prompt=1, tp_size=1, use_vllm=False):
         pad_id = self.tokenizer.pad if self.tokenizer.pad else self.tokenizer.eod
 
         batch_data = {}
@@ -208,9 +207,14 @@ class BaseWorker(BaseRayWorker, ABC):
         # in case of rank0 get_experience before other ranks judge td.all_consumed
         if get_tensor_model_parallel_rank(self.parallel_state, use_vllm) == 0 and \
                 get_pipeline_model_parallel_rank(self.parallel_state, use_vllm) == 0:
-            batch_data, index = ray.get(self.td.get_experience.remote(experience_consumer_stage, experience_colums,
-                                                                      experience_count, pad_id=pad_id,
-                                                                      multiple=tp_size))  # cpu数据
+            if dp_indexes: # if dp_indexes not none 
+                batch_data, index = ray.get(self.td.get_experience.remote(experience_consumer_stage, experience_columns,
+                                                                        dp_indexes=dp_indexes, pad_id=pad_id,
+                                                                        multiple=tp_size))  # cpu数据
+            else:
+                batch_data, index = ray.get(self.td.get_experience.remote(experience_consumer_stage, experience_columns,
+                                                                        experience_count=experience_count, pad_id=pad_id,
+                                                                        multiple=tp_size))  # cpu数据
             if not index:  # 判断是否取出数据，未取出数据为-1
                 index = [-1] * experience_count
 
@@ -231,7 +235,7 @@ class BaseWorker(BaseRayWorker, ABC):
         if index[0].item() == -1:
             return None, None
 
-        for key in experience_colums:
+        for key in experience_columns:
             if get_tensor_model_parallel_rank(self.parallel_state, use_vllm) == 0 and \
                     get_pipeline_model_parallel_rank(self.parallel_state, use_vllm) == 0:
                 batch_data_shape = torch.tensor(batch_data[key].shape,
@@ -293,3 +297,37 @@ class BaseWorker(BaseRayWorker, ABC):
                                                                                                     use_vllm) == 0:
             output = {key: value.cpu() if not isinstance(value, List) else value for key, value in output.items()}
             self.td.put_experience.remote(data_dict=output, indexes=index, num_responses=n_samples_per_prompt)
+
+    def _generate_dp_ranges(self):
+        """根据DP数量生成每个DP的索引范围"""
+        # 每个DP负责的索引数量 gbs一定要被dp整除 此校验在validate config做过了
+        per_dp_range = self.megatron_config.global_batch_size // self.generate_config.data_parallel_size  
+        dp_ranges = {}
+
+        for curr_dp in range(self.generate_config.data_parallel_size):
+            start_idx = curr_dp * per_dp_range
+            end_idx = (curr_dp + 1) * per_dp_range - 1
+            dp_ranges[f'DP_{curr_dp}'] =  list(range(start_idx, end_idx + 1))
+        return dp_ranges
+
+    def get_dp_range(self, dp_name: str):
+        """获取特定DP负责的索引范围"""
+        dp_ranges = self._generate_dp_ranges()
+        return dp_ranges[dp_name]
+
+    def dp_guarantee_order_preprocess(self, dp_name, experience_count):
+        """ 保证dp读取顺序的函数 返回该dp的循环所需要的变量 如果不开启guarantee_order 则跳过"""
+        self.total_indexes = self.get_dp_range(dp_name) # dp GBS total data
+        # global_batch_size 可以被 experience_count 整除，已经在validate_config验证过
+        total_count = len(self.total_indexes) // experience_count # 将其他的count值加上
+        iter_count = 0
+
+        return total_count, iter_count
+
+    def dp_guarantee_order_indexs(self, iter_count, experience_count, total_count):
+        """ 保证dp读取顺序的函数 返回该dp的本次循环的索引编号"""
+        if iter_count < total_count:
+            start_idx = iter_count * experience_count 
+            end_idx = start_idx + experience_count
+            indexes = self.total_indexes[start_idx:end_idx]
+            return indexes

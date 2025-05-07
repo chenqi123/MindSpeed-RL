@@ -116,7 +116,7 @@ class ActorHybridWorkerBase(BaseWorker):
         self.args.curr_iteration = self.iteration
 
         experience_consumer_stage = 'actor_train'
-        experience_colums = ['responses', 'advantages', 'old_log_prob',
+        experience_columns = ['responses', 'advantages', 'old_log_prob',
                              'ref_log_prob', 'input_ids', 'response_length', 'prompt_length']
         experience_count = self.megatron_config.global_batch_size // self.rl_config.n_samples_per_prompt // self.parallel_state.get_data_parallel_world_size()
 
@@ -125,12 +125,32 @@ class ActorHybridWorkerBase(BaseWorker):
         for param_group in self.optimizer.param_groups:
             learning_rate = param_group['lr']
         ray.get(self.td.update_metrics.remote(key='grpo/lr', value=learning_rate)) 
+        
+        if self.rl_config.guarantee_order:
+            get_rollout_data_parallel_rank = torch.distributed.get_rank()
+            num_precessor_per_dp = self.generate_config.infer_tensor_parallel_size \
+                                    // self.generate_config.infer_pipeline_parallel_size \
+                                    // self.generate_config.infer_expert_parallel_size
+            print(f"get_rollout_data_parallel_rank {get_rollout_data_parallel_rank // num_precessor_per_dp}")
+            dp_name = 'DP_' +str(get_rollout_data_parallel_rank // num_precessor_per_dp )
+            total_count, iter_count = self.dp_guarantee_order_total_count(dp_name, experience_count)
 
         start_time_defined = False
+
         while self.all_consumed(experience_consumer_stage) > 0:
-            batch_data, index = self.dispatch_transfer_dock_data(experience_consumer_stage, experience_colums,
-                                                                  experience_count, self.rl_config.n_samples_per_prompt,
-                                                                  self.megatron_config.tensor_model_parallel_size)
+            if self.rl_config.guarantee_order:
+                dp_indexes = self.dp_guarantee_order_indexs(iter_count, experience_count, total_count)
+                iter_count += 1
+
+            batch_data, index = self.dispatch_transfer_dock_data(
+                experience_consumer_stage=experience_consumer_stage,
+                experience_columns=experience_columns,
+                experience_count=experience_count,
+                dp_indexes=dp_indexes,
+                n_samples_per_prompt=self.rl_config.n_samples_per_prompt,
+                tp_size=self.megatron_config.tensor_model_parallel_size
+                )
+
             if not start_time_defined:
                 start_time = time.time()
                 start_time_defined = True
@@ -161,7 +181,7 @@ class ActorHybridWorkerBase(BaseWorker):
     def generate_sequences(self):
         self.sharding_manager.enter_infer_mode()
         experience_consumer_stage = 'actor_rollout'
-        experience_colums = ['prompts', 'prompt_length']
+        experience_columns = ['prompts', 'prompt_length']
         experience_count = self.rl_config.experience_count_actor // self.generate_config.data_parallel_size
 
         start_reshard_to_infer = time.time()
@@ -175,16 +195,32 @@ class ActorHybridWorkerBase(BaseWorker):
         )
         pad_token_id = self.tokenizer.pad if self.tokenizer.pad else self.tokenizer.eod
 
+        if self.rl_config.guarantee_order:
+            get_rollout_data_parallel_rank = torch.distributed.get_rank()
+            num_precessor_per_dp = self.generate_config.infer_tensor_parallel_size \
+                                    // self.generate_config.infer_pipeline_parallel_size \
+                                    // self.generate_config.infer_expert_parallel_size
+            print(f"get_rollout_data_parallel_rank {get_rollout_data_parallel_rank // num_precessor_per_dp}")
+            dp_name = 'DP_' +str(get_rollout_data_parallel_rank // num_precessor_per_dp )
+            total_count, iter_count = self.dp_guarantee_order_preprocess(dp_name, experience_count)
+
         start_time_defined = False
+
         while self.all_consumed(experience_consumer_stage) > 0:
+            if self.rl_config.guarantee_order:
+                dp_indexes = self.dp_guarantee_order_indexs(iter_count, experience_count, total_count)
+                iter_count += 1
+
             batch_data, index = self.dispatch_transfer_dock_data(
-                experience_consumer_stage,
-                experience_colums,
-                experience_count,
+                experience_consumer_stage=experience_consumer_stage,
+                experience_columns=experience_columns,
+                experience_count=experience_count,
+                dp_indexes=dp_indexes,
                 n_samples_per_prompt=self.rl_config.n_samples_per_prompt,
                 tp_size=self.megatron_config.tensor_model_parallel_size,
                 use_vllm=True
             )
+
             if not start_time_defined:
                 start_time = time.time()
                 start_time_defined = True
@@ -244,14 +280,20 @@ class ActorHybridWorkerBase(BaseWorker):
     def compute_log_prob(self):
         self.sharding_manager.enter_forward_mode()
         experience_consumer_stage = 'actor_log_prob'
-        experience_colums = ['input_ids', 'responses', 'response_length', 'prompt_length']
+        experience_columns = ['input_ids', 'responses', 'response_length', 'prompt_length']
         experience_count = self.rl_config.experience_count_actor // self.parallel_state.get_data_parallel_world_size()
 
         start_time_defined = False
+
         while self.all_consumed(experience_consumer_stage) > 0:
-            batch_data, index = self.dispatch_transfer_dock_data(experience_consumer_stage, experience_colums,
-                                                                  experience_count, self.rl_config.n_samples_per_prompt,
-                                                                  tp_size=self.megatron_config.tensor_model_parallel_size)
+            batch_data, index = self.dispatch_transfer_dock_data(
+                experience_consumer_stage=experience_consumer_stage,
+                experience_columns=experience_columns,
+                experience_count=experience_count,
+                n_samples_per_prompt=self.rl_config.n_samples_per_prompt,
+                tp_size=self.megatron_config.tensor_model_parallel_size
+                )
+
             if not start_time_defined:
                 start_time = time.time()
                 start_time_defined = True
