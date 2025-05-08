@@ -3,7 +3,7 @@
 
 import os
 import json
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, List
 from abc import ABC, abstractmethod
 from collections import OrderedDict
 
@@ -223,6 +223,15 @@ class BaseTokenizer(ABC):
         """
         raise NotImplementedError("{} has no attribute 'mask'".format(type(self).__name__))
 
+    @property
+    def extra_eos_token_ids(self):
+        """The extra eos token ids
+
+        Raises:
+            NotImplementedError: Non-abstract, optional attribute
+        """
+        raise NotImplementedError("{} has no attribute 'extra_eos_token_ids'".format(type(self).__name__))
+
 
 class _HuggingFaceTokenizer(BaseTokenizer):
     def __init__(self, pretrained_model_name_or_path):
@@ -237,6 +246,13 @@ class _HuggingFaceTokenizer(BaseTokenizer):
         self.tokenizer = transformers.AutoTokenizer.from_pretrained(pretrained_model_name_or_path=pretrained_model_name_or_path)
         self._vocab = self.tokenizer.get_vocab()
         self._inv_vocab = {token_id: token for token, token_id in self._vocab.items()}
+        generation_config_path = os.path.join(pretrained_model_name_or_path, 'generation_config.json')
+        if os.path.exists(generation_config_path):
+            generation_config = transformers.GenerationConfig.from_pretrained(pretrained_model_name_or_path)
+            extra_eos = getattr(generation_config, 'eos_token_id', [])
+            self.extra_eos = extra_eos if isinstance(extra_eos, List) else [extra_eos]
+        else:
+            self.extra_eos = []
 
     @property
     def vocab_size(self):
@@ -290,6 +306,10 @@ class _HuggingFaceTokenizer(BaseTokenizer):
     @property
     def pad_token(self):
         return self.tokenizer.pad_token
+
+    @property
+    def extra_eos_token_ids(self):
+        return self.extra_eos
 
     @pad_token.setter
     def pad_token(self, value):

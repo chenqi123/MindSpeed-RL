@@ -142,7 +142,8 @@ def verifier(responses, data, config, **kwargs):
         "step": reasoning_steps_reward,
         "strict_format": strict_format_reward,
         "base_acc": base_model_accuracy_reward,
-        "kwai": kwai_score
+        "kwai": kwai_score,
+        "base_acc_wo_format": base_model_accuracy_wo_format_reward
     }
 
     labels = data["labels"]
@@ -245,10 +246,13 @@ def preprocess_box_response_for_prompt(queue, sequences, answers, *args, **kwarg
     return scores
 
 
-def base_model_accuracy_reward(queue, sequences, answers, *args, **kwargs):
+def base_model_accuracy_reward(queue, sequences, answers, require_format=True, *args, **kwargs):
     scores = []
     for sequence, answer in zip(sequences, answers):
-        format_correct = _validate_response_structure(sequence)
+        if require_format:
+            format_correct = _validate_response_structure(sequence)
+        else:
+            format_correct = True
 
         ext_answer = extract_answer(sequence, data_name="math")
         box_match = 0.0
@@ -261,6 +265,10 @@ def base_model_accuracy_reward(queue, sequences, answers, *args, **kwargs):
         queue.put(scores)
 
     return scores
+
+
+def base_model_accuracy_wo_format_reward(queue, sequences, answers, *args, **kwargs):
+    return base_model_accuracy_reward(queue, sequences, answers, require_format=False)
 
 
 def format_reward(queue, sequences, *args, **kwargs):
