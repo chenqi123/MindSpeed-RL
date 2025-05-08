@@ -10,7 +10,12 @@ from torch.utils.data import DataLoader
 from mindspeed_rl.models.loss.base_loss_func import BaseLossFunc
 from mindspeed_rl.models.loss.loss_func_factory import LossFuncFactory
 from mindspeed_rl.utils.utils import (
-    append_to_dict, generate_mask, generate_position_ids, get_tune_attention_mask
+    append_to_dict,
+    generate_mask,
+    generate_position_ids,
+    get_tune_attention_mask,
+    preprocess_packed_seqs,
+    postprocess_packed_seqs
 )
 
 
@@ -50,6 +55,7 @@ class BaseTrainingEngine(ABC):
             role: str = None,
             micro_batch_size: int = 1,
             forward_backward_func: Callable = None,
+            use_remove_padding: bool = False,
             **kwargs):
         self.forward_backward_func = forward_backward_func
         self.micro_batch_size = micro_batch_size
@@ -66,6 +72,7 @@ class BaseTrainingEngine(ABC):
         self.clip_ratio = clip_ratio
         self.loss_func: BaseLossFunc = LossFuncFactory.get_instance(self.stage, self.role)
         self.kwargs = kwargs
+        self.use_remove_padding = use_remove_padding
 
     @staticmethod
     def _split_batches(batch: Dict, batch_size: int, shuffle_mini_batch: bool, dim: int = 0) -> List[Dict]:
@@ -89,8 +96,17 @@ class BaseTrainingEngine(ABC):
         self.loss_func.add_loss_meta_info(self.get_loss_meta_func())
 
         def forward_step(batch_iter, model):
-            input_ids, attention_mask, position_ids, process_batch = self._get_forward_batch_info(batch_iter)
-            output = model(input_ids=input_ids, attention_mask=attention_mask, position_ids=position_ids)
+            if self.use_remove_padding:
+                input_ids, position_ids, process_batch, seqlens_in_batch, cu_seqlens_padded = self._get_forward_batch_info(batch_iter)
+                output_orig = model(input_ids=input_ids, attention_mask=None, position_ids=position_ids)
+                output = postprocess_packed_seqs(output=output_orig,
+                                                 seqlens_in_batch=seqlens_in_batch,
+                                                 cu_seqlens_padded=cu_seqlens_padded,
+                                                 batch_size=self.micro_batch_size,
+                                                 seq_len=seq_len)
+            else:
+                input_ids, attention_mask, position_ids, process_batch = self._get_forward_batch_info(batch_iter)
+                output = model(input_ids=input_ids, attention_mask=attention_mask, position_ids=position_ids)
             return output, partial(self.loss_func.compute_loss, batch=process_batch, forward_only=forward_only)
 
         # batch should be a list of batches inside micro-batches
@@ -113,15 +129,21 @@ class BaseTrainingEngine(ABC):
         """
         return {}
 
-    @staticmethod
-    def _get_forward_batch_info(batch_iter):
+    def _get_forward_batch_info(self, batch_iter):
         batch = next(batch_iter)
         input_ids = batch['input_ids']
         attention_mask_1d = generate_mask(input_ids, batch['prompt_length'] + batch['response_length']).to(
             input_ids.device)
-        position_ids = torch.tensor(generate_position_ids(input_ids)).to(input_ids.device)
-        attention_mask = get_tune_attention_mask(attention_mask_1d)
-        return input_ids, attention_mask, position_ids, batch
+        if self.use_remove_padding:
+            from megatron.core import parallel_state
+            tp_size = parallel_state.get_tensor_model_parallel_world_size()
+            input_ids, position_ids, seqlens_in_batch, cu_seqlens_padded = preprocess_packed_seqs(
+                input_ids=input_ids, attention_mask_1d=attention_mask_1d, tp_size=tp_size)
+            return input_ids, position_ids, batch, seqlens_in_batch, cu_seqlens_padded
+        else:
+            position_ids = torch.tensor(generate_position_ids(input_ids)).to(input_ids.device)
+            attention_mask = get_tune_attention_mask(attention_mask_1d)
+            return input_ids, attention_mask, position_ids, batch
 
     def post_process_forward_backward_output(self, output: [torch.Tensor],
                                              batch: Dict[str, torch.Tensor]) -> torch.Tensor:
