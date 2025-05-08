@@ -204,7 +204,6 @@ class MegatronShardingManager:
             self.megatron_offloader.offload_param()
 
         self.inference_engine.sync_model_weights(infer_params, load_format='megatron')
-        # torch.cuda.empty_cache()
 
     def exit_infer_mode(self):
         """

@@ -42,6 +42,7 @@ class MegatronVLLMWeightAdaptor(BaseWeightAdaptor):
     def __init__(self, model_config):
         super(MegatronVLLMWeightAdaptor, self).__init__()
         self.model_config = model_config
+        self.meta_info = None
         self.params_mapping = [
             # (megatron core gpt model name, vllm model name)
             ("embedding.word_embeddings", "model.embed_tokens"),
@@ -92,6 +93,8 @@ class MegatronVLLMWeightAdaptor(BaseWeightAdaptor):
         """
         pass
 
+    def convert_weight_name_meta(self, weight_names):
+        return weight_names
 
     def get_weight_buffer_meta(self, model, valid_names=None):
         weight_buffer_meta = {}
@@ -103,11 +106,12 @@ class MegatronVLLMWeightAdaptor(BaseWeightAdaptor):
         return weight_buffer_meta
 
     @staticmethod
-    def global2local_layer(name, num_layer_list):
+    def global2local_layer(name, num_layer_list, vpp_rank=0):
         """
         Transform the model name in each model_chunk in global space to local space
         """
         layer_name = 'layers'
+        num_layer_offset = vpp_rank * sum(num_layer_list)
 
         if layer_name in name:  # belong to an intermediate layer
             split_name = name.split('.')
@@ -122,7 +126,7 @@ class MegatronVLLMWeightAdaptor(BaseWeightAdaptor):
                 raise ValueError(f'split_name = {split_name}')
 
             # increment layer_num_idx by layer_offset
-            global_idx = int(split_name[layer_num_idx])
+            global_idx = int(split_name[layer_num_idx]) - num_layer_offset
             for layers_in_pp in num_layer_list:
                 global_idx -= layers_in_pp
                 if global_idx < 0:
@@ -135,9 +139,14 @@ class MegatronVLLMWeightAdaptor(BaseWeightAdaptor):
         return name
 
     @staticmethod
-    def get_weight_names_per_pp(layer_list, vllm_names):
+    def get_weight_names_per_pp(layer_list, vllm_names, layers_num=None, vpp_size=0):
+        ## add protection for default kwargs
+        if not layers_num:
+            if vpp_size > 0:
+                ValueError(f"layers_num is required with vpp_size = {vpp_size}")
+            layers_num = sum(layer_list)
 
-        end_layer = sum(layer_list) - 1
+        end_layer = layers_num - 1
 
         def get_weight_names_in_range(layer_range, names: list, layer_name='layers') -> list:
             """
@@ -172,13 +181,18 @@ class MegatronVLLMWeightAdaptor(BaseWeightAdaptor):
                         break
             return names_in_range
 
-        pp_layers_range = []
-        start_layer = 0
-        for layers_in_pp_rank in layer_list:
-            pp_layers_range.append((start_layer, start_layer + layers_in_pp_rank - 1))
-            start_layer += layers_in_pp_rank
-        weight_names_per_pp = [get_weight_names_in_range(layer_range, vllm_names) for layer_range in pp_layers_range]
-        return weight_names_per_pp
+        stage_layers_num = sum(layer_list)
+        weight_names_per_vpp_combined = [[] for _ in layer_list]
+        for vpp_rank in range(vpp_size):
+            start_layer = vpp_rank * stage_layers_num
+            for pp_rank, layers_in_vpp_rank in enumerate(layer_list):
+                vpp_layers_range = (start_layer, start_layer + layers_in_vpp_rank - 1)
+                weight_names_per_vpp = get_weight_names_in_range(vpp_layers_range, vllm_names)
+                weight_names_per_vpp_combined[pp_rank].append(weight_names_per_vpp)
+
+                start_layer += layers_in_vpp_rank
+
+        return weight_names_per_vpp_combined
 
 
 class DeepSeekMVWeightAdaptor(MegatronVLLMWeightAdaptor):
@@ -187,6 +201,8 @@ class DeepSeekMVWeightAdaptor(MegatronVLLMWeightAdaptor):
     """
     def __init__(self, model_config):
         super(DeepSeekMVWeightAdaptor, self).__init__(model_config)
+        self.meta_info = {'replace': {'kv_a_proj_with_mqa': 'qkv_proj'},
+                          'delete': ['q_a_proj']}
         self.params_mapping = [
             # (megatron core gpt model name, vllm model name)
             ("embedding.word_embeddings", "model.embed_tokens"),
@@ -225,6 +241,36 @@ class DeepSeekMVWeightAdaptor(MegatronVLLMWeightAdaptor):
             else:
                 weight_buffer_meta[name] = {'shape': param.shape, 'dtype': param.dtype}
         return weight_buffer_meta
+
+    def convert_weight_name_meta(self, weight_names):
+        if not self.meta_info:
+            return weight_names
+
+        weight_names_meta = list()
+        for elements in weight_names:
+            if isinstance(elements, list):
+                tmp_weight_names_meta = self.convert_weight_name_meta(elements)
+                weight_names_meta.append(tmp_weight_names_meta)
+            else:
+                converted = False
+                if not converted and 'replace' in self.meta_info:
+                    for key, value in self.meta_info['replace'].items():
+                        if key in elements:
+                            qkv_name = elements.replace(key, value)
+                            weight_names_meta.append(qkv_name)
+                            converted = True
+                            break
+
+                if not converted and 'delete' in self.meta_info:
+                    for key in self.meta_info['delete']:
+                        if key in elements:
+                            converted = True
+                            break
+
+                if not converted:
+                    weight_names_meta.append(elements)
+
+        return weight_names_meta
 
 
 class QwenMVWeightAdaptor(MegatronVLLMWeightAdaptor):

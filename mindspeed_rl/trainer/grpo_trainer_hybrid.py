@@ -116,7 +116,6 @@ class RayGRPOTrainer(RayBaseTrainer):
             logger.info('async start grpo training at iteration: {}/{} ...'.format(iteration, self.train_iters))
 
         while iteration < self.train_iters:
-
             batch = next(data_iters)
             prompts = batch['prompts']
             prompt_length = []
