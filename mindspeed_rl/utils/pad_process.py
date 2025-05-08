@@ -7,20 +7,27 @@ from torch.nn.utils.rnn import pad_sequence
 from torch.nn import functional as F
 
 
-def remove_padding_and_split_to_list(responses: torch.Tensor, eos_token_id: int, pad_token_id: int, to_list: bool = False) -> List[
-    torch.Tensor]:
+def remove_padding_and_split_to_list(responses: torch.Tensor, eos_token_id: int, pad_token_id: int,
+                                     to_list: bool = False, extra_eos_ids: List[int] = None) -> List[torch.Tensor]:
     output = []
+    if extra_eos_ids is None:
+        extra_eos_ids = []
     for i in range(responses.shape[0]):
         response = responses[i]
-        nonzeros = torch.nonzero(response == pad_token_id, as_tuple=False)
-        if len(nonzeros) != 0:
-            first_pad_index = nonzeros[0][0]
-        else:
-            first_pad_index = len(response)
-        if pad_token_id == eos_token_id:
-            response = response[:first_pad_index + 1]
-        else:
-            response = response[:first_pad_index]
+        total_eos = set(extra_eos_ids + [eos_token_id])
+        eos_mask = torch.zeros_like(response, dtype=torch.bool)
+        for eos in total_eos:
+            eos_mask = torch.logical_or(eos_mask, response == eos)
+        pad_mask = response == pad_token_id
+        eos_indics = torch.nonzero(eos_mask, as_tuple=False)
+        pad_indics = torch.nonzero(pad_mask, as_tuple=False)
+        first_eos_index = eos_indics[0][0] if len(eos_indics) != 0 else len(response)
+        first_pad_index = pad_indics[0][0] if len(pad_indics) != 0 else len(response)
+        if first_pad_index == first_eos_index:
+            # This means that either there is no eos or the first eos_token_id equals pad_token_id.
+            # Either way, we just take the first pad_token_id as eos_token_id.
+            first_pad_index += 1
+        response = response[:first_pad_index]
         if to_list:
             response = response[:-1].cpu().numpy().tolist()
         output.append(response)

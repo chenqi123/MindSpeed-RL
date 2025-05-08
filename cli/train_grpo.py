@@ -17,7 +17,7 @@ from ray.util import placement_group
 
 from mindspeed_rl.config_cls.validate_config import validate_rl_args
 from mindspeed_rl.utils import get_tokenizer
-from mindspeed_rl.datasets.build_dataset import build_train_valid_test_datasets
+from mindspeed_rl.datasets.build_dataset import build_blended_dataset
 from mindspeed_rl.utils import seed_all
 from mindspeed_rl.utils.loggers import Loggers
 from mindspeed_rl.utils.utils import parse_args_from_config
@@ -125,13 +125,15 @@ def train(config):
             rule_reward.initialize.remote(reward_config, rl_config, tokenizer)
             reward_list.append(rule_reward)
 
-    train_ds, _, _ = build_train_valid_test_datasets(
-        data_prefix=[actor_config.data_path, ],
+    train_ds, _, _ = build_blended_dataset(
+        data_prefix=actor_config.data_path,
         splits_string=actor_config.split,
         seq_length=actor_config.seq_length,
         train_valid_test_num_samples=[
             actor_config.train_iters * actor_config.global_batch_size, 0, 0
         ],
+        tokenizer=tokenizer,
+        no_shuffle=actor_config.no_shuffle,
         seed=actor_config.seed,
         dataset_cls=PromptDataset,
         extra_param=actor_config

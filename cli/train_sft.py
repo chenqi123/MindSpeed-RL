@@ -11,7 +11,7 @@ from mindspeed_rl.trainer.sft_trainer import SFTTrainer
 from mindspeed_rl.config_cls.megatron_config import MegatronConfig
 from mindspeed_rl.datasets.instruction_dataset import InstructionDataset
 from mindspeed_rl.datasets.dataloader import InstructionDataLoader
-from mindspeed_rl.datasets.build_dataset import build_train_valid_test_datasets
+from mindspeed_rl.datasets.build_dataset import build_blended_dataset
 from mindspeed_rl.datasets.utils import build_data_iter, get_train_valid_test_num_samples
 from mindspeed_rl.utils import get_tokenizer, Loggers, synchronize_time, seed_all, parse_args_from_config
 
@@ -56,7 +56,7 @@ def sft_train():
         eval_interval=args.eval_interval,
         eval_iters=args.eval_iters,
     )
-    train_dataset, valid_dataset, test_dataset = build_train_valid_test_datasets(
+    train_dataset, valid_dataset, test_dataset = build_blended_dataset(
         data_prefix=args.data_path,
         splits_string=args.split,
         seq_length=args.seq_length + args.num_nextn_predict_layers,
