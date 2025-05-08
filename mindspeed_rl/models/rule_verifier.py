@@ -4,11 +4,11 @@ import multiprocessing as mp
 from multiprocessing import Process, Queue
 
 import torch
-from transformers import AutoTokenizer
 
 from mindspeed_rl.utils.loggers import Loggers
 from mindspeed_rl.utils.math_eval_toolkit.grader import math_equal
 from mindspeed_rl.utils.math_eval_toolkit.parser import extract_answer
+from mindspeed_rl.utils.kwai import compute_score as kwai_score
 
 logger = Loggers("Rule verify")
 
@@ -71,9 +71,8 @@ def _validate_response_structure(processed_str: str) -> bool:
     return validation_passed
 
 
-def compute_verifier_score(batch, megatron_config, rl_config, ignore_token=-100):
+def compute_verifier_score(batch, megatron_config, rl_config, tokenizer, ignore_token=-100):
     start_time = time.time()
-    tokenizer = AutoTokenizer.from_pretrained(megatron_config.tokenizer_name_or_path, trust_remote_code=True)
     question = batch["prompts"]
     indexes = [i for i in range(0, question.size(0), rl_config.n_samples_per_prompt)]
     question = question[indexes]
@@ -142,7 +141,8 @@ def verifier(responses, data, config, **kwargs):
         "format": format_reward,
         "step": reasoning_steps_reward,
         "strict_format": strict_format_reward,
-        "base_acc": base_model_accuracy_reward
+        "base_acc": base_model_accuracy_reward,
+        "kwai": kwai_score
     }
 
     labels = data["labels"]
@@ -151,6 +151,10 @@ def verifier(responses, data, config, **kwargs):
 
     verifier_function = config.verifier_function
     verifier_weight = config.verifier_weight
+
+    tasks = None
+    if "kwai" in verifier_function:
+        tasks = data["tasks"]
 
     for idx, fun_verifier in enumerate(verifier_function):
         if fun_verifier not in rule_verifier_function:
@@ -165,7 +169,7 @@ def verifier(responses, data, config, **kwargs):
                 max_num_workers=config.verifier_parallel
                 )
         else:
-            scores = rule_verifier_function[fun_verifier](queue=None, sequences=responses, answers=labels)
+            scores = rule_verifier_function[fun_verifier](queue=None, sequences=responses, answers=labels, tasks=tasks)
 
         metrics[f'grpo/{fun_verifier}_rewards/mean'] = scores
         rewards = [all_score + tmp_score * verifier_weight[idx]

@@ -73,8 +73,8 @@ reward_config:
   no_load_rng: true
 
 rl_config:
+  guarantee_order: false
   blocking: false
-  experience_count: 4
   gamma: 1.0
   lam: 0.95
   adv_estimator: group_norm
@@ -90,6 +90,7 @@ rl_config:
   n_samples_per_prompt: 2
   rule_reward: false
   num_cpus_for_local_task: 1.0
+  num_cpus_for_placement_group: 8
   actor_resource:
     num_npus: 4
   reference_resource:
