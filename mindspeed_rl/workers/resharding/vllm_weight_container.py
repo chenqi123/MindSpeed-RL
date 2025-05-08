@@ -71,8 +71,9 @@ class MegatronStyleVllmWeightContainer:
         self._pp_group = self.parallel_state.get_pipeline_model_parallel_group()
         self._pp_size = self.parallel_state.get_pipeline_model_parallel_world_size()
         self._num_layer_list = self._build_num_layer_list(num_layer_list)
-        self._vpp_size = self.parallel_state._VIRTUAL_PIPELINE_MODEL_PARALLEL_RANK if self.parallel_state._VIRTUAL_PIPELINE_MODEL_PARALLEL_RANK else 1
-        self._vpp_rank = self.parallel_state._VIRTUAL_PIPELINE_MODEL_PARALLEL_WORLD_SIZE if self.parallel_state._VIRTUAL_PIPELINE_MODEL_PARALLEL_WORLD_SIZE else 0
+        self._vpp_rank = self.parallel_state._VIRTUAL_PIPELINE_MODEL_PARALLEL_RANK if self.parallel_state._VIRTUAL_PIPELINE_MODEL_PARALLEL_RANK else 0
+        self._vpp_size = self.parallel_state._VIRTUAL_PIPELINE_MODEL_PARALLEL_WORLD_SIZE if self.parallel_state._VIRTUAL_PIPELINE_MODEL_PARALLEL_WORLD_SIZE else 1
+        self._vpp_layer_list = self._build_vpp_layer_list(self._num_layer_list)
 
         # tp configs
         self._tp_size = self.parallel_state.get_tensor_model_parallel_world_size()
@@ -161,17 +162,27 @@ class MegatronStyleVllmWeightContainer:
             raise ValueError("num_layers % pp_size == 0, please specify num_layer_list")
         return [self._num_hidden_layers // self._pp_size for _ in range(self._pp_size)]
 
+    def _build_vpp_layer_list(self, num_layer_list):
+        if self._vpp_size <= 1:
+            return num_layer_list
+        for layers_in_pp_rank in num_layer_list:
+            if layers_in_pp_rank % self._vpp_size != 0:
+                raise ValueError("num_layers_per_pp % vpp_size != 0, please specify pp_size and vpp_size")
+        return [int(layers_in_pp_rank / self._vpp_size) for layers_in_pp_rank in num_layer_list]
+
     def _unwrap_megatron_model(self, model):
         """
         Remove consecutive 'module.' prefixes from the model based on the state_dict's first key.
         This method only removes 'module.' from the beginning of the key and ignores other occurrences.
         """
-        model = model[0]
-        first_key = list(dict(model.named_parameters()).keys())[0]
-        while first_key.startswith("module."):
-            model = model.module
-            first_key = first_key[len("module."):]  # 更新键，去掉一个module.
-        return model
+        unwraped_model = []
+        for model_chunk in model:
+            first_key = list(dict(model_chunk.named_parameters()).keys())[0]
+            while first_key.startswith("module."):
+                model_chunk = model_chunk.module
+                first_key = first_key[len("module."):]  # 更新键，去掉一个module.
+            unwraped_model.append(model_chunk)
+        return unwraped_model
 
     def _init_weight_buffers(self):
         """
@@ -179,7 +190,8 @@ class MegatronStyleVllmWeightContainer:
         Return a list of buffers, and a reference dict megatron_param_name->buffer.
         """
         vllm_names = list(dict(self.vllm_model.named_parameters()).keys())
-        self.weight_names_per_pp = self.weight_adaptor.get_weight_names_per_pp(self._num_layer_list, vllm_names)
+        self.weight_names_per_pp = self.weight_adaptor.get_weight_names_per_pp(self._vpp_layer_list, vllm_names,
+                                                                               sum(self._num_layer_list), self._vpp_size)
         self.weight_buffers = build_model_weight_buffer(self.vllm_model, self.weight_names_per_pp,
                                                         self.weight_adaptor.get_weight_buffer_meta)
 
@@ -281,27 +293,31 @@ class MegatronStyleVllmWeightContainer:
             return infer_param
 
         pp_rank = self._pp_rank
-        weight_buffer = self.weight_buffers[pp_rank]
+        weight_names = self.weight_names_per_pp[pp_rank]
+        weight_names_meta = self.weight_adaptor.convert_weight_name_meta(weight_names)
         true_megatron_model = self._unwrap_megatron_model(self.megatron_model)
-        normal_layer_func = partial(self.weight_adaptor.global2local_layer, num_layer_list=self._num_layer_list)
-        name_pairs = sorted(list(set([(name, self.weight_adaptor.replace_name_i2t(normal_layer_func(name)))
-                                      for name in weight_buffer.weight_names])))
+        normal_layer_func = partial(self.weight_adaptor.global2local_layer, num_layer_list=self._vpp_layer_list)
+        name_pairs = sorted(list(set([(name, vpp_rank, self.weight_adaptor.replace_name_i2t(normal_layer_func(name, vpp_rank=vpp_rank)))
+                                      for vpp_rank, names_per_vpp in enumerate(weight_names_meta) for name in names_per_vpp])))
         if self.enable_validate:
             self.origin_params_for_md5 = hashlib.md5()
             self.infer_params_for_md5 = [hashlib.md5() for _ in range(get_tp_allgather_world_size())]
-        for hf_name, megatron_name in name_pairs:
+        for _, vpp_rank, megatron_name in name_pairs:
             if megatron_name.endswith("linear_fc1.weight"):
                 fc2_name = megatron_name.replace("linear_fc1", "linear_fc2")
-                megatron_param_fc1 = dict(true_megatron_model.named_parameters())[megatron_name]
-                megatron_param_fc2 = dict(true_megatron_model.named_parameters())[fc2_name]
+                megatron_param_fc1 = dict(true_megatron_model[vpp_rank].named_parameters())[megatron_name]
+                megatron_param_fc2 = dict(true_megatron_model[vpp_rank].named_parameters())[fc2_name]
                 if megatron_param_fc1.shape[0] * megatron_param_fc1.shape[1] != megatron_param_fc2.shape[0] * \
                         megatron_param_fc2.shape[1] * 2:
                     raise ValueError("Only implemented for Llama model which linear_fc1 contains gate and up params.")
 
-        megatron_params_dict = dict(true_megatron_model.named_buffers())
-        megatron_params_dict.update(true_megatron_model.named_parameters())
-        for hf_name, megatron_name in name_pairs:
-            megatron_param = megatron_params_dict[megatron_name]
+        weight_buffer = self.weight_buffers[pp_rank]
+        megatron_params_dict = {}
+        for vpp_rank in range(self._vpp_size):
+            megatron_params_dict.update({vpp_rank: dict(true_megatron_model[vpp_rank].named_buffers())})
+            megatron_params_dict[vpp_rank].update(true_megatron_model[vpp_rank].named_parameters())
+        for hf_name, vpp_rank, megatron_name in name_pairs:
+            megatron_param = megatron_params_dict[vpp_rank][megatron_name]
             param = _transfer_from_megatron_division(megatron_param, megatron_name)
             weight_buffer.copy_by_name(hf_name, param)
 
