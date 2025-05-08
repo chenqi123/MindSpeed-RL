@@ -23,6 +23,19 @@ def validate_rl_args(
         if rl_config.reward_resource is not None:
             raise ValueError(
                 f" Reward model is not supported when use_integrated_worker mode is on.")
+    
+    # resharding ep check
+    # TODO:
+    infer_actual_ep = generate_config.infer_expert_parallel_size * generate_config.infer_tensor_parallel_size
+    train_actual_ep = actor_config.expert_model_parallel_size * actor_config.tensor_model_parallel_size
+    if infer_actual_ep % train_actual_ep == 0:
+        expert_expand_N = infer_actual_ep // train_actual_ep
+        if expert_expand_N > 1:
+            if actor_config.moe_tp_extend_ep is False:
+                raise RuntimeError('use resharding ep expand, --moe_tp_extend_ep must be true')
+    else:
+        raise RuntimeError('infer_expert_parallel_size must be an integer multiple of expert_model_parallel_size')
+
 
     else:
         if rl_config.integrated_mode_config is not None:
