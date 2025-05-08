@@ -179,6 +179,7 @@ class RayActorGroup:
             return placement_group
         return construct_placement_groups(self.num_npus, self.rl_config.num_cpus_for_placement_group,
                                           self.num_devices_per_node, self.num_nodes)
+
     def create_actor_handlers(self, param: ActorHandlerParams) \
             -> ray.actor.ActorHandle:
         runtime_env = {
