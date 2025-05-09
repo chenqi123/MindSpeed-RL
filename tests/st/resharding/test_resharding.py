@@ -30,7 +30,8 @@ from mindspeed_llm.training.arguments import parse_args_decorator
 from mindspeed_llm.training.initialize import _compile_dependencies
 
 from mindspeed_rl.models.rollout.vllm_engine import VLLMInferEngine
-from mindspeed_rl.workers.resharding.megatron_sharding_manager import MegatronShardingManager, MegatronOffLoader
+from mindspeed_rl.workers.resharding.megatron_sharding_manager import MegatronShardingManager
+from mindspeed_rl.workers.resharding.megatron_off_loader import MegatronOffLoader
 from mindspeed_rl.config_cls import MegatronConfig
 from mindspeed_rl.utils.loggers import Loggers
 from mindspeed_rl.utils import parse_args_from_config
