@@ -225,6 +225,8 @@ def get_megatron_module():
     from megatron.training.training import setup_model_and_optimizer
     from megatron.core.enums import ModelType
     from megatron.core.distributed import finalize_model_grads
+    from megatron.core.optimizer.distrib_optimizer import DistributedOptimizer
+    from megatron.core.optimizer.optimizer import Float16OptimizerWithFloat16Params
 
     return {
         'parallel_state': parallel_state,
@@ -243,7 +245,9 @@ def get_megatron_module():
         'setup_model_and_optimizer': setup_model_and_optimizer,
         'model_type': ModelType,
         'distributed_data_parallel': DistributedDataParallel,
-        'finalize_model_grads': finalize_model_grads
+        'finalize_model_grads': finalize_model_grads,
+        'distributed_optimizer': DistributedOptimizer,
+        'float16_optimizer_with_float16_params': Float16OptimizerWithFloat16Params,
     }
 
 
