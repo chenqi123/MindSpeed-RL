@@ -70,6 +70,8 @@ class RLConfig(BaseConfig):
         self.verifier_weight = [1.0, ]
         self.verifier_parallel = 1
         self.verifier_timeout = 30
+        self.verifier_micro_batch_size = 16
+        self.integrated_mode_config = None
 
         self.shuffle_mini_batch = False
         self.n_samples_per_prompt = 1
@@ -83,6 +85,7 @@ class RLConfig(BaseConfig):
         self.wandb_exp_name = ""
         self.wandb_save_dir = ""
         self.blocking = False
+        self.guarantee_order = False
         self.num_cpus_for_local_task = 1
         self.num_cpus_for_placement_group = 8
         self.use_integrated_worker = False

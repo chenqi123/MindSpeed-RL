@@ -106,13 +106,17 @@ class ActorHybridWorkerBase(BaseWorker):
         self.empty_cache()
 
     def get_iteration(self):
-        return self.megatron_config.iteration
+        return self.args.iteration
 
     def get_consumed_train_samples(self):
         return self.args.consumed_train_samples
 
-    def update(self, kl_ctrl=None):
+    def update(self, kl_ctrl=None, skip_actor_log_prob=False):
+        if skip_actor_log_prob:
+            self.sharding_manager.enter_forward_mode()
+        start_sharding_enter_train = time.time()
         self.sharding_manager.enter_train_mode()
+        sharding_train_interval = time.time() - start_sharding_enter_train
 
         self.args.curr_iteration = self.iteration
 
@@ -120,22 +124,27 @@ class ActorHybridWorkerBase(BaseWorker):
 
         experience_columns = ['responses', 'advantages', 'old_log_prob',
                              'ref_log_prob', 'input_ids', 'response_length', 'prompt_length']
-        
+
         experience_count = self.megatron_config.global_batch_size // self.parallel_state.get_data_parallel_world_size()
+        if skip_actor_log_prob:
+            experience_columns.remove('old_log_prob')
 
         #get lr
         learning_rate = None
         for param_group in self.optimizer.param_groups:
             learning_rate = param_group['lr']
         ray.get(self.td.update_metrics.remote(key='grpo/lr', value=learning_rate))
-
+        sorted_indexes = self.get_dp_range_indexes(experience_count,
+                                                   use_vllm=False) if self.rl_config.guarantee_order else None
         start_time_defined = False
 
-        while self.all_consumed(experience_consumer_stage) > 0:
+        while self.all_consumed(experience_consumer_stage, sorted_indexes) > 0:
             batch_data, index = self.dispatch_transfer_dock_data(experience_consumer_stage,
                                                                  experience_columns,
                                                                  experience_count,
                                                                  self.megatron_config.tensor_model_parallel_size,
+                                                                 indexes=sorted_indexes.pop(
+                                                                     0) if self.rl_config.guarantee_order else None,
                                                                  get_n_samples=False)
             if not start_time_defined:
                 start_time = time.time()
@@ -150,14 +159,23 @@ class ActorHybridWorkerBase(BaseWorker):
                     ray.get(self.td.update_metrics.remote(value=metrics, cumulate=True))
                     ray.get(
                         self.td.update_metrics.remote(
-                            "timing/update", 
-                            value=[round(time.time(), 4), round(start_time, 4)], 
+                            "timing/update",
+                            value=[round(time.time(), 4), round(start_time, 4)],
                             cumulate=True
                         )
                     )
 
         self.iteration += 1
+        start_sharding_exit_train = time.time()
         self.sharding_manager.exit_train_mode()
+        sharding_train_interval += (time.time() - start_sharding_exit_train)
+        ray.get(
+            self.td.update_metrics.remote(
+                "timing/resharding_to_train",
+                value=[sharding_train_interval],
+                cumulate=True
+            )
+        )
 
     def save_ckpt(self, iteration: int):
         self.save_checkpoint(iteration, self.model, self.optimizer, self.opt_param_scheduler,
@@ -173,7 +191,10 @@ class ActorHybridWorkerBase(BaseWorker):
                 k = self.generate_config.k
                 max_tokens_first_stage = min(round(pre_iter_avg_seq_length[0] + pre_iter_std_seq_length[0] * k),
                                              self.generate_config.max_seq_len)
+
+        start_sharding_enter_infer = time.time()
         self.sharding_manager.enter_infer_mode()
+        sharding_infer_interval = time.time() - start_sharding_enter_infer
 
         experience_consumer_stage = 'actor_rollout'
         experience_columns = ['prompts', 'prompt_length']
@@ -181,15 +202,18 @@ class ActorHybridWorkerBase(BaseWorker):
                                                      self.rl_config.n_samples_per_prompt)
 
         pad_token_id = self.tokenizer.pad if self.tokenizer.pad else self.tokenizer.eod
+        sorted_indexes = self.get_dp_range_indexes(experience_count,
+                                                   use_vllm=True) if self.rl_config.guarantee_order else None
 
         start_time_defined = False
-        while self.all_consumed(experience_consumer_stage, use_vllm=True) > 0:
+        while self.all_consumed(experience_consumer_stage, sorted_indexes, use_vllm=True) > 0:
             batch_data, index = self.dispatch_transfer_dock_data(
                 experience_consumer_stage,
                 experience_columns,
                 experience_count,
-                tp_size=self.generate_config.infer_tensor_parallel_size,
-                use_vllm=True,
+                tp_size=self.generate_config.tensor_model_parallel_size,
+                indexes=sorted_indexes.pop(0) if self.rl_config.guarantee_order else None,
+                use_vllm=True
             )
             if not start_time_defined:
                 start_time = time.time()
@@ -235,7 +259,7 @@ class ActorHybridWorkerBase(BaseWorker):
                 end_time = time.time()
                 ray.get(
                         self.td.update_metrics.remote(
-                            "timing/rollout", 
+                            "timing/rollout",
                             value=[round(end_time, 4), round(start_time, 4)],
                             cumulate=True
                         )
@@ -319,7 +343,16 @@ class ActorHybridWorkerBase(BaseWorker):
                     )
             )
 
+        start_sharding_exit_infer = time.time()
         self.sharding_manager.exit_infer_mode()
+        sharding_infer_interval += (time.time() - start_sharding_exit_infer)
+        ray.get(
+            self.td.update_metrics.remote(
+                "timing/resharding_to_infer",
+                value=[sharding_infer_interval],
+                cumulate=True
+            )
+        )
 
     def compute_log_prob(self):
         self.sharding_manager.enter_forward_mode()
@@ -328,13 +361,17 @@ class ActorHybridWorkerBase(BaseWorker):
         experience_columns = ['input_ids', 'responses', 'response_length', 'prompt_length']
         experience_count = get_least_common_multiple(self.megatron_config.micro_batch_size,
                                                      self.rl_config.n_samples_per_prompt)
+        sorted_indexes = self.get_dp_range_indexes(experience_count,
+                                                   use_vllm=False) if self.rl_config.guarantee_order else None
 
         start_time_defined = False
-        while self.all_consumed(experience_consumer_stage) > 0:
+        while self.all_consumed(experience_consumer_stage, sorted_indexes) > 0:
             batch_data, index = self.dispatch_transfer_dock_data(experience_consumer_stage,
                                                                  experience_columns,
                                                                  experience_count,
                                                                  tp_size=self.megatron_config.tensor_model_parallel_size,
+                                                                 indexes=sorted_indexes.pop(
+                                                                     0) if self.rl_config.guarantee_order else None,
                                                                  get_n_samples=False)
             if not start_time_defined:
                 start_time = time.time()
@@ -364,39 +401,11 @@ class ActorHybridWorkerBase(BaseWorker):
                         )
                 )
 
-
         # self.empty_cache()
-
-    def _get_megatron_optimizer(
-            self,
-            model,
-            no_wd_decay_cond=None,
-            scale_lr_cond=None,
-            lr_mult=1.0
-    ):
-        args = self.args
-        kwargs = {}
-        for f in dataclasses.fields(OptimizerConfig):
-            if hasattr(args, f.name):
-                kwargs[f.name] = getattr(args, f.name)
-        config = OptimizerConfig(**kwargs)
-
-        optimizer = self.get_megatron_optimizer(config, model, no_wd_decay_cond,
-                                                scale_lr_cond, lr_mult)
-        opt_param_scheduler = self.get_optimizer_param_scheduler(optimizer)
-        return optimizer, opt_param_scheduler
 
     def _build_model_optimizer(self):
         actor_module, optimizer, opt_param_scheduler = self.setup_model_and_optimizer(
             self.model_provider, self.model_type.encoder_or_decoder)
-
-        # load checkpoint
-        if self.megatron_config.load is not None or self.megatron_config.pretrained_checkpoint is not None:
-            self.megatron_config.iteration, self.megatron_config.num_floating_point_operations_so_far = self.load_checkpoint(
-                actor_module, optimizer, opt_param_scheduler)
-        else:
-            self.megatron_config.iteration = 0
-            self.megatron_config.num_floating_point_operations_so_far = 0
 
         self.iteration = self.get_iteration()
 
@@ -455,11 +464,17 @@ class ActorHybridWorkerBase(BaseWorker):
     def _set_no_sync_func(self):
         config = get_attr_wrapped_model(self.model[0], 'config', allow_none=False)
 
-        if isinstance(self.model[0], self.distributed_data_parallel) and config.no_sync_func is None:
-            # Megatron requires no_sync_func properly to correctly trigger DP reduce
+        config.grad_scale_func = self.optimizer.scale_loss
+
+        if isinstance(self.model[0], self.distributed_data_parallel) and self.megatron_config.overlap_grad_reduce:
+            if config.no_sync_func is not None:
+                raise ValueError('When overlap_grad_reduce is True, config.no_sync_func must be None; '
+                    'a custom no_sync_func is not supported when overlapping grad-reduce')
             config.no_sync_func = [model_chunk.no_sync for model_chunk in self.model]
             if len(self.model) == 1:
                 config.no_sync_func = config.no_sync_func[0]
+
+        config.finalize_model_grads_func = self.finalize_model_grads
 
 
 @ray.remote(resources={"NPU": 0.7})

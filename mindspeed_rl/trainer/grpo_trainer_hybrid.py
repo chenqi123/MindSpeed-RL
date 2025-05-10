@@ -1,6 +1,7 @@
 # Copyright (c) 2025, HUAWEI CORPORATION.  All rights reserved.
 import copy
 from typing import List, Union
+import time
 import ray
 import torch
 from codetiming import Timer
@@ -14,7 +15,7 @@ from mindspeed_rl.trainer.utils.compute_utils import compute_advantage, compute_
 from mindspeed_rl.workers.scheduler.launcher import RayActorGroup
 from mindspeed_rl.utils.loggers import Loggers
 from mindspeed_rl.utils.metrics import Metric
-from mindspeed_rl.utils.utils import metrics_post_processing, compute_tps, metrics_sort
+from mindspeed_rl.utils.utils import metrics_post_processing, compute_tps, compute_vllm_throughput, metrics_sort
 from mindspeed_rl.utils.utils import num_floating_point_operations, get_least_common_multiple
 
 
@@ -60,6 +61,7 @@ class RayGRPOTrainer(RayBaseTrainer):
             tokenizer: BaseTokenizer = None,
             dataset_additional_keys: List[str] = None,
             blocking: bool = False,
+            guarantee_order: bool = False,
             num_cpus_for_local_task: int = 1,
             max_partial_times: int = None,
             max_seq_len: int = None,
@@ -82,6 +84,7 @@ class RayGRPOTrainer(RayBaseTrainer):
             tokenizer=tokenizer,
             dataset_additional_keys=dataset_additional_keys,
             blocking=blocking,
+            guarantee_order=guarantee_order,
             num_cpus_for_local_task=num_cpus_for_local_task,
             max_partial_times=max_partial_times,
             max_seq_len=max_seq_len,
@@ -92,6 +95,7 @@ class RayGRPOTrainer(RayBaseTrainer):
         self.metrics = Metric()
         self.transfer_dock_init()
         self.kwargs = kwargs
+        self.set_actor_log_prob_skip_flag()
 
     def transfer_dock_init(self):
         self.transfer_dock = GRPOTransferDock.remote(self.global_batch_size, self.n_samples_per_prompt, self.max_seq_len, self.max_partial_times,
@@ -104,14 +108,20 @@ class RayGRPOTrainer(RayBaseTrainer):
             else:
                 reward.init_transfer_dock.remote(self.transfer_dock)
 
-    def fit(self, data_loader: DataLoader):
+    def set_actor_log_prob_skip_flag(self):
+        global_batch_size = self.actor_worker.megatron_config.global_batch_size
+        mini_batch_size = self.actor_worker.rl_config.mini_batch_size
+        n_samples_per_prompt = self.actor_worker.rl_config.n_samples_per_prompt
+        epochs = self.actor_worker.rl_config.epochs
+        self.skip_actor_log_prob = (global_batch_size * n_samples_per_prompt == mini_batch_size and epochs == 1)
+        self.actor_worker.skip_actor_log_prob = self.skip_actor_log_prob
+
+    def fit(self, data_iters):
         """
         The utils loop of GRPO
         """
         logger = Loggers('grpo_trainer_hybrid')
         metrics = Metric()
-
-        data_iters = iter(data_loader)
 
         iteration = self.actor_worker.get_iteration()
 
@@ -138,35 +148,39 @@ class RayGRPOTrainer(RayBaseTrainer):
                 self.actor_worker.generate_sequences(blocking=self.blocking)
 
                 # compute rm scores.
+                rule_reward = []
                 for reward_worker in self.reward_list:
                     if isinstance(reward_worker, RayActorGroup):
                         reward_worker.compute_rm_score(blocking=self.blocking)
                     else:
-                        self.rule_reward_compute_rm_score(reward_worker, blocking=False)
+                        rule_reward.append(reward_worker.compute_rm_score.remote())
 
                 # compute advantages, executed on the driver process
-                self.compute_advantage(blocking=False)
+                self.compute_advantage(blocking=False, guarantee_order=self.guarantee_order)
 
                 # compute reference log_prob
                 self.ref_worker.compute_ref_log_prob(blocking=self.blocking)
 
                 # compute old log_prob
-                self.actor_worker.compute_log_prob(blocking=self.blocking)
+                if not self.skip_actor_log_prob:
+                    self.actor_worker.compute_log_prob(blocking=self.blocking)
 
                 self.actor_worker.wait_all_ref_objs_run_over()
-                
+
                 self.ref_worker.wait_all_ref_objs_run_over()
                 for reward in self.reward_list:
                     if hasattr(reward, 'wait_all_ref_objs_run_over'):
                         reward.wait_all_ref_objs_run_over()
 
                 # update actor
-                self.actor_worker.update(self.kl_ctrl)
+                self.actor_worker.update(self.kl_ctrl, self.skip_actor_log_prob)
 
                 # collect metrics
                 grpo_data_metrics = compute_grpo_data_metrics(self.transfer_dock,
                                                               self.global_batch_size * self.n_samples_per_prompt,
-                                                              self.tokenizer)
+                                                              self.tokenizer,
+                                                              self.global_batch_size * self.n_samples_per_prompt,
+                                                              self.guarantee_order)
                 metrics_result = ray.get(self.transfer_dock.get_metrics.remote())
                 if enable_partial_rollout:
                     global_response_std = [grpo_data_metrics['response_length/std']]
@@ -177,9 +191,11 @@ class RayGRPOTrainer(RayBaseTrainer):
             metrics_result = metrics_post_processing(metrics_result)
             metrics_result = metrics_sort(metrics_result, all_timer.last)
             tps = compute_tps(self.kwargs, grpo_data_metrics, self.global_batch_size, self.n_samples_per_prompt, all_timer.last)
+            vllm_throughput = compute_vllm_throughput(self.kwargs, grpo_data_metrics, self.global_batch_size, self.n_samples_per_prompt, metrics_result["timing/rollout"])
             metrics.update(value=metrics_result)
             metrics.update(value=grpo_data_metrics)
             metrics.update("tokens/p/s", tps)
+            metrics.update("vllm_throughput", vllm_throughput)
             iteration += 1
             logger.info(metrics.metric, iteration, self.train_iters)
             if self.tensorboard is not None:
@@ -192,10 +208,11 @@ class RayGRPOTrainer(RayBaseTrainer):
 
         logger.info('after grpo training is done')
 
-    def compute_advantage(self, blocking=False):
+    def compute_advantage(self, blocking=False, guarantee_order=False):
         experience_count = get_least_common_multiple(self.micro_batch_size,
                                                      self.n_samples_per_prompt)
-        
+
+        start_adv_time = time.time()
         compute_advantage_ref = compute_advantage.options(num_cpus=self.num_cpus_for_local_task).remote(
             self.transfer_dock,
             self.gamma,
@@ -203,15 +220,26 @@ class RayGRPOTrainer(RayBaseTrainer):
             adv_estimator=self.adv_estimator,
             experience_count=experience_count,
             tokenizer=self.tokenizer,
+            global_batch_size=self.global_batch_size * self.n_samples_per_prompt,
+            guarantee_order=guarantee_order
         )
         if blocking:
             ray.get(compute_advantage_ref)
-
-    @staticmethod
-    def rule_reward_compute_rm_score(reward_worker, blocking=False):
-        rule_reward_compute_rm_score_ref = reward_worker.compute_rm_score.remote()
-        if blocking:
-            ray.get(rule_reward_compute_rm_score_ref)
+        end_adv_time = time.time()
+        ray.get(
+            self.transfer_dock.update_metrics.remote(
+                "timing/adv",
+                value=[round(end_adv_time, 4), round(start_adv_time, 4)],
+                cumulate=True
+            )
+        )
+        ray.get(
+            self.transfer_dock.update_metrics.remote(
+                "end_time/end_adv_time",
+                value=[round(end_adv_time, 4)],
+                cumulate=True
+            )
+        )
 
     def save_checkpoint(self, iteration: int):
         self.actor_worker.save_checkpoint(iteration)
