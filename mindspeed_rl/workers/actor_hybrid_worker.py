@@ -183,7 +183,6 @@ class ActorHybridWorkerBase(BaseWorker):
         pad_token_id = self.tokenizer.pad if self.tokenizer.pad else self.tokenizer.eod
 
         start_time_defined = False
-        total_partial_rollout_indexes = []
         while self.all_consumed(experience_consumer_stage, use_vllm=True) > 0:
             batch_data, index = self.dispatch_transfer_dock_data(
                 experience_consumer_stage,
@@ -214,7 +213,6 @@ class ActorHybridWorkerBase(BaseWorker):
                     for idx, response in enumerate(responses):
                         if response[-1] != self.tokenizer.eod:
                             partial_rollout_indexes.append(idx)
-                            total_partial_rollout_indexes.append(index[idx])
 
                 responses_length = [torch.tensor([len(response)]) for response in responses]
 
@@ -244,14 +242,11 @@ class ActorHybridWorkerBase(BaseWorker):
                 )
 
         if self.generate_config.enable_partial_rollout:
-            metrics_result = ray.get(self.td.get_metrics.remote())
-            pre_total_partial_rollout_indexes = metrics_result.metric['total_partial_rollout_indexes']
-
-            if pre_total_partial_rollout_indexes:
-                dp_num = self.generate_config.data_parallel_size
-                experience_count = math.ceil(len(pre_total_partial_rollout_indexes)/dp_num)
-            else:
-                experience_count = self.generate_config.partial_micro_batch_size
+            torch.distributed.barrier()
+            completed_rollout = ray.get(self.td.get_completed_rollout_status.remote())
+            partial_resp_num = torch.sum(completed_rollout == 0).item()
+            dp_num = self.generate_config.data_parallel_size
+            experience_count = max(math.ceil(partial_resp_num / dp_num), 1)
 
             while self.all_consumed('actor_partial_rollout', use_vllm=True) > 0:
                 batch_data, index = self.dispatch_transfer_dock_data(
@@ -311,7 +306,7 @@ class ActorHybridWorkerBase(BaseWorker):
                             )
                     )
                     self.collect_transfer_dock_data(outputs, index, partial_rollout_indexes, use_vllm=True)
-        from datetime import datetime
+
         generate_end_time = time.time()
         parallel_state = get_parallel_state()
         use_vllm = True
@@ -323,14 +318,6 @@ class ActorHybridWorkerBase(BaseWorker):
                         cumulate=True
                     )
             )
-            if self.generate_config.enable_partial_rollout:
-                ray.get(
-                    self.td.update_metrics.remote(
-                        "total_partial_rollout_indexes",
-                        value=total_partial_rollout_indexes,
-                        cumulate=True
-                    )
-                )
 
         self.sharding_manager.exit_infer_mode()
 
