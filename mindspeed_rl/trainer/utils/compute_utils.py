@@ -249,7 +249,8 @@ def compute_grpo_data_metrics(
                 "response_length/mean": torch.mean(response_length, dtype=torch.float32).detach().item(),
                 "response_length/max": torch.max(response_length).detach().item(),
                 "response_length/min": torch.min(response_length).detach().item(),
-                "response_length/std": torch.std(response_length.to(torch.float32)).detach().item(),
+                "response_length/0.8quantile": torch.quantile(response_length.to(torch.float32), 0.8).detach().item(),
+                "response_length/0.9quantile": torch.quantile(response_length.to(torch.float32), 0.9).detach().item(),
                 # prompt length
                 "prompt_length/mean": torch.mean(prompt_length, dtype=torch.float32).detach().item(),
                 "prompt_length/max": torch.max(prompt_length).detach().item(),

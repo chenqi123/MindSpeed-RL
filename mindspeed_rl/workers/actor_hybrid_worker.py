@@ -184,13 +184,10 @@ class ActorHybridWorkerBase(BaseWorker):
     def generate_sequences(self):
         if self.generate_config.enable_partial_rollout:
             metrics_result = ray.get(self.td.get_metrics.remote())
-            pre_iter_avg_seq_length = metrics_result.metric['response_length/mean']
-            pre_iter_std_seq_length = metrics_result.metric['response_length/std']
+            pre_iter_qt_seq_length = metrics_result.metric['response_length/0.9quantile']
             max_tokens_first_stage = None
-            if pre_iter_avg_seq_length and pre_iter_std_seq_length:
-                k = self.generate_config.k
-                max_tokens_first_stage = min(round(pre_iter_avg_seq_length[0] + pre_iter_std_seq_length[0] * k),
-                                             self.generate_config.max_seq_len)
+            if pre_iter_qt_seq_length:
+                max_tokens_first_stage = round(pre_iter_qt_seq_length[0])
 
         start_sharding_enter_infer = time.time()
         self.sharding_manager.enter_infer_mode()
@@ -227,7 +224,7 @@ class ActorHybridWorkerBase(BaseWorker):
                 prompts_list = [prompt.numpy().tolist() for prompt in prompts]
 
                 # inference
-                if self.generate_config.enable_partial_rollout and pre_iter_avg_seq_length and pre_iter_std_seq_length and max_tokens_first_stage:
+                if self.generate_config.enable_partial_rollout and pre_iter_qt_seq_length and max_tokens_first_stage:
                     responses = self.actor_hybrid.generate_sequences(copy.deepcopy(prompts_list), max_tokens=max_tokens_first_stage)
                 else:
                     responses = self.actor_hybrid.generate_sequences(copy.deepcopy(prompts_list))
@@ -279,8 +276,7 @@ class ActorHybridWorkerBase(BaseWorker):
                     experience_count,
                     tp_size=self.generate_config.infer_tensor_parallel_size,
                     use_vllm=True,
-                    get_n_samples=False,
-                    target_seq_len=pre_iter_avg_seq_length
+                    get_n_samples=False
                 )
                 if batch_data and index:
                     prompts = batch_data['prompts']
@@ -288,7 +284,7 @@ class ActorHybridWorkerBase(BaseWorker):
                     first_stage_resps = remove_padding_and_split_to_list(batch_data['responses'], self.tokenizer.eod, pad_token_id)
 
                     prompt_length = batch_data['prompt_length']
-                    if pre_iter_avg_seq_length and pre_iter_std_seq_length and max_tokens_first_stage:
+                    if pre_iter_qt_seq_length and max_tokens_first_stage:
                         max_tokens = (self.generate_config.max_seq_len - max_tokens_first_stage) // self.generate_config.max_partial_times
                     else:
                         max_tokens = (self.generate_config.max_seq_len - self.generate_config.sampling_config["max_tokens"]) // self.generate_config.max_partial_times
