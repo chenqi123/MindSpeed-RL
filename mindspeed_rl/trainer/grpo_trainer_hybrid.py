@@ -124,8 +124,6 @@ class RayGRPOTrainer(RayBaseTrainer):
         if enable_partial_rollout:
             global_response_std = []
             global_response_mean = []
-            global_num_partial_rollout = []
-            global_num_partial_rollout_len = 0
         while iteration < self.train_iters:
             ray.get(self.transfer_dock.clear.remote())
 
@@ -137,7 +135,6 @@ class RayGRPOTrainer(RayBaseTrainer):
                 if enable_partial_rollout:
                     ray.get(self.transfer_dock.update_metrics.remote("response_length/std", global_response_std, cumulate=True))
                     ray.get(self.transfer_dock.update_metrics.remote("response_length/mean", global_response_mean, cumulate=True))
-                    global_num_partial_rollout_len = len(global_num_partial_rollout)
                 self.actor_worker.generate_sequences(blocking=self.blocking)
 
                 # compute rm scores.
