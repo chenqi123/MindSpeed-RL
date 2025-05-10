@@ -63,6 +63,8 @@ class RayGRPOTrainer(RayBaseTrainer):
             blocking: bool = False,
             guarantee_order: bool = False,
             num_cpus_for_local_task: int = 1,
+            max_partial_times: int = None,
+            max_seq_len: int = None,
             **kwargs
     ):
         super().__init__(
@@ -84,6 +86,8 @@ class RayGRPOTrainer(RayBaseTrainer):
             blocking=blocking,
             guarantee_order=guarantee_order,
             num_cpus_for_local_task=num_cpus_for_local_task,
+            max_partial_times=max_partial_times,
+            max_seq_len=max_seq_len,
             **kwargs
         )
 
@@ -94,7 +98,7 @@ class RayGRPOTrainer(RayBaseTrainer):
         self.set_actor_log_prob_skip_flag()
 
     def transfer_dock_init(self):
-        self.transfer_dock = GRPOTransferDock.remote(self.global_batch_size, self.n_samples_per_prompt,
+        self.transfer_dock = GRPOTransferDock.remote(self.global_batch_size, self.n_samples_per_prompt, self.max_seq_len, self.max_partial_times,
                                                      self.metrics, addition_columns=self.dataset_additional_keys)
         self.actor_worker.sync_init_transfer_dock(self.transfer_dock)
         self.ref_worker.sync_init_transfer_dock(self.transfer_dock)
@@ -125,7 +129,10 @@ class RayGRPOTrainer(RayBaseTrainer):
             logger.info('sync start grpo training at iteration: {}/{} ...'.format(iteration, self.train_iters))
         else:
             logger.info('async start grpo training at iteration: {}/{} ...'.format(iteration, self.train_iters))
-
+        
+        enable_partial_rollout = self.max_partial_times and self.max_seq_len
+        if enable_partial_rollout:
+            global_response_quantile = []
         while iteration < self.train_iters:
             ray.get(self.transfer_dock.clear.remote())
 
@@ -134,6 +141,8 @@ class RayGRPOTrainer(RayBaseTrainer):
 
             with Timer(name='iteration', logger=None) as all_timer:
                 # generate sequences
+                if enable_partial_rollout:
+                    ray.get(self.transfer_dock.update_metrics.remote("response_length/0.9quantile", global_response_quantile, cumulate=True))
                 self.actor_worker.generate_sequences(blocking=self.blocking)
 
                 # compute rm scores.
@@ -171,6 +180,9 @@ class RayGRPOTrainer(RayBaseTrainer):
                                                               self.global_batch_size * self.n_samples_per_prompt,
                                                               self.guarantee_order)
                 metrics_result = ray.get(self.transfer_dock.get_metrics.remote())
+                if enable_partial_rollout:
+                    global_response_quantile = [grpo_data_metrics['response_length/0.9quantile']]
+                    metrics_result.metric["response_length/0.9quantile"] = global_response_quantile
 
             metrics_result = metrics_post_processing(metrics_result)
             metrics_result = metrics_sort(metrics_result, all_timer.last)

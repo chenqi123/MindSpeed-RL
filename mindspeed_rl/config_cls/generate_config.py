@@ -46,6 +46,8 @@ class GenerateConfig(BaseConfig):
 
         # 推理时的微批次处理数据
         self.micro_batch_size = None
+
+        self.partial_micro_batch_size = None
         
         # 推理时的张量并行大小，默认为 8
         self.infer_tensor_parallel_size = 8
@@ -76,6 +78,13 @@ class GenerateConfig(BaseConfig):
         self.enable_prefix_caching = False
         self.num_scheduler_steps = 1
 
+        # 最大的partial rollout次数
+        self.max_partial_times = None 
+        # 最大的partial rollout长度
+        self.max_seq_len = None 
+        # 样本分布，k越大代表占据分布越大
+        self.k = None
+
         # 采样配置的默认值，用于生成文本时的采样策略设置
         self.sampling_config = {
             "logprobs": 1,  # 返回的 top token 的对数概率数量
@@ -90,3 +99,10 @@ class GenerateConfig(BaseConfig):
         # 如果提供了配置字典，则更新默认值
         if config_dict is not None:
             self.update(config_dict)
+
+    @property
+    def enable_partial_rollout(self):
+        enable_partial_rollout = False
+        if self.max_seq_len and self.max_partial_times:
+            enable_partial_rollout = True
+        return enable_partial_rollout
