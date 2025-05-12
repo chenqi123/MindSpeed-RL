@@ -82,8 +82,7 @@ class RewardWorkerBase(BaseWorker):
         experience_consumer_stage = 'reward_scores'
         experience_columns = ['input_ids', 'prompt_length', "responses", "response_length",
                               *self.megatron_config.dataset_additional_keys]
-        experience_count = get_least_common_multiple(self.megatron_config.micro_batch_size,
-                                                     self.rl_config.n_samples_per_prompt)
+
         if self.rl_config.use_integrated_worker:
             experience_count = (
                     self.megatron_config.global_batch_size //
