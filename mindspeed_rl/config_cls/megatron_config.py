@@ -358,6 +358,8 @@ class MegatronConfig(BaseConfig):
         self.overlap_param_gather = False
         self.recompute_activation_function = False
         self.swap_attention = False
+        self.update_micro_batch_size = None
+        self.reward_micro_batch_size = None
 
 
 
