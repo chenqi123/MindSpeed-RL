@@ -87,9 +87,9 @@ class RLConfig(BaseConfig):
         self.num_cpus_for_local_task = 1
         self.num_cpus_for_placement_group = 8
         self.use_integrated_worker = False
-        self.actor_update_micro_batch_size = None
+        self.integrated_update_mbs = None
 
-        self.actor_infer_micro_batch_size = None
+        self.actor_micro_batch_size = None
         self.ref_micro_batch_size = None
         self.rew_micro_batch_size = None
         self.adv_micro_batch_size = None
