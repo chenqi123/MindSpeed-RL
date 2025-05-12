@@ -193,8 +193,7 @@ class RayGRPOTrainer(RayBaseTrainer):
         logger.info('after grpo training is done')
 
     def compute_advantage(self, blocking=False, guarantee_order=False):
-        experience_count = get_least_common_multiple(self.micro_batch_size,
-                                                     self.n_samples_per_prompt)
+        experience_count = self.micro_batch_size * self.n_samples_per_prompt
 
         start_adv_time = time.time()
         compute_advantage_ref = compute_advantage.options(num_cpus=self.num_cpus_for_local_task).remote(

@@ -70,7 +70,6 @@ class RLConfig(BaseConfig):
         self.verifier_weight = [1.0, ]
         self.verifier_parallel = 1
         self.verifier_timeout = 30
-        self.verifier_micro_batch_size = 16
         self.integrated_mode_config = None
 
         self.shuffle_mini_batch = False
@@ -88,12 +87,11 @@ class RLConfig(BaseConfig):
         self.num_cpus_for_local_task = 1
         self.num_cpus_for_placement_group = 8
         self.use_integrated_worker = False
-        self.reward_micro_batch_size = None
 
         self.actor_micro_batch_size = None
-        self.update_micro_batch_size = None
         self.ref_micro_batch_size = None
-        self.reward_micro_batch_size = None
+        self.rew_micro_batch_size = None
         self.adv_micro_batch_size = None
+        self.update_micro_batch_size = None
 
         self.update(config_dict)
