@@ -2,9 +2,11 @@
 # Copyright (c) 2025, HUAWEI CORPORATION. All rights reserved.
 
 from dataclasses import dataclass
-from typing import Sequence, Dict, Any
+from typing import Sequence, Dict, List, Any
+from collections import defaultdict
 
 import torch
+from torch.utils.data import RandomSampler, SequentialSampler
 from transformers import DataCollatorForSeq2Seq
 
 from .data_samplers import PretrainingSampler
@@ -212,4 +214,40 @@ class PromptDataLoader(torch.utils.data.DataLoader):
                         generator=torch.Generator().manual_seed(seed),
                         collate_fn=collator,
                         pin_memory=True
+                         )
+
+
+class MultiModalDataLoader(torch.utils.data.DataLoader):
+    def __init__(self,
+                 dataset,
+                 global_batch_size,
+                 num_workers,
+                 shuffle,
+                 seed):
+
+        def collate_fn(features: List[Dict[str, Any]]) -> Dict[str, Any]:
+            batch_dict = defaultdict(list)
+            for feature in features:
+                for key, value in feature.items():
+                    batch_dict[key].append(value)
+
+            for key, value in batch_dict.items():
+                if key in ['prompts', 'input_ids']:
+                    batch_dict[key] = [torch.tensor(i) for i in value]
+
+            return batch_dict
+        
+        if shuffle:
+            train_dataloader_generator = torch.Generator()
+            train_dataloader_generator.manual_seed(seed)
+            sampler = RandomSampler(data_source=dataset, generator=train_dataloader_generator)
+        else:
+            sampler = SequentialSampler(data_source=dataset)
+
+        super().__init__(dataset,
+                         batch_size=global_batch_size,
+                         num_workers=num_workers,
+                         drop_last=True,
+                         collate_fn=collate_fn,
+                         sampler=sampler
                          )
