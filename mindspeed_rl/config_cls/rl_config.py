@@ -90,6 +90,7 @@ class RLConfig(BaseConfig):
         self.num_cpus_for_placement_group = 8
         self.use_integrated_worker = False
         self.use_remove_padding = False
+        self.use_batch_seqlen_balance = False
         self.use_dynamic_bsz = False
         self.max_packing_token_size = 4096
 

@@ -216,7 +216,8 @@ class BaseWorker(BaseRayWorker, ABC):
     def dispatch_transfer_dock_data(self, experience_consumer_stage,
                                     experience_columns, experience_count, tp_size=1,
                                     use_vllm=False, indexes=None,
-                                    get_n_samples=True):
+                                    get_n_samples=True,
+                                    use_batch_seqlen_balance=False):
         pad_id = self.tokenizer.pad if self.tokenizer.pad else self.tokenizer.eod
 
         batch_data = {}
@@ -225,9 +226,9 @@ class BaseWorker(BaseRayWorker, ABC):
         # in case of rank0 get_experience before other ranks judge td.all_consumed
         if get_tensor_model_parallel_rank(self.parallel_state, use_vllm) == 0 and \
                 get_pipeline_model_parallel_rank(self.parallel_state, use_vllm) == 0:
-            batch_data, index = ray.get(self.td.get_experience.remote(experience_consumer_stage, experience_columns,
-                                                                      experience_count, indexes=indexes,
-                                                                      get_n_samples=get_n_samples))  # cpu数据
+            batch_data, index = ray.get(self.td.get_experience.remote(
+                experience_consumer_stage, experience_columns, experience_count, indexes=indexes,
+                get_n_samples=get_n_samples, use_batch_seqlen_balance=use_batch_seqlen_balance))  # cpu数据
             if not index:  # 判断是否取出数据，未取出数据为-1
                 index = [-1] * experience_count
 
