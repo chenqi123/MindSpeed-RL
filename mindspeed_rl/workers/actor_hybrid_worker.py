@@ -141,15 +141,13 @@ class ActorHybridWorkerBase(BaseWorker):
         start_time_defined = False
         count = 0
         while self.all_consumed(experience_consumer_stage, sorted_indexes) > 0:
-            batch_data, index = self.dispatch_transfer_dock_data(
-                experience_consumer_stage,
-                experience_columns,
-                experience_count,
-                self.megatron_config.tensor_model_parallel_size,
-                indexes=sorted_indexes.pop(0) if self.rl_config.guarantee_order else None,
-                get_n_samples=False,
-                use_batch_seqlen_balance=self.rl_config.use_batch_seqlen_balance
-            )
+            batch_data, index = self.dispatch_transfer_dock_data(experience_consumer_stage,
+                                                                 experience_columns,
+                                                                 experience_count,
+                                                                 self.megatron_config.tensor_model_parallel_size,
+                                                                 indexes=sorted_indexes.pop(
+                                                                     0) if self.rl_config.guarantee_order else None,
+                                                                 get_n_samples=False)
             if not start_time_defined:
                 start_time = time.time()
                 start_time_defined = True
@@ -164,8 +162,8 @@ class ActorHybridWorkerBase(BaseWorker):
                     ray.get(self.td.update_metrics.remote(value=metrics, cumulate=True))
                     ray.get(
                         self.td.update_metrics.remote(
-                            "timing/update",
-                            value=[round(time.time(), 4), round(start_time, 4)],
+                            "timing/update", 
+                            value=[round(time.time(), 4), round(start_time, 4)], 
                             cumulate=True
                         )
                     )
@@ -199,18 +197,6 @@ class ActorHybridWorkerBase(BaseWorker):
         pad_token_id = self.tokenizer.pad if self.tokenizer.pad else self.tokenizer.eod
         sorted_indexes = self.get_dp_range_indexes(experience_count,
                                                    use_vllm=True) if self.rl_config.guarantee_order else None
-        print(f"@@@@ sorted_indexes:{sorted_indexes}")
-        print(f"@@@@ self.iteration:{self.iteration}")
-
-        #  TODO JIYAYUN
-        saved_output_responses = None
-        output_saved_path = f'outputs_response_{self.iteration}.pth'
-        import os
-        if os.path.exists(output_saved_path):
-            print(f'@@@ load from file:{output_saved_path}')
-            saved_output_responses = torch.load(output_saved_path)
-
-        to_save_output_responses = {}
 
         start_time_defined = False
         while self.all_consumed(experience_consumer_stage, sorted_indexes, use_vllm=True) > 0:
@@ -220,68 +206,39 @@ class ActorHybridWorkerBase(BaseWorker):
                 experience_count,
                 tp_size=self.megatron_config.tensor_model_parallel_size,
                 indexes=sorted_indexes.pop(0) if self.rl_config.guarantee_order else None,
-                use_vllm=True,
-                use_batch_seqlen_balance=self.rl_config.use_batch_seqlen_balance
+                use_vllm=True
             )
             if not start_time_defined:
                 start_time = time.time()
                 start_time_defined = True
             if batch_data and index:
+                indexes = list(range(0, experience_count, self.rl_config.n_samples_per_prompt))
+                prompts_data = batch_data['prompts'][indexes]
+                prompt_length_data = batch_data['prompt_length'][indexes]
+                # preprocess, remove padding
+                prompts = truncate_rows(prompts_data, prompt_length_data)
+                prompts_list = [prompt.numpy().tolist() for prompt in prompts]
 
-                if saved_output_responses:
-                    # print("@@@ batch_data['prompts']")
-                    # print(batch_data['prompts'])
-                    # print("@@@ batch_data['prompt_length']")
-                    # print(batch_data['prompt_length'])
-                    for idx_td, idx_batch in zip(index, range(len(index))):
-                        print("=======check=======")
-                        print("new batch:", batch_data['prompts'][idx_batch])
-                        print("saved batch:", saved_output_responses[idx_td]['prompts'])
-                        print("new batch:", batch_data['prompt_length'][idx_batch])
-                        print("saved batch:", saved_output_responses[idx_td]['prompt_length'])
+                responses_pad_right = self.actor_hybrid.generate_sequences(copy.deepcopy(prompts_list))
+                responses = remove_padding_and_split_to_list(responses_pad_right, self.tokenizer.eod, pad_token_id)
 
-                    outputs = {
-                        'responses': [saved_output_responses[idx]['responses'] for idx in index],
-                        'input_ids': [saved_output_responses[idx]['input_ids'] for idx in index],
-                        'response_length': [saved_output_responses[idx]['response_length'] for idx in index]
-                    }
-                else:
-                    indexes = list(range(0, experience_count, self.rl_config.n_samples_per_prompt))
-                    prompts_data = batch_data['prompts'][indexes]
-                    prompt_length_data = batch_data['prompt_length'][indexes]
-                    # preprocess, remove padding
-                    prompts = truncate_rows(prompts_data, prompt_length_data)
-                    prompts_list = [prompt.numpy().tolist() for prompt in prompts]
+                responses_length = [torch.tensor([len(response)]) for response in responses]
 
-                    responses_pad_right = self.actor_hybrid.generate_sequences(copy.deepcopy(prompts_list))
-                    responses = remove_padding_and_split_to_list(responses_pad_right, self.tokenizer.eod, pad_token_id)
+                prompts_data = prompts
+                prompts = []
+                for prompt in prompts_data:
+                    for _ in range(self.rl_config.n_samples_per_prompt):
+                        prompts.append(copy.deepcopy(prompt))
 
-                    responses_length = [torch.tensor([len(response)]) for response in responses]
+                input_ids_list = []
+                for prompt, response in zip(prompts, responses):
+                    input_ids_list.append(torch.cat((prompt, response), dim=0))
 
-                    prompts_data = prompts
-                    prompts = []
-                    for prompt in prompts_data:
-                        for _ in range(self.rl_config.n_samples_per_prompt):
-                            prompts.append(copy.deepcopy(prompt))
-
-                    input_ids_list = []
-                    for prompt, response in zip(prompts, responses):
-                        input_ids_list.append(torch.cat((prompt, response), dim=0))
-
-                    outputs = {
-                        'responses': responses,
-                        'input_ids': input_ids_list,
-                        'response_length': responses_length
-                    }
-                    for idx_td, idx_batch in zip(index, range(len(index))):
-                        to_save_output_responses[idx_td] = {
-                            'prompts': batch_data['prompts'][idx_batch],
-                            'prompt_length': batch_data['prompt_length'][idx_batch],
-                            'responses': responses[idx_batch],
-                            'input_ids': input_ids_list[idx_batch],
-                            'response_length': responses_length[idx_batch]
-                        }
-
+                outputs = {
+                    'responses': responses,
+                    'input_ids': input_ids_list,
+                    'response_length': responses_length
+                }
                 self.collect_transfer_dock_data(outputs, index, use_vllm=True)
                 end_time = time.time()
                 ray.get(
@@ -302,15 +259,6 @@ class ActorHybridWorkerBase(BaseWorker):
                 cumulate=True
             )
         )
-        # TODO JIYAYUN
-        if not saved_output_responses:
-            dp_world_size = self.parallel_state.get_data_parallel_world_size()
-            print(f"@@@@ dp_world_size:{dp_world_size}")
-            dp_rank = self.parallel_state.get_data_parallel_rank()
-            print(f"@@@@ dp_world_size:{dp_rank}")
-            output_saved_path = f'outputs_response_{self.iteration}_{dp_rank}.pth'
-            print("@@@@to_save_output_responses size:", len(to_save_output_responses))
-            torch.save(to_save_output_responses, output_saved_path)
 
     def compute_log_prob(self):
         self.sharding_manager.enter_forward_mode()
@@ -324,15 +272,13 @@ class ActorHybridWorkerBase(BaseWorker):
 
         start_time_defined = False
         while self.all_consumed(experience_consumer_stage, sorted_indexes) > 0:
-            batch_data, index = self.dispatch_transfer_dock_data(
-                experience_consumer_stage,
-                experience_columns,
-                experience_count,
-                tp_size=self.megatron_config.tensor_model_parallel_size,
-                indexes=sorted_indexes.pop(0) if self.rl_config.guarantee_order else None,
-                get_n_samples=False,
-                use_batch_seqlen_balance=self.rl_config.use_batch_seqlen_balance
-            )
+            batch_data, index = self.dispatch_transfer_dock_data(experience_consumer_stage,
+                                                                 experience_columns,
+                                                                 experience_count,
+                                                                 tp_size=self.megatron_config.tensor_model_parallel_size,
+                                                                 indexes=sorted_indexes.pop(
+                                                                     0) if self.rl_config.guarantee_order else None,
+                                                                 get_n_samples=False)
             if not start_time_defined:
                 start_time = time.time()
                 start_time_defined = True
