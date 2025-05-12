@@ -360,3 +360,14 @@ class MegatronConfig(BaseConfig):
         self.swap_attention = False
 
         self.update(training_config, model_config)
+
+
+def update_micro_batch_size(
+    actor_config: MegatronConfig,
+    ref_config: MegatronConfig,
+    reward_config: MegatronConfig,
+    n_samples_per_prompt: int
+):
+    actor_config.micro_batch_size *= n_samples_per_prompt
+    ref_config *= n_samples_per_prompt
+    reward_config *= n_samples_per_prompt

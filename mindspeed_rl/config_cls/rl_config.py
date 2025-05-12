@@ -51,7 +51,6 @@ class RLConfig(BaseConfig):
         self.actor_resource = None
         self.reference_resource = None
         self.reward_resource = None
-        self.mini_batch_size = 1
         self.num_samples_per_step = 1
         self.max_prompt_length = 512
         self.epochs = 1
@@ -73,7 +72,6 @@ class RLConfig(BaseConfig):
         self.integrated_mode_config = None
 
         self.shuffle_mini_batch = False
-        self.n_samples_per_prompt = 1
         self.enable_sharding_validate = False
         self.tp_split_expert = False
 
@@ -96,3 +94,6 @@ class RLConfig(BaseConfig):
         self.update_micro_batch_size = None
 
         self.update(config_dict)
+
+        self.n_samples_per_prompt = config_dict.get('n_samples_per_prompt', 1)
+        self.mini_batch_size = config_dict.get('mini_batch_size', 1) * self.n_samples_per_prompt
