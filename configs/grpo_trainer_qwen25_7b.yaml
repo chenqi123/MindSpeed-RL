@@ -52,7 +52,6 @@ actor_config:
   save: ./ckpt
   no_load_optim: true
   no_load_rng: true
-  update_micro_batch_size: 1
 
 ref_config:
   model: qwen25_7b
@@ -71,7 +70,6 @@ reward_config:
   load: ./ckpt
   no_load_optim: true
   no_load_rng: true
-  reward_micro_batch_size: 1
 
 rl_config:
   guarantee_order: false
