@@ -131,7 +131,7 @@ class ActorHybridWorkerBase(BaseWorker):
             )
         else:
             experience_count = (
-                self.megatron_config.update_micro_batch_size *
+                self.rl_config.update_micro_batch_size *
                 self.rl_config.n_samples_per_prompt //
                 self.parallel_state.get_data_parallel_world_size()
             )

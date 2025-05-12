@@ -77,7 +77,6 @@ class RLConfig(BaseConfig):
         self.n_samples_per_prompt = 1
         self.enable_sharding_validate = False
         self.tp_split_expert = False
-        self.update_micro_batch_size = None
 
         self.use_tensorboard = False
         self.use_wandb = False
@@ -90,5 +89,11 @@ class RLConfig(BaseConfig):
         self.num_cpus_for_placement_group = 8
         self.use_integrated_worker = False
         self.reward_micro_batch_size = None
+
+        self.actor_micro_batch_size = None
+        self.update_micro_batch_size = None
+        self.ref_micro_batch_size = None
+        self.reward_micro_batch_size = None
+        self.adv_micro_batch_size = None
 
         self.update(config_dict)

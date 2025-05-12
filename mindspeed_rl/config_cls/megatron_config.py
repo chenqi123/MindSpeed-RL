@@ -361,6 +361,4 @@ class MegatronConfig(BaseConfig):
         self.update_micro_batch_size = None
         self.reward_micro_batch_size = None
 
-
-
         self.update(training_config, model_config)

@@ -91,7 +91,7 @@ class RewardWorkerBase(BaseWorker):
             )
         else:
             experience_count = (
-                    self.megatron_config.reward_micro_batch_size *
+                    self.rl_config.reward_micro_batch_size *
                     self.rl_config.n_samples_per_prompt
             )
 
