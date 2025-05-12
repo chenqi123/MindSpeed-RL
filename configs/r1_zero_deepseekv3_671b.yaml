@@ -79,7 +79,7 @@ rl_config:
   kl_ctrl_type: fixed
   init_kl_coef: 0.001
   missing_eos_penalty: 0.0
-  mini_batch_size: 4
+  mini_batch_size: 12
   max_prompt_length: 512
   epochs: 1
   clip_ratio: 0.2
@@ -102,7 +102,7 @@ rl_config:
     num_npus: 32
 
 generate_config:
-  gen_micro_batch_size: 4
+  gen_micro_batch_size: 1
   # tokenizer相关配置
   trust_remote_code: true
 
