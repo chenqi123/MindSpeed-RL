@@ -62,6 +62,7 @@ class RayGRPOTrainer(RayBaseTrainer):
             dataset_additional_keys: List[str] = None,
             blocking: bool = False,
             guarantee_order: bool = False,
+            dp_response_balance: bool = False,
             num_cpus_for_local_task: int = 1,
             **kwargs
     ):
@@ -83,6 +84,7 @@ class RayGRPOTrainer(RayBaseTrainer):
             dataset_additional_keys=dataset_additional_keys,
             blocking=blocking,
             guarantee_order=guarantee_order,
+            dp_response_balance=dp_response_balance,
             num_cpus_for_local_task=num_cpus_for_local_task,
             **kwargs
         )
@@ -145,7 +147,7 @@ class RayGRPOTrainer(RayBaseTrainer):
                         rule_reward.append(reward_worker.compute_rm_score.remote())
 
                 # compute advantages, executed on the driver process
-                self.compute_advantage(blocking=False, guarantee_order=self.guarantee_order)
+                self.compute_advantage(blocking=False, guarantee_order=self.guarantee_order,dp_response_balance=self.dp_response_balance)
 
                 # compute reference log_prob
                 self.ref_worker.compute_ref_log_prob(blocking=self.blocking)
@@ -192,7 +194,7 @@ class RayGRPOTrainer(RayBaseTrainer):
 
         logger.info('after grpo training is done')
 
-    def compute_advantage(self, blocking=False, guarantee_order=False):
+    def compute_advantage(self, blocking=False, guarantee_order=False,dp_response_balance=False):
         experience_count = get_least_common_multiple(self.micro_batch_size,
                                                      self.n_samples_per_prompt)
 
@@ -205,7 +207,8 @@ class RayGRPOTrainer(RayBaseTrainer):
             experience_count=experience_count,
             tokenizer=self.tokenizer,
             global_batch_size=self.global_batch_size * self.n_samples_per_prompt,
-            guarantee_order=guarantee_order
+            guarantee_order=guarantee_order,
+            dp_response_balance=dp_response_balance
         )
         if blocking:
             ray.get(compute_advantage_ref)

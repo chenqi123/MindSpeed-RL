@@ -125,7 +125,7 @@ def compute_group_norm_advantage_return(token_level_rewards: torch.Tensor, eos_m
 
 
 @ray.remote
-def compute_advantage(td, gamma, lam, adv_estimator, experience_count, tokenizer, global_batch_size, guarantee_order):
+def compute_advantage(td, gamma, lam, adv_estimator, experience_count, tokenizer, global_batch_size, guarantee_order,dp_response_balance):
     """
     Compute the advantage function based on different adv_estimator
 
@@ -151,7 +151,8 @@ def compute_advantage(td, gamma, lam, adv_estimator, experience_count, tokenizer
         batch_data, index = ray.get(
             td.get_experience.remote(
                 experience_consumer_stage, experience_columns, experience_count,  # pad_id=pad_token_id
-                indexes=sorted_indexes.pop(0) if guarantee_order else None
+                indexes=sorted_indexes.pop(0) if guarantee_order else None,
+                use_batch_seqlen_balance=dp_response_balance
             )
         )
         if batch_data and index:
