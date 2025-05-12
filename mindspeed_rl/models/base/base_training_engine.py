@@ -3,6 +3,7 @@ import random
 from abc import ABC
 from typing import Callable, Dict, List
 from functools import partial
+import itertools
 
 import torch
 from torch.utils.data import DataLoader
@@ -12,6 +13,7 @@ from mindspeed_rl.models.loss.loss_func_factory import LossFuncFactory
 from mindspeed_rl.utils.utils import (
     append_to_dict, generate_mask, generate_position_ids, get_tune_attention_mask
 )
+from mindspeed_rl.utils.seqlen_balancing import rearrange_micro_batches, get_reverse_idx
 
 
 class BaseTrainingEngine(ABC):
@@ -49,6 +51,9 @@ class BaseTrainingEngine(ABC):
             clip_ratio: float = 0.1,
             role: str = None,
             micro_batch_size: int = 1,
+            use_remove_padding: bool = False,
+            use_dynamic_bsz: bool = False,
+            max_packing_token_size: bool = 4096,
             forward_backward_func: Callable = None,
             **kwargs):
         self.forward_backward_func = forward_backward_func
@@ -64,6 +69,9 @@ class BaseTrainingEngine(ABC):
         self.role = role
         self.kl_ctrl = kl_ctrl
         self.clip_ratio = clip_ratio
+        self.use_remove_padding = use_remove_padding
+        self.use_dynamic_bsz = use_dynamic_bsz
+        self.max_packing_token_size = max_packing_token_size
         self.loss_func: BaseLossFunc = LossFuncFactory.get_instance(self.stage, self.role)
         self.kwargs = kwargs
 
@@ -80,9 +88,27 @@ class BaseTrainingEngine(ABC):
             random.shuffle(batches)
         return batches
 
+    @staticmethod
+    def _split_batches_with_dynamic_bsz(batch: Dict, max_packing_token: int) -> (List[Dict], List[List[int]]):
+        seq_len_list = [prompt_len.item() + resp_len.item()
+                        for prompt_len, resp_len in zip(batch['prompt_length'],
+                                                        batch['response_length'])]
+        partitions = rearrange_micro_batches(seq_len_list, max_packing_token)
+        batches = []
+        for key, tensors in batch.items():
+            for batch_idx, partition in enumerate(partitions):
+                if batch_idx >= len(batches):
+                    batches.append({})
+                batches[batch_idx][key] = tensors[partition]
+        return batches, partitions
+
     def _forward_backward_batch(self, batch: Dict[str, torch.Tensor], forward_only: bool = False):
-        batches = self._split_batches(batch, batch_size=self.micro_batch_size,
-                                      shuffle_mini_batch=self.shuffle_mini_batch)
+        input_size = batch['input_ids'].shape[0]
+        if self.use_remove_padding and self.use_dynamic_bsz and input_size > 1:
+            batches, indices = self._split_batches_with_dynamic_bsz(batch, self.max_packing_token_size)
+        else:
+            batches = self._split_batches(batch, batch_size=self.micro_batch_size,
+                                          shuffle_mini_batch=self.shuffle_mini_batch)
         n_micro_batch = len(batches)
         seq_len = batches[0]['input_ids'].shape[1]
 
@@ -104,6 +130,13 @@ class BaseTrainingEngine(ABC):
             forward_only=forward_only,
             collect_non_loss_data=forward_only,
         )
+        # Reverse the batch index to be the same outside
+        if self.use_remove_padding and self.use_dynamic_bsz and input_size > 1:
+            losses_reduced_list = torch.cat(losses_reduced, dim=0)
+            indices = list(itertools.chain.from_iterable(indices))
+            revert_indices = get_reverse_idx(indices)
+            losses_reduced = [losses_reduced_list[[idx, ]] for idx in revert_indices]
+
         return losses_reduced
 
     def get_loss_meta_func(self) -> Dict:
@@ -176,7 +209,7 @@ class BaseTrainingEngine(ABC):
                 if update_successful:
                     increment = self.mini_batch_size_per_dp
                     self.opt_param_scheduler.step(increment=increment)
-                grad_norm_list.append(grad_norm) 
+                grad_norm_list.append(grad_norm)
 
                 for metric in metric_micro_batch:
                     append_to_dict(metrics, metric)  # append the metric from this micro-batch to global metrics.
