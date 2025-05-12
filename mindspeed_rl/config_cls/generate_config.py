@@ -45,7 +45,7 @@ class GenerateConfig(BaseConfig):
         self.trust_remote_code = True
 
         # 推理时的微批次处理数据
-        self.micro_batch_size = None
+        self.gen_micro_batch_size = None
         
         # 推理时的张量并行大小，默认为 8
         self.infer_tensor_parallel_size = 8

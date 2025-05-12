@@ -78,6 +78,7 @@ rl_config:
     num_npus: 8
 
 generate_config:
+  gen_micro_batch_size: 64
   trust_remote_code: true
   offload_train_optimizer: true
   offload_train_grad: true

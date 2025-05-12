@@ -136,7 +136,7 @@ class ActorHybridWorkerBase(BaseWorker):
         sorted_indexes = self.get_dp_range_indexes(experience_count,
                                                    use_vllm=False) if self.rl_config.guarantee_order else None
         start_time_defined = False
-        count = 0
+
         while self.all_consumed(experience_consumer_stage, sorted_indexes) > 0:
             batch_data, index = self.dispatch_transfer_dock_data(experience_consumer_stage,
                                                                  experience_columns,
@@ -188,8 +188,7 @@ class ActorHybridWorkerBase(BaseWorker):
 
         experience_consumer_stage = 'actor_rollout'
         experience_columns = ['prompts', 'prompt_length']
-        experience_count = get_least_common_multiple(self.generate_config.micro_batch_size,
-                                                     self.rl_config.n_samples_per_prompt)
+        experience_count = self.generate_config.gen_micro_batch_size * self.rl_config.n_samples_per_prompt
 
         pad_token_id = self.tokenizer.pad if self.tokenizer.pad else self.tokenizer.eod
         sorted_indexes = self.get_dp_range_indexes(experience_count,

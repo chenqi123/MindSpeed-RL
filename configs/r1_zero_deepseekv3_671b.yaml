@@ -97,6 +97,7 @@ rl_config:
     num_npus: 32
 
 generate_config:
+  gen_micro_batch_size: 4
   # tokenizer相关配置
   trust_remote_code: true
 
