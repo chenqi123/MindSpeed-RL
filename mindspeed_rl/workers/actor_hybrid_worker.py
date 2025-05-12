@@ -124,7 +124,18 @@ class ActorHybridWorkerBase(BaseWorker):
         experience_columns = ['responses', 'advantages', 'old_log_prob',
                              'ref_log_prob', 'input_ids', 'response_length', 'prompt_length']
 
-        experience_count = self.megatron_config.global_batch_size // self.parallel_state.get_data_parallel_world_size()
+        if self.rl_config.use_integrated_worker:
+            experience_count = (
+                self.megatron_config.global_batch_size //
+                self.parallel_state.get_data_parallel_world_size()
+            )
+        else:
+            experience_count = (
+                self.megatron_config.update_micro_batch_size *
+                self.rl_config.n_samples_per_prompt //
+                self.parallel_state.get_data_parallel_world_size()
+            )
+
         if skip_actor_log_prob:
             experience_columns.remove('old_log_prob')
 
