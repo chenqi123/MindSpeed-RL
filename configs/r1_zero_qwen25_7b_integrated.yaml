@@ -51,11 +51,13 @@ actor_config:
   save: ./ckpt
   no_load_optim: true
   no_load_rng: true
+  update_micro_batch_size: 1
 
 rl_config:
   use_integrated_worker: true
   blocking: true
   update_micro_batch_size: 2
+  reward_micro_batch_size: 1
   gamma: 1.0
   lam: 0.95
   adv_estimator: group_norm

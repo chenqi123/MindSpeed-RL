@@ -84,6 +84,17 @@ class RewardWorkerBase(BaseWorker):
                               *self.megatron_config.dataset_additional_keys]
         experience_count = get_least_common_multiple(self.megatron_config.micro_batch_size,
                                                      self.rl_config.n_samples_per_prompt)
+        if self.rl_config.use_integrated_worker:
+            experience_count = (
+                    self.megatron_config.global_batch_size //
+                    self.parallel_state.get_data_parallel_world_size()
+            )
+        else:
+            experience_count = (
+                    self.rl_config.reward_micro_batch_size *
+                    self.rl_config.n_samples_per_prompt
+            )
+
         sorted_indexes = self.get_dp_range_indexes(experience_count,
                                                    use_vllm=False) if self.rl_config.guarantee_order else None
 
