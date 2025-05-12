@@ -369,5 +369,5 @@ def update_micro_batch_size(
     n_samples_per_prompt: int
 ):
     actor_config.micro_batch_size *= n_samples_per_prompt
-    ref_config *= n_samples_per_prompt
-    reward_config *= n_samples_per_prompt
+    ref_config.micro_batch_size *= n_samples_per_prompt
+    reward_config.micro_batch_size *= n_samples_per_prompt

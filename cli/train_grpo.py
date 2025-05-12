@@ -60,7 +60,7 @@ def train(config):
             tokenizer=tokenizer,
             initialize_func=initialize_megatron,
             get_megatron_module=get_megatron_module,
-            global_batch_size=actor_config.global_batch_size * rl_config.n_samples_per_prompt,
+            global_batch_size=actor_config.global_batch_size * rl_config.n_samples_per_prompt
         ).initialize()
 
         actor_worker = integrated_worker
