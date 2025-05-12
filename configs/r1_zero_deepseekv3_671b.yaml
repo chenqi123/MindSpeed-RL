@@ -91,11 +91,11 @@ rl_config:
   verifier_weight: [1.0, 0.5]
   verifier_parallel: 4
   num_cpus_for_local_task: 1.0
-  actor_micro_batch_size: 1
-  update_micro_batch_size: 1
+  actor_infer_micro_batch_size: 1
   ref_micro_batch_size: 1
   reward_micro_batch_size: 1
   adv_micro_batch_size: 1
+  actor_update_micro_batch_size: 1
   actor_resource:
     num_npus: 384
   reference_resource:

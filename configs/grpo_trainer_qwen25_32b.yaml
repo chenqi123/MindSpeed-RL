@@ -92,11 +92,11 @@ rl_config:
   verifier_parallel: 4
   num_cpus_for_local_task: 1.0
   num_cpus_for_placement_group: 8
-  actor_micro_batch_size: 1
-  update_micro_batch_size: 1
+  actor_infer_micro_batch_size: 1
   ref_micro_batch_size: 1
   reward_micro_batch_size: 1
   adv_micro_batch_size: 1
+  actor_update_micro_batch_size: 1
   actor_resource:
     num_npus: 16
   reference_resource:

@@ -272,7 +272,7 @@ class ActorHybridWorkerBase(BaseWorker):
 
         experience_consumer_stage = 'actor_log_prob'
         experience_columns = ['input_ids', 'responses', 'response_length', 'prompt_length']
-        experience_count = self.rl_config.actor_micro_batch_size * self.rl_config.n_samples_per_prompt
+        experience_count = self.rl_config.actor_infer_micro_batch_size * self.rl_config.n_samples_per_prompt
         sorted_indexes = self.get_dp_range_indexes(experience_count,
                                                    use_vllm=False) if self.rl_config.guarantee_order else None
 
