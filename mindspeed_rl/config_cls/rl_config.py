@@ -89,5 +89,6 @@ class RLConfig(BaseConfig):
         self.num_cpus_for_local_task = 1
         self.num_cpus_for_placement_group = 8
         self.use_integrated_worker = False
+        self.reward_micro_batch_size = None
 
         self.update(config_dict)
