@@ -21,13 +21,18 @@ Manager used to shard weight and offload/onload optimizer from training stage to
 from itertools import chain
 from collections import defaultdict
 
+import os
 import torch
-import torch.distributed
+import torch.distributed as dist
+import vllm.distributed.parallel_state as ps
+from mindspeed_rl.utils.loggers import Loggers
 
 from mindspeed_rl.workers.resharding.vllm_weight_container import MegatronStyleVllmWeightContainer
 from mindspeed_rl.workers.resharding.weight_adaptor import get_weight_adaptor
 
-
+logger = Loggers(
+    name="vllm_engine_inference",
+)
 class MegatronOffLoader:
     def __init__(self, megatron_model=None, optimizer=None, wrap_with_ddp=True):
         self.optimizer = optimizer
@@ -47,17 +52,28 @@ class MegatronOffLoader:
                 self.swap_tensors_to_device(buffer.grad_data, copy_data=False)
 
     def offload_optimizer(self):
-        for param_group in self.optimizer.optimizer.param_groups:
-            for param in param_group['params']:
-                param.data = param.data.to("cpu", non_blocking=False)
-        self.optimizer.optimizer.state = self._move_to_device(self.optimizer.optimizer.state, "cpu")
+        if hasattr(self.optimizer, "chained_optimizers"):
+            optimizers = self.optimizer.chained_optimizers
+        else:
+            optimizers = [self.optimizer]
+        for optimizer in optimizers:
+            for param_group in optimizer.optimizer.param_groups:
+                for param in param_group['params']:
+                    param.data = param.data.to("cpu", non_blocking=False)
+            optimizer.optimizer.state = self._move_to_device(optimizer.optimizer.state,
+                                                                  "cpu")
 
     def onload_optimizer(self):
-        for param_group in self.optimizer.optimizer.param_groups:
-            for param in param_group['params']:
-                param.data = param.data.to(torch.cuda.current_device(), non_blocking=False)
-        self.optimizer.optimizer.state = self._move_to_device(self.optimizer.optimizer.state,
-                                                              torch.cuda.current_device())
+        if hasattr(self.optimizer, "chained_optimizers"):
+            optimizers = self.optimizer.chained_optimizers
+        else:
+            optimizers = [self.optimizer]
+        for optimizer in optimizers:
+            for param_group in optimizer.optimizer.param_groups:
+                for param in param_group['params']:
+                    param.data = param.data.to(torch.cuda.current_device(), non_blocking=False)
+            optimizer.optimizer.state = self._move_to_device(optimizer.optimizer.state,
+                                                                  torch.cuda.current_device())
 
     def _move_to_device(self, data, device):
         if isinstance(data, defaultdict):
@@ -148,6 +164,7 @@ class MegatronShardingManager:
         weight_adaptor = get_weight_adaptor(self.inference_engine.model.__class__.__name__)
         self.weight_adaptor = weight_adaptor(model_config)
 
+        # vllm_weight_container 是实例化的Container，里面包含了memory buffer
         self.vllm_weight_container = MegatronStyleVllmWeightContainer(
             megatron_model=megatron_model,
             vllm_model=self.inference_engine.model,
@@ -165,7 +182,7 @@ class MegatronShardingManager:
         self.grad_offload = grad_offload
         self.train_param_offload = train_param_offload
         self.enable_validate = enable_validate
-        self.use_distributed_optimizer = self.optimizer.config.use_distributed_optimizer
+        # self.use_distributed_optimizer = self.optimizer.config.use_distributed_optimizer
         self.inference_engine.offload_model_weights()
         self.megatron_offloader = megatron_offloader
 
@@ -177,7 +194,10 @@ class MegatronShardingManager:
     def onload_infer_params(self):
         infer_weight_buffers = self.vllm_weight_container.weight_buffers
         for buffer in infer_weight_buffers:
+            print(f"==========buffer{buffer}")
             buffer.rebuild()
+            # buffer.onload()   # 为了打一个expert的补丁
+            # buffer.rebuild()
 
     def enter_infer_mode(self):
         """
@@ -193,18 +213,21 @@ class MegatronShardingManager:
             3. do resharding
             4. offload training param
         """
-        if self.train_param_offload:
-            self.megatron_offloader.onload_param()
 
-        self.onload_infer_params()
 
-        infer_params = self.vllm_weight_container.get_infer_params()
+
+        self.onload_infer_params()  # 将memory_buffer相关的，都onload到npu上去; 包括experts memory buffer，否则会broadcast失败
+        #  allocated 7.2940 GB, reserved 7.3442 GB
+
+
+        infer_params = self.vllm_weight_container.get_infer_params() # 将训练态的权重转为推理态权重，这步返回转完的结果
+        
 
         if self.train_param_offload:
             self.megatron_offloader.offload_param()
 
         self.inference_engine.sync_model_weights(infer_params, load_format='megatron')
-        # torch.cuda.empty_cache()
+
 
     def exit_infer_mode(self):
         """
@@ -270,5 +293,3 @@ class MegatronShardingManager:
             self.megatron_offloader.offload_optimizer()
         if self.grad_offload:
             self.megatron_offloader.offload_grad()
-        # torch.cuda.empty_cache()
-

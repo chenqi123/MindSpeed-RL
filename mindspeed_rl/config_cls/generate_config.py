@@ -19,6 +19,7 @@ class GenerateConfig(BaseConfig):
     infer_tensor_parallel_size: Tensor parallel size during inference. Default is 8.
     infer_pipeline_parallel_size: Pipeline parallel size during inference. Default is 1.
     infer_expert_parallel_size: Expert parallel size during inference. Default is 1.
+    infer_context_parallel_size: Context parallel size during inference. Default is 1.
 
     max_num_seqs: Maximum number of sequences to process simultaneously. Default is 256.
     max_model_len: Maximum model length (in tokens). Default is 2048.
@@ -55,6 +56,9 @@ class GenerateConfig(BaseConfig):
 
         # 推理时的专家并行大小，默认为 1
         self.infer_expert_parallel_size = 1
+
+        # 推理时的文本并行大小，默认为1 
+        self.infer_context_parallel_size = 1
 
         # 最大可处理的序列数量，默认为 1
         self.max_num_seqs = 1
