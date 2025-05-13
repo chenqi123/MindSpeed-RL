@@ -69,13 +69,20 @@ class BaseTrainingEngine(ABC):
         self.kwargs = kwargs
 
     @staticmethod
-    def _split_batches(batch: Dict, batch_size: int, shuffle_mini_batch: bool, dim: int = 0) -> List[Dict]:
+    def _split_batches(batch: Dict, batch_size: int, shuffle_mini_batch: bool, dim: int = 0, is_mini_batch: bool = False) -> List[Dict]:
         batches = []
         for key, tensors in batch.items():
-            for index, tensor in enumerate(torch.split(tensors, batch_size, dim)):
+            if isinstance(tensors, torch.Tensor):
+                split_values = torch.split(tensors, batch_size, dim)
+            elif isinstance(tensors, list):
+                if is_mini_batch:
+                    split_values = [tensors[i * batch_size: (i + 1) * batch_size] for i in range(len(tensors) // batch_size)]
+                else:
+                    split_values = [torch.concat(tensors[i * batch_size: (i + 1) * batch_size]) for i in range(len(tensors) // batch_size)]
+            for index, split_value in enumerate(split_values):
                 if index >= len(batches):
                     batches.append({})
-                batches[index][key] = tensor
+                batches[index][key] = split_value
 
         if shuffle_mini_batch:
             random.shuffle(batches)
@@ -91,7 +98,12 @@ class BaseTrainingEngine(ABC):
 
         def forward_step(batch_iter, model):
             input_ids, attention_mask, position_ids, process_batch = self._get_forward_batch_info(batch_iter)
-            output = model(input_ids=input_ids, attention_mask=attention_mask, position_ids=position_ids)
+            if input_ids: 
+                output = model(input_ids=input_ids, attention_mask=attention_mask, position_ids=position_ids)
+            else:
+                batch_dict = process_batch
+                process_batch = batch_dict.pop("batch")
+                output = model(**batch_dict)
             return output, partial(self.loss_func.compute_loss, batch=process_batch, forward_only=forward_only)
 
         # batch should be a list of batches inside micro-batches
@@ -118,11 +130,16 @@ class BaseTrainingEngine(ABC):
     def _get_forward_batch_info(batch_iter):
         batch = next(batch_iter)
         input_ids = batch['input_ids']
-        attention_mask_1d = generate_mask(input_ids, batch['prompt_length'] + batch['response_length']).to(
-            input_ids.device)
-        position_ids = torch.tensor(generate_position_ids(input_ids)).to(input_ids.device)
-        attention_mask = get_tune_attention_mask(attention_mask_1d)
-        return input_ids, attention_mask, position_ids, batch
+        if 'pixel_values' in batch.keys(): # mm
+            batch["attention_mask"] = (input_ids != 151645) * 1
+            batch["batch"] = batch 
+            return None,None,None,batch
+        else:
+            attention_mask_1d = generate_mask(input_ids, batch['prompt_length'] + batch['response_length']).to(
+                input_ids.device)
+            position_ids = torch.tensor(generate_position_ids(input_ids)).to(input_ids.device)
+            attention_mask = get_tune_attention_mask(attention_mask_1d)
+            return input_ids, attention_mask, position_ids, batch
 
     def post_process_forward_backward_output(self, output: [torch.Tensor],
                                              batch: Dict[str, torch.Tensor]) -> torch.Tensor:
@@ -142,7 +159,10 @@ class BaseTrainingEngine(ABC):
         """
         for k, v in data.items():
             if v is not None:
-                data[k] = v.to(next(self.model[0].parameters()).device)
+                if isinstance(v, List):
+                    data[k] = [t.to(next(self.model[0].parameters()).device) for t in v]
+                else:
+                    data[k] = v.to(next(self.model[0].parameters()).device)
         for model_module in self.model:
             model_module.eval()
         with torch.no_grad():
@@ -161,7 +181,10 @@ class BaseTrainingEngine(ABC):
         grad_norm_list = []
         for k, v in data.items():
             if v is not None:
-                data[k] = v.to(next(self.model[0].parameters()).device)
+                if isinstance(v, List):
+                    data[k] = [t.to(next(self.model[0].parameters()).device) for t in v]
+                else:
+                    data[k] = v.to(next(self.model[0].parameters()).device) 
         mini_batches = self._split_batches(data, batch_size=self.mini_batch_size_per_dp,
                                            shuffle_mini_batch=self.shuffle_mini_batch, dim=0)
         for model_module in self.model:

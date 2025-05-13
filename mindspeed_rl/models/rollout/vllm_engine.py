@@ -237,15 +237,22 @@ class VLLMInferEngine(BaseInferEngine):
                 mla.w_vc = None
 
     @torch.no_grad()
-    def generate_sequences(self, idx_list, **kwargs):
+    def generate_sequences(self, idx_list, prompts=None, **kwargs):
         self.init_cache_engine()
         with self.update_sampling_params(**kwargs):
-            response = self.llm.generate(
-                prompts=None,
-                sampling_params=self.sampling_params,
-                prompt_token_ids=idx_list,
-                use_tqdm=False
+            if prompts: # multi modal
+                response = self.llm.generate(
+                    prompts=prompts,
+                    sampling_params=self.sampling_params,
+                    use_tqdm=False
             )
+            else:
+                response = self.llm.generate(
+                    prompts=None,
+                    sampling_params=self.sampling_params,
+                    prompt_token_ids=idx_list,
+                    use_tqdm=False
+                )
             outs = self._post_process_outputs(response)
         self.free_cache_engine()
         return outs
