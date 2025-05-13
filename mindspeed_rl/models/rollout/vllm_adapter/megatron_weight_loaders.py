@@ -2,7 +2,7 @@
 # Copyright 2024 Bytedance Ltd. and/or its affiliates
 # Copyright 2023 The vLLM team.
 
-from typing import Dict
+from typing import Dict, List, cast
 import torch
 import torch.nn as nn
 from transformers.configuration_utils import PretrainedConfig
@@ -10,7 +10,7 @@ from transformers.configuration_utils import PretrainedConfig
 from vllm.model_executor.layers.linear import (
     ColumnParallelLinear, MergedColumnParallelLinear, QKVParallelLinear, 
     RowParallelLinear, ReplicatedLinear)
-from vllm.model_executor.layers.fused_moe.layer import FusedMoE 
+from vllm.model_executor.layers.fused_moe.layer import FusedMoE
 from vllm.model_executor.layers.vocab_parallel_embedding import ParallelLMHead, VocabParallelEmbedding
 from vllm.model_executor.models import ModelRegistry
 
@@ -95,6 +95,43 @@ def deepseek_megatron_weight_loader(actor_weights: Dict, vllm_model: nn.Module,
     return vllm_model
 
 
+def qwen2vl_megatron_weight_loader(actor_weights: Dict, vllm_model: nn.Module,
+                                   infer_paralle_config: InferParallelConfig, hf_config: PretrainedConfig) -> nn.Module:
+    """注意当前仅支持vllm非tp/非pp"""
+    tp = infer_paralle_config.infer_tensor_parallel_size
+    if tp > 1:
+        raise ValueError(f"qwen2vl weight loader not implement when infer tp size({tp})>1")
+    from transformers.models.qwen2_vl import Qwen2VLConfig
+    hf_config = cast(Qwen2VLConfig, hf_config)
+    params_dict = dict(vllm_model.named_parameters())
+    llm_head_dim = hf_config.hidden_size // hf_config.num_attention_heads
+    llm_group_head_dim = hf_config.hidden_size // hf_config.num_key_value_heads
+    vit_head_dim = hf_config.vision_config.embed_dim // hf_config.vision_config.num_heads
+    for name, loaded_weight in actor_weights.items():
+        if name not in params_dict.keys():
+            print(f'except {name}')
+            continue
+        else:
+            if "qkv" in name:
+                if 'visual' in name:
+                    loaded_weight.copy_(relocate_qkv(loaded_weight, hf_config.vision_config.num_heads,
+                                                     split_size=[vit_head_dim, vit_head_dim, vit_head_dim]))
+                else:
+                    loaded_weight.copy_(relocate_qkv(loaded_weight, hf_config.num_key_value_heads,
+                                                     split_size=[llm_group_head_dim, llm_head_dim, llm_head_dim]))
+            load_single_weight(params_dict, name, loaded_weight)
+    return vllm_model
+
+
+def relocate_qkv(megatron_qkv: torch.Tensor, num_key_value_heads: int, split_size: List[int]):
+    """mindspeed-mm中的qkv排布和vllm中qkv的排布不同，因此需要重新转换，qwen2vl的转换逻辑如下：
+    qkv = [nq1,k1,v1,  nq2,k2,v2,  nq3,k3,v3,  nq4,k4,v4]
+    new_kqv = [nq1,nq2,nq3,nq4,k1,k2,k3,k4,v1,v2,v3,v4]
+    """
+    groups_qkv = [torch.split(group, split_size) for group in torch.chunk(megatron_qkv, num_key_value_heads)]
+    return torch.cat([head for group_head in zip(*groups_qkv) for head in group_head])
+
+
 def _get_model_weight_loader(arch: str):
     if arch in MODEL_MEGATRON_WEIGHT_LOADER_REGISTRY:
         return MODEL_MEGATRON_WEIGHT_LOADER_REGISTRY[arch]
@@ -176,6 +213,9 @@ MODEL_MEGATRON_WEIGHT_LOADER_REGISTRY = {
     "LlamaForCausalLM": llama_megatron_core_weight_loader,
     "Qwen2ForCausalLM": qwen_megatron_weight_loader,
     "DeepseekV3ForCausalLM": deepseek_megatron_weight_loader,
+    "Qwen2VLForConditionalGeneration": qwen2vl_megatron_weight_loader,
+    # 注意vllm有些场景会带上Custom前缀
+    "CustomQwen2VLForConditionalGeneration": qwen2vl_megatron_weight_loader
 }
 
 
