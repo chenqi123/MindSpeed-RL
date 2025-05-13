@@ -29,6 +29,13 @@ class RLConfig(BaseConfig):
     adv_estimator: Method for estimating advantages (e.g., 'group_norm', 'gae') (default: 'group_norm')
     kl_penalty: Type of KL penalty to apply (e.g., 'kl', 'reverse_kl') (default: 'kl')
 
+    integrated_update_mbs: micro batch size for actor train
+    actor_micro_batch_size: experience count of origin prompts every forward step for actor
+    ref_micro_batch_size: experience count of origin prompts every forward step for reference
+    rew_micro_batch_size: experience count of origin prompts every forward step for reward
+    adv_micro_batch_size: experience count of origin prompts every forward step for advantages
+    update_micro_batch_size: experience count every forward step for update
+
     shuffle_mini_batch: Whether to shuffle minibatch (default: False)
     n_samples_per_prompt: Number of samples per prompt (default: 1)
     enable_sharding_validate: Whether to enable sharding validation (default: False)
@@ -51,7 +58,6 @@ class RLConfig(BaseConfig):
         self.actor_resource = None
         self.reference_resource = None
         self.reward_resource = None
-        self.mini_batch_size = 1
         self.num_samples_per_step = 1
         self.max_prompt_length = 512
         self.epochs = 1
@@ -70,14 +76,11 @@ class RLConfig(BaseConfig):
         self.verifier_weight = [1.0, ]
         self.verifier_parallel = 1
         self.verifier_timeout = 30
-        self.verifier_micro_batch_size = 16
         self.integrated_mode_config = None
 
         self.shuffle_mini_batch = False
-        self.n_samples_per_prompt = 1
         self.enable_sharding_validate = False
         self.tp_split_expert = False
-        self.update_micro_batch_size = None
 
         self.use_tensorboard = False
         self.use_wandb = False
@@ -89,5 +92,15 @@ class RLConfig(BaseConfig):
         self.num_cpus_for_local_task = 1
         self.num_cpus_for_placement_group = 8
         self.use_integrated_worker = False
+        self.integrated_update_mbs = None
+
+        self.actor_micro_batch_size = None
+        self.ref_micro_batch_size = None
+        self.rew_micro_batch_size = None
+        self.adv_micro_batch_size = None
+        self.update_micro_batch_size = None
 
         self.update(config_dict)
+
+        self.n_samples_per_prompt = config_dict.get('n_samples_per_prompt', 1)
+        self.mini_batch_size = config_dict.get('mini_batch_size', 1) * self.n_samples_per_prompt
