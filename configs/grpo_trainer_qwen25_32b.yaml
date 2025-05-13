@@ -92,6 +92,11 @@ rl_config:
   verifier_parallel: 4
   num_cpus_for_local_task: 1.0
   num_cpus_for_placement_group: 8
+  actor_micro_batch_size: 1
+  ref_micro_batch_size: 1
+  rew_micro_batch_size: 1
+  adv_micro_batch_size: 1
+  update_micro_batch_size: 1
   actor_resource:
     num_npus: 16
   reference_resource:
@@ -100,7 +105,7 @@ rl_config:
     num_npus: 8
 
 generate_config:
-  micro_batch_size: 1
+  gen_micro_batch_size: 2
   # tokenizer相关配置
   trust_remote_code: true
 

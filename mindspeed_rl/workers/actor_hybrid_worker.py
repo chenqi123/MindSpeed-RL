@@ -19,10 +19,8 @@ from mindspeed_rl.models.rollout.vllm_engine import VLLMInferEngine
 from mindspeed_rl.utils.tokenizer import BaseTokenizer
 from mindspeed_rl.workers.base_worker import BaseWorker
 from mindspeed_rl.workers.resharding.megatron_sharding_manager import MegatronShardingManager, MegatronOffLoader
-from mindspeed_rl.utils.utils import num_floating_point_operations, get_least_common_multiple, get_attr_wrapped_model
+from mindspeed_rl.utils.utils import num_floating_point_operations, get_attr_wrapped_model
 from mindspeed_rl.utils.pad_process import remove_padding_and_split_to_list, truncate_rows
-from mindspeed_rl.utils.compute import get_parallel_state
-from mindspeed_rl.trainer.utils.parallel_state import is_pipeline_last_stage, get_tensor_model_parallel_rank
 
 
 class ActorHybridWorkerBase(BaseWorker):
@@ -124,7 +122,18 @@ class ActorHybridWorkerBase(BaseWorker):
         experience_columns = ['responses', 'advantages', 'old_log_prob',
                              'ref_log_prob', 'input_ids', 'response_length', 'prompt_length']
 
-        experience_count = self.megatron_config.global_batch_size // self.parallel_state.get_data_parallel_world_size()
+        if self.rl_config.use_integrated_worker:
+            experience_count = (
+                self.megatron_config.global_batch_size //
+                self.parallel_state.get_data_parallel_world_size()
+            )
+        else:
+            experience_count = (
+                self.rl_config.update_td_dispatch_size *
+                self.rl_config.n_samples_per_prompt //
+                self.parallel_state.get_data_parallel_world_size()
+            )
+
         if skip_actor_log_prob:
             experience_columns.remove('old_log_prob')
 
@@ -136,7 +145,7 @@ class ActorHybridWorkerBase(BaseWorker):
         sorted_indexes = self.get_dp_range_indexes(experience_count,
                                                    use_vllm=False) if self.rl_config.guarantee_order else None
         start_time_defined = False
-        count = 0
+
         while self.all_consumed(experience_consumer_stage, sorted_indexes) > 0:
             batch_data, index = self.dispatch_transfer_dock_data(experience_consumer_stage,
                                                                  experience_columns,
@@ -188,8 +197,7 @@ class ActorHybridWorkerBase(BaseWorker):
 
         experience_consumer_stage = 'actor_rollout'
         experience_columns = ['prompts', 'prompt_length']
-        experience_count = get_least_common_multiple(self.generate_config.micro_batch_size,
-                                                     self.rl_config.n_samples_per_prompt)
+        experience_count = self.rl_config.gen_micro_batch_size * self.rl_config.n_samples_per_prompt
 
         pad_token_id = self.tokenizer.pad if self.tokenizer.pad else self.tokenizer.eod
         sorted_indexes = self.get_dp_range_indexes(experience_count,
@@ -262,8 +270,7 @@ class ActorHybridWorkerBase(BaseWorker):
 
         experience_consumer_stage = 'actor_log_prob'
         experience_columns = ['input_ids', 'responses', 'response_length', 'prompt_length']
-        experience_count = get_least_common_multiple(self.megatron_config.micro_batch_size,
-                                                     self.rl_config.n_samples_per_prompt)
+        experience_count = self.rl_config.actor_td_dispatch_size * self.rl_config.n_samples_per_prompt
         sorted_indexes = self.get_dp_range_indexes(experience_count,
                                                    use_vllm=False) if self.rl_config.guarantee_order else None
 
