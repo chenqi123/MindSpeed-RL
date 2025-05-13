@@ -61,7 +61,7 @@ class IntegratedWorker(ActorHybridWorkerBase, ReferenceWorkerBase, RewardWorkerB
             **kwargs
         )
 
-        self.update_micro_batch_size = rl_config.update_micro_batch_size
+        self.update_micro_batch_size = rl_config.integrated_update_mbs
 
         self.reference = None
         self.ref_model = None

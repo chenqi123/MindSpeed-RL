@@ -78,7 +78,7 @@ rl_config:
   kl_penalty: kl
   kl_ctrl_type: fixed
   init_kl_coef: 0.001
-  mini_batch_size: 2048
+  mini_batch_size: 128
   max_prompt_length: 1024
   epochs: 1
   clip_ratio: 0.2
@@ -90,13 +90,18 @@ rl_config:
   verifier_parallel: 32
   verifier_timeout: 30
   use_tensorboard: true
+  actor_micro_batch_size: 1
+  ref_micro_batch_size: 1
+  rew_micro_batch_size: 1
+  adv_micro_batch_size: 1
+  update_micro_batch_size: 1
   actor_resource:
     num_npus: 16
   reference_resource:
     num_npus: 16
 
 generate_config:
-  micro_batch_size: 1
+  gen_micro_batch_size: 32
   trust_remote_code: true
   offload_train_optimizer: true
   offload_train_grad: true
