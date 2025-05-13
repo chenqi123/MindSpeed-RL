@@ -147,7 +147,7 @@ class RayGRPOTrainer(RayBaseTrainer):
                         rule_reward.append(reward_worker.compute_rm_score.remote())
 
                 # compute advantages, executed on the driver process
-                self.compute_advantage(blocking=False, guarantee_order=self.guarantee_order,dp_response_balance=self.dp_response_balance)
+                self.compute_advantage(blocking=False, guarantee_order=self.guarantee_order, dp_response_balance=self.dp_response_balance)
 
                 # compute reference log_prob
                 self.ref_worker.compute_ref_log_prob(blocking=self.blocking)
@@ -194,7 +194,7 @@ class RayGRPOTrainer(RayBaseTrainer):
 
         logger.info('after grpo training is done')
 
-    def compute_advantage(self, blocking=False, guarantee_order=False,dp_response_balance=False):
+    def compute_advantage(self, blocking=False, guarantee_order=False, dp_response_balance=False):
         experience_count = get_least_common_multiple(self.micro_batch_size,
                                                      self.n_samples_per_prompt)
 
