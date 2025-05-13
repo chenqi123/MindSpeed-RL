@@ -94,7 +94,7 @@ rl_config:
   ref_micro_batch_size: 1
   rew_micro_batch_size: 1
   adv_micro_batch_size: 1
-  update_micro_batch_size: 1
+  update_micro_batch_size: 4
   actor_resource:
     num_npus: 4
   reference_resource:
