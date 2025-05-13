@@ -119,7 +119,7 @@ def validate_rl_args(
 
     _validate_data_parallel(actor_config.global_batch_size,
                             generate_config.data_parallel_size,
-                            generate_config.micro_batch_size,
+                            generate_config.gen_micro_batch_size,
                             rl_config.n_samples_per_prompt,
                             "Generation")
 
@@ -174,6 +174,13 @@ def validate_rl_args(
         _validate_experience_ratio(reward_config.global_batch_size,
                                    rl_config.update_micro_batch_size,
                                    "Actor Update")
+
+    # 检查验证器参数匹配
+    if len(rl_config.verifier_function) != len(rl_config.verifier_weight):
+        raise ValueError(
+            f"Verifier function and weight length mismatch: "
+            f"{len(rl_config.verifier_function)} vs {len(rl_config.verifier_weight)}")
+
 
 def validate_data_handler_config(config):
     support_prompt_type_handler = [
