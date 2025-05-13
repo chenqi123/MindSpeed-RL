@@ -181,6 +181,7 @@ def validate_rl_args(
             f"Verifier function and weight length mismatch: "
             f"{len(rl_config.verifier_function)} vs {len(rl_config.verifier_weight)}")
 
+
 def validate_data_handler_config(config):
     support_prompt_type_handler = [
         "AlpacaStyleInstructionHandler",
