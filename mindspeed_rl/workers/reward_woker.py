@@ -89,7 +89,7 @@ class RewardWorkerBase(BaseWorker):
             )
         else:
             experience_count = (
-                    self.rl_config.rew_micro_batch_size *
+                    self.rl_config.reward_td_dispatch_size *
                     self.rl_config.n_samples_per_prompt
             )
 

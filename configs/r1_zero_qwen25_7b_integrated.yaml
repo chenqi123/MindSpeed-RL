@@ -46,7 +46,7 @@ actor_config:
   adam_beta1: 0.9
   adam_beta2: 0.95
   initial_loss_scale: 4096
-  finetune: true
+  finetune: false
   load: ./ckpt
   save: ./ckpt
   no_load_optim: true
@@ -73,16 +73,16 @@ rl_config:
   verifier_parallel: 4
   verifier_timeout: 120
   use_tensorboard: true
-  actor_micro_batch_size: 1
-  ref_micro_batch_size: 1
-  rew_micro_batch_size: 1
-  adv_micro_batch_size: 1
-  integrated_update_mbs: 1
+  gen_micro_batch_size: 8
+  actor_td_dispatch_size: 1
+  ref_td_dispatch_size: 1
+  reward_td_dispatch_size: 1
+  adv_td_dispatch_size: 1
+  update_micro_batch_size: 1
   actor_resource:
     num_npus: 8
 
 generate_config:
-  gen_micro_batch_size: 8
   trust_remote_code: true
   offload_train_optimizer: true
   offload_train_grad: true

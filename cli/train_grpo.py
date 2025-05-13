@@ -163,7 +163,7 @@ def train(config):
         reward_list,
         tokenizer=tokenizer,
         global_batch_size=actor_config.global_batch_size,
-        micro_batch_size=rl_config.adv_micro_batch_size,
+        micro_batch_size=rl_config.adv_td_dispatch_size,
         train_iters=actor_config.train_iters,
         save_interval=actor_config.save_interval,
         dataset_additional_keys=actor_config.dataset_additional_keys,

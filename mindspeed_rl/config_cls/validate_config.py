@@ -117,9 +117,11 @@ def validate_rl_args(
                             rl_config.n_samples_per_prompt,
                             "Actor")
 
+    rl_config.gen_micro_batch_size = (rl_config.gen_micro_batch_size or
+                                      (actor_config.global_batch_size // generate_config.data_parallel_size))
     _validate_data_parallel(actor_config.global_batch_size,
                             generate_config.data_parallel_size,
-                            generate_config.gen_micro_batch_size,
+                            rl_config.gen_micro_batch_size,
                             rl_config.n_samples_per_prompt,
                             "Generation")
 
@@ -141,7 +143,23 @@ def validate_rl_args(
                                     reward_data_parallel_size,
                                     reward_config.micro_batch_size,
                                     rl_config.n_samples_per_prompt,
-                                    "Reference")
+                                    "Reward")
+
+    # 初始化经验计数配置
+    rl_config.actor_td_dispatch_size = (rl_config.actor_td_dispatch_size or
+                                        (actor_config.global_batch_size // actor_data_parallel_size))
+    rl_config.ref_td_dispatch_size = (rl_config.ref_td_dispatch_size or
+                                      (ref_config.global_batch_size // ref_data_parallel_size))
+    rl_config.adv_td_dispatch_size = rl_config.adv_td_dispatch_size or actor_config.global_batch_size
+    if rl_config.reward_resource:
+        reward_data_parallel_size = rl_config.reward_resource.num_npus // (
+                reward_config.tensor_model_parallel_size *
+                reward_config.pipeline_model_parallel_size *
+                reward_config.context_parallel_size)
+        rl_config.reward_td_dispatch_size = (rl_config.reward_td_dispatch_size or
+                                             reward_config.global_batch_size // reward_data_parallel_size)
+    else:
+        rl_config.reward_td_dispatch_size = rl_config.reward_td_dispatch_size or reward_config.global_batch_size
 
     # 校验经验计数与全局批次关系
     def _validate_experience_ratio(global_batch, experience_count, component):
@@ -150,29 +168,30 @@ def validate_rl_args(
                 f"{component} global_batch_size {global_batch} "
                 f"must be divisible by experience_count {experience_count}")
     _validate_experience_ratio(actor_config.global_batch_size,
-                               rl_config.actor_micro_batch_size,
+                               rl_config.actor_td_dispatch_size,
                                "Actor Infer")
 
     _validate_experience_ratio(ref_config.global_batch_size,
-                               rl_config.ref_micro_batch_size,
+                               rl_config.ref_td_dispatch_size,
                                "Reference")
 
     if rl_config.reward_resource:
         _validate_experience_ratio(reward_config.global_batch_size,
-                                   rl_config.rew_micro_batch_size,
+                                   rl_config.reward_td_dispatch_size,
                                    "Reward")
 
     _validate_experience_ratio(reward_config.global_batch_size,
-                               rl_config.rew_micro_batch_size,
+                               rl_config.reward_td_dispatch_size,
                                "Rule Reward")
 
     _validate_experience_ratio(reward_config.global_batch_size,
-                               rl_config.adv_micro_batch_size,
+                               rl_config.adv_td_dispatch_size,
                                "Advantages")
 
     if not rl_config.use_integrated_worker:
+        rl_config.update_td_dispatch_size = rl_config.update_td_dispatch_size or rl_config.experience_count
         _validate_experience_ratio(reward_config.global_batch_size,
-                                   rl_config.update_micro_batch_size,
+                                   rl_config.update_td_dispatch_size,
                                    "Actor Update")
 
     # 检查验证器参数匹配
@@ -180,6 +199,7 @@ def validate_rl_args(
         raise ValueError(
             f"Verifier function and weight length mismatch: "
             f"{len(rl_config.verifier_function)} vs {len(rl_config.verifier_weight)}")
+
 
 def validate_data_handler_config(config):
     support_prompt_type_handler = [

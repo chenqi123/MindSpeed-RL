@@ -29,12 +29,13 @@ class RLConfig(BaseConfig):
     adv_estimator: Method for estimating advantages (e.g., 'group_norm', 'gae') (default: 'group_norm')
     kl_penalty: Type of KL penalty to apply (e.g., 'kl', 'reverse_kl') (default: 'kl')
 
-    integrated_update_mbs: micro batch size for actor train
-    actor_micro_batch_size: experience count of origin prompts every forward step for actor
-    ref_micro_batch_size: experience count of origin prompts every forward step for reference
-    rew_micro_batch_size: experience count of origin prompts every forward step for reward
-    adv_micro_batch_size: experience count of origin prompts every forward step for advantages
-    update_micro_batch_size: experience count every forward step for update
+    update_micro_batch_size: micro batch size for actor train
+    gen_micro_batch_size: micro batch size for actor generate
+    actor_td_dispatch_size: experience count of origin prompts every forward step for actor
+    ref_td_dispatch_size: experience count of origin prompts every forward step for reference
+    reward_td_dispatch_size: experience count of origin prompts every forward step for reward
+    adv_td_dispatch_size: experience count of origin prompts every forward step for advantages
+    update_td_dispatch_size: experience count every forward step for update
 
     shuffle_mini_batch: Whether to shuffle minibatch (default: False)
     n_samples_per_prompt: Number of samples per prompt (default: 1)
@@ -92,13 +93,14 @@ class RLConfig(BaseConfig):
         self.num_cpus_for_local_task = 1
         self.num_cpus_for_placement_group = 8
         self.use_integrated_worker = False
-        self.integrated_update_mbs = None
-
-        self.actor_micro_batch_size = None
-        self.ref_micro_batch_size = None
-        self.rew_micro_batch_size = None
-        self.adv_micro_batch_size = None
         self.update_micro_batch_size = None
+
+        self.gen_micro_batch_size = None
+        self.actor_td_dispatch_size = None
+        self.ref_td_dispatch_size = None
+        self.reward_td_dispatch_size = None
+        self.adv_td_dispatch_size = None
+        self.update_td_dispatch_size = None
 
         self.update(config_dict)
 

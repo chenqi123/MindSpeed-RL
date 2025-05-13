@@ -28,7 +28,7 @@ class RuleReward(object):
         experience_consumer_stage = 'rule_reward'
         experience_columns = ['prompts', 'responses', 'response_length', *self.megatron_config.dataset_additional_keys]
         experience_count = (
-                self.rl_config.rew_micro_batch_size *
+                self.rl_config.reward_td_dispatch_size *
                 self.rl_config.n_samples_per_prompt
         )
         assign_batch_size = self.megatron_config.global_batch_size * self.rl_config.n_samples_per_prompt
