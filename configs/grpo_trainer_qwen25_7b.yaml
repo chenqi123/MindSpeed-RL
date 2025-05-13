@@ -72,8 +72,8 @@ reward_config:
   no_load_rng: true
 
 rl_config:
+  guarantee_order: false
   blocking: false
-  experience_count: 2
   gamma: 1.0
   lam: 0.95
   adv_estimator: group_norm
