@@ -363,11 +363,8 @@ class MegatronConfig(BaseConfig):
 
 
 def update_micro_batch_size(
-    actor_config: MegatronConfig,
-    ref_config: MegatronConfig,
-    reward_config: MegatronConfig,
+    *configs,
     n_samples_per_prompt: int
 ):
-    actor_config.micro_batch_size *= n_samples_per_prompt
-    ref_config.micro_batch_size *= n_samples_per_prompt
-    reward_config.micro_batch_size *= n_samples_per_prompt
+    for config in configs:
+        config.micro_batch_size *= n_samples_per_prompt
