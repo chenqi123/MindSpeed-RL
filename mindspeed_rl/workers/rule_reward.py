@@ -5,7 +5,7 @@ from transformers import AutoTokenizer
 from mindspeed_rl.models.rule_verifier import compute_verifier_score
 from mindspeed_rl.utils.loggers import Loggers
 from mindspeed_rl.trainer.utils.transfer_dock import pad_experience
-from mindspeed_rl.utils.utils import get_least_common_multiple, get_current_dp_range_indexes
+from mindspeed_rl.utils.utils import get_current_dp_range_indexes
 
 logger = Loggers("rule_reward")
 

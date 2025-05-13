@@ -16,7 +16,6 @@ from mindspeed_rl.workers.scheduler.launcher import RayActorGroup
 from mindspeed_rl.utils.loggers import Loggers
 from mindspeed_rl.utils.metrics import Metric
 from mindspeed_rl.utils.utils import metrics_post_processing, compute_tps, compute_vllm_throughput, metrics_sort
-from mindspeed_rl.utils.utils import num_floating_point_operations, get_least_common_multiple
 
 
 class RayGRPOTrainer(RayBaseTrainer):

@@ -29,6 +29,13 @@ class RLConfig(BaseConfig):
     adv_estimator: Method for estimating advantages (e.g., 'group_norm', 'gae') (default: 'group_norm')
     kl_penalty: Type of KL penalty to apply (e.g., 'kl', 'reverse_kl') (default: 'kl')
 
+    integrated_update_mbs: micro batch size for actor train
+    actor_micro_batch_size: experience count of origin prompts every forward step for actor
+    ref_micro_batch_size: experience count of origin prompts every forward step for reference
+    rew_micro_batch_size: experience count of origin prompts every forward step for reward
+    adv_micro_batch_size: experience count of origin prompts every forward step for advantages
+    update_micro_batch_size: experience count every forward step for update
+
     shuffle_mini_batch: Whether to shuffle minibatch (default: False)
     n_samples_per_prompt: Number of samples per prompt (default: 1)
     enable_sharding_validate: Whether to enable sharding validation (default: False)
