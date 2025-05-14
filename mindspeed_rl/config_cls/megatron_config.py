@@ -323,6 +323,7 @@ class MegatronConfig(BaseConfig):
         self.dataloader_type = None
         self.enable_high_availability = False
         self.context_parallel_size = 1
+        self.context_parallel_algo = "ulysses_cp_algo"
         self.reset_position_ids = False
         self.optimizer = 'adam'
         self.do_sample = False

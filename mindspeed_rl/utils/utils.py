@@ -7,13 +7,15 @@ import sys
 import time
 import math
 import random
-from typing import Dict, List
+from typing import Dict, List, Tuple
 
 import omegaconf
 import numpy as np
 import torch
 import torch_npu
 from torch import Tensor
+from mindspeed_rl.utils.loggers import Loggers
+logger = Loggers(__name__)
 
 
 def get_current_dp_range_indexes(experience_count, assign_batch_size, current_dp_rank=0):
@@ -83,6 +85,118 @@ def get_tune_attention_mask(attention_mask_1d, reset_attention_mask=True, tokeni
     attention_mask = attention_mask.masked_fill((attention_mask_1d < 0.5).view(-1, 1, 1, seq_length), value=0)
     attention_mask = (attention_mask < 0.5)
     return attention_mask
+
+
+def preprocess_packed_seqs(
+    input_ids: torch.Tensor,
+    attention_mask_1d: torch.Tensor,
+    tp_size: int
+) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    """
+    Packs variable-length sequences from a batch into a single contiguous tensor for efficient processing.
+
+    Parameters:
+        input_ids (torch.Tensor): Tensor of shape (batch_size, seq_len) containing token IDs.
+        attention_mask_1d (torch.Tensor): Binary mask tensor of shape (batch_size, seq_len) where
+            each entry indicates valid token positions (1) vs padding (0). dtype should be torch.int or torch.bool.
+        tp_size (int): Alignment factor for packing; sequences are padded so that their lengths are
+            are multiples of this size.
+
+    Returns:
+        input_ids_packed (torch.Tensor): Tensor of shape (1, pack_length) with all valid tokens packed sequentially.
+        position_ids_packed (torch.Tensor): Tensor of shape (1, pack_length) containing positional
+            indices within each padded sequence block.
+        seqlens_in_batch (torch.Tensor): 1D int32 tensor of shape (batch_size,) with original
+            sequence lengths (number of valid tokens per sample).
+        cu_seqlens_padded (torch.Tensor): 1D int32 tensor of shape (batch_size+1,) containing
+            cumulative padded sequence lengths, used for indexing into the packed tensor.
+
+    Raises:
+        ValueError: If input_ids and attention_mask_1d have incompatible shapes.
+        TypeError: If tp_size is not an integer.
+    """
+    batch_size, seq_len = input_ids.shape
+    if attention_mask_1d.shape != (batch_size, seq_len):
+        raise ValueError("attention_mask_1d must have shape (batch_size, seq_len) matching input_ids")
+    if not isinstance(tp_size, int):
+        raise TypeError("tp_size must be an integer")
+
+    # Compute actual sequence lengths per sample
+    seqlens_in_batch = attention_mask_1d.sum(dim=1, dtype=torch.int32)
+    # Compute padding needed to align lengths to tp_size
+    pad_size = (tp_size - (seqlens_in_batch % tp_size)) % tp_size
+
+
+    seqlens_in_batch_padded = seqlens_in_batch + pad_size
+
+    # Cumulative lengths without and with padding
+    cu_seqlens = torch.zeros(batch_size + 1, dtype=torch.int32, device=input_ids.device)
+    cu_seqlens[1:] = torch.cumsum(seqlens_in_batch, dim=0)
+    cu_seqlens_padded = torch.zeros(batch_size + 1, dtype=torch.int32, device=input_ids.device)
+    cu_seqlens_padded[1:] = torch.cumsum(seqlens_in_batch_padded, dim=0)
+
+    # Total packed length after padding
+    pack_length = int(seqlens_in_batch_padded.sum().item())
+    input_ids_packed = torch.zeros(pack_length, dtype=input_ids.dtype, device=input_ids.device)
+    # Copy valid tokens sequentially
+    for i in range(batch_size):
+        start = cu_seqlens_padded[i].item()
+        length = seqlens_in_batch[i].item()
+        input_ids_packed[start:start + length] = input_ids[i, :length]
+
+    # Generate position IDs within each padded segment
+    position_ids_packed = torch.zeros(pack_length, dtype=torch.int32, device=input_ids.device)
+    for i in range(batch_size):
+        start = cu_seqlens_padded[i].item()
+        end = cu_seqlens_padded[i + 1].item()
+        position_ids_packed[start:end] = torch.arange(
+            end - start, dtype=torch.int32, device=input_ids.device
+        )
+
+    return (
+        input_ids_packed.unsqueeze(0),
+        position_ids_packed.unsqueeze(0),
+        seqlens_in_batch,
+        cu_seqlens_padded
+    )
+
+
+def postprocess_packed_seqs(
+    output: torch.Tensor,
+    seqlens_in_batch: torch.Tensor,
+    cu_seqlens_padded: torch.Tensor,
+    seq_len: int
+) -> torch.Tensor:
+    """
+    Unpacks a packed output tensor back into the original batch shape, restoring padding.
+
+    Parameters:
+        output (torch.Tensor): Packed tensor of shape (1, pack_length, ...), typically the model output.
+        seqlens_in_batch (torch.Tensor): 1D int32 tensor of original sequence lengths, shape (batch_size,).
+        cu_seqlens_padded (torch.Tensor): 1D int32 tensor of cumulative padded lengths, shape (batch_size+1,).
+        seq_len (int): Maximum sequence length (including padding) for the output reconstruction.
+
+    Returns:
+        output_new (torch.Tensor): Tensor of shape (batch_size, seq_len, ...), with original outputs
+            in the first seqlens_in_batch positions and zeros for padding positions.
+
+    Raises:
+        ValueError: If output tensor does not have expected batch dimension of 1.
+    """
+    if output.shape[0] != 1:
+        raise ValueError("Expected output tensor to have shape[0] == 1 (packed batch dimension)")
+
+    # Prepare new output with padding
+    batch_size = seqlens_in_batch.shape[0]
+    full_shape = [batch_size, seq_len] + list(output.shape[2:])
+    output_new = torch.zeros(full_shape, dtype=output.dtype, device=output.device)
+
+    for i in range(batch_size):
+        start = cu_seqlens_padded[i].item()
+        length = seqlens_in_batch[i].item()
+        output_new[i, :length] = output[0, start:start + length]
+
+    return output_new
 
 
 def append_to_dict(data: Dict, new_data: Dict):
@@ -341,3 +455,71 @@ def get_attr_wrapped_model(model, attr, allow_none=True, return_model_obj=False)
     if return_model_obj:
         return model
     return getattr(model, attr)
+
+
+def get_batch_on_this_cp_rank(batch):
+    """ Slice batch input along sequence dimension into multiple chunks,
+        which are parallelized across GPUs in a context parallel group.
+    """
+    from megatron.training import get_args
+    from mindspeed.core.tensor_parallel_y_union_cp import TensorParallelYUnionCP
+    from mindspeed.model.transformer import set_attention_mask
+    from mindspeed.utils import _get_batch_on_this_tp_y_cp_rank_in_megatron_cp
+    from mindspeed.utils import (set_actual_seq_len, set_position_ids,
+                            _get_batch_on_this_cp_rank_in_megatron_cp,
+                         _get_batch_on_this_cp_rank_in_ulysses_cp,
+                         _get_batch_on_this_cp_rank_in_hybrid_cp_general,
+                         _get_batch_on_this_cp_rank_in_hybrid_cp,
+                         _get_batch_on_this_cp_rank_in_adaptive_cp,
+                         _get_batch_on_this_cp_rank_in_hybrid_adaptive_cp)
+
+    logger.debug("enter get_batch_on_this_cp_rank!")
+    args = get_args()
+    if args.tp_2d:
+        raise NotImplementedError("not support tp_2d yet.")
+    if args.context_parallel_size <= 1:
+        return batch
+
+    if args.cp_attention_mask_type == 'general' and batch.get("attention_mask", None) is not None:
+        set_attention_mask(batch['attention_mask'].squeeze())
+    
+    # TODO: 当前支持ulysses，其他的精度待验证
+    logger.debug(f"enter context_parallel_algo: {args.context_parallel_algo}")
+    if args.context_parallel_algo == 'ulysses_cp_algo':
+        logger.debug("context_parallel_algo is ulysses_cp_algo !")
+        batch = _get_batch_on_this_cp_rank_in_ulysses_cp(batch)
+    elif args.context_parallel_algo == 'megatron_cp_algo':
+        if args.cp_attention_mask_type == 'general':
+            batch = _get_batch_on_this_cp_rank_in_megatron_cp_general(batch)
+        else:
+            batch = _get_batch_on_this_cp_rank_in_megatron_cp(batch)
+    elif args.context_parallel_algo == 'hybrid_cp_algo':
+        if args.cp_attention_mask_type == 'general':
+            batch = _get_batch_on_this_cp_rank_in_hybrid_cp_general(batch)
+        else:
+            batch = _get_batch_on_this_cp_rank_in_hybrid_cp(batch)
+    elif args.context_parallel_algo == 'adaptive_cp_algo':
+        batch = _get_batch_on_this_cp_rank_in_adaptive_cp(batch)
+    elif args.context_parallel_algo == 'hybrid_adaptive_cp_algo':
+        batch = _get_batch_on_this_cp_rank_in_hybrid_adaptive_cp(batch)
+
+    return batch
+
+
+def _get_batch_on_this_cp_rank_in_megatron_cp_general(batch):
+    from megatron.core import mpu
+    cp_rank = mpu.get_context_parallel_rank()
+    cp_size = mpu.get_context_parallel_world_size()
+    for key, val in batch.items():
+        if val is not None:
+            if key == 'attention_mask':
+                seq_dim = 2 if len(val.shape) == 4 else 0
+                mask_row = val.chunk(cp_size, dim=seq_dim)[cp_rank].contiguous()
+                mask_list = [m.contiguous() for m in mask_row.chunk(cp_size, dim=seq_dim + 1)]
+                batch[key] = mask_list
+                continue
+            else:
+                seq_dim = 1 
+                val = val.chunk(cp_size, dim=seq_dim)[cp_rank].contiguous()
+                batch[key] = val 
+    return batch
