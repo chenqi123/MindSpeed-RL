@@ -68,6 +68,9 @@ def main():
     infer_pipeline_parallel_size = 1
     train_expert_parallel_size = 1
     infer_expert_parallel_size = 1
+    train_context_parallel_size = 1
+    infer_context_parallel_size = 1
+
     max_num_seqs = 256
     trust_remote_code = True
 
@@ -88,6 +91,8 @@ def main():
         tokenizer_name_or_path=tokenizer_name_or_path,
         train_tensor_parallel_size=train_tensor_parallel_size,
         train_pipeline_parallel_size=train_pipeline_parallel_size,
+        train_context_parallel_size=train_context_parallel_size,
+        infer_context_parallel_size=infer_context_parallel_size,
         infer_tensor_parallel_size=infer_tensor_parallel_size,
         infer_pipeline_parallel_size=infer_pipeline_parallel_size,
         max_num_seqs=max_num_seqs,

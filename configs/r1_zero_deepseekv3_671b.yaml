@@ -38,6 +38,7 @@ actor_config:
   micro_batch_size: 1
   tensor_model_parallel_size: 32
   pipeline_model_parallel_size: 12
+  expert_model_parallel_size: 1
   num_layer_list: 6,5,5,5,5,5,5,5,5,5,5,5
   recompute_granularity: full
   recompute_method: uniform
@@ -103,7 +104,7 @@ generate_config:
   # 推理时的并行配置
   infer_tensor_parallel_size: 32
   infer_pipeline_parallel_size: 1
-  infer_expert_parallel_size: 1
+  infer_expert_parallel_size: 2
 
   # vllm 模型相关设置
   max_num_seqs: 1
