@@ -23,7 +23,9 @@ from mindspeed_rl.utils.utils import num_floating_point_operations, get_least_co
 from mindspeed_rl.utils.pad_process import remove_padding_and_split_to_list, truncate_rows
 from mindspeed_rl.utils.compute import get_parallel_state
 from mindspeed_rl.trainer.utils.parallel_state import is_pipeline_last_stage, get_tensor_model_parallel_rank
+from mindspeed_rl.utils.loggers import Loggers
 
+logger = Loggers(__name__)
 
 class ActorHybridWorkerBase(BaseWorker):
     """
@@ -143,6 +145,7 @@ class ActorHybridWorkerBase(BaseWorker):
                                                                  experience_columns,
                                                                  experience_count,
                                                                  self.megatron_config.tensor_model_parallel_size,
+                                                                 self.megatron_config.context_parallel_size,
                                                                  indexes=sorted_indexes.pop(
                                                                      0) if self.rl_config.guarantee_order else None,
                                                                  get_n_samples=False)
@@ -155,8 +158,8 @@ class ActorHybridWorkerBase(BaseWorker):
                 # self.empty_cache()
                 self.args.consumed_train_samples += self.megatron_config.global_batch_size // self.rl_config.n_samples_per_prompt
                 self.num_floating_point_operations_so_far += num_floating_point_operations(self.args,
-                                                                                           self.megatron_config.global_batch_size)
-                if self.parallel_state.is_pipeline_last_stage() and self.parallel_state.get_tensor_model_parallel_rank() == 0:
+                                                                                           self.megatron_config.global_batch_size)                                                                                  
+                if self.parallel_state.is_pipeline_last_stage() and self.parallel_state.get_tensor_and_context_parallel_rank() == 0: 
                     ray.get(self.td.update_metrics.remote(value=metrics, cumulate=True))
                     ray.get(
                         self.td.update_metrics.remote(
@@ -203,6 +206,7 @@ class ActorHybridWorkerBase(BaseWorker):
                 experience_columns,
                 experience_count,
                 tp_size=self.megatron_config.tensor_model_parallel_size,
+                cp_size=self.megatron_config.context_parallel_size,
                 indexes=sorted_indexes.pop(0) if self.rl_config.guarantee_order else None,
                 use_vllm=True
             )
@@ -274,6 +278,7 @@ class ActorHybridWorkerBase(BaseWorker):
                                                                  experience_columns,
                                                                  experience_count,
                                                                  tp_size=self.megatron_config.tensor_model_parallel_size,
+                                                                 cp_size=self.megatron_config.context_parallel_size,
                                                                  indexes=sorted_indexes.pop(
                                                                      0) if self.rl_config.guarantee_order else None,
                                                                  get_n_samples=False)
@@ -328,9 +333,11 @@ class ActorHybridWorkerBase(BaseWorker):
             train_tensor_parallel_size=self.megatron_config.tensor_model_parallel_size,
             train_pipeline_parallel_size=self.megatron_config.pipeline_model_parallel_size,
             train_expert_parallel_size=self.megatron_config.expert_model_parallel_size,
+            train_context_parallel_size=self.megatron_config.context_parallel_size,
             infer_tensor_parallel_size=self.generate_config.infer_tensor_parallel_size,
             infer_pipeline_parallel_size=self.generate_config.infer_pipeline_parallel_size,
             infer_expert_parallel_size=self.generate_config.infer_expert_parallel_size,
+            infer_context_parallel_size=self.generate_config.infer_context_parallel_size,
             megatron_config=self.megatron_config,
             sampling_config=sampling_config,
             enable_prefix_caching=self.generate_config.enable_prefix_caching,

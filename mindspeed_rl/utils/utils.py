@@ -14,6 +14,8 @@ import numpy as np
 import torch
 import torch_npu
 from torch import Tensor
+from mindspeed_rl.utils.loggers import Loggers
+logger = Loggers(__name__)
 
 
 def get_current_dp_range_indexes(experience_count, assign_batch_size, current_dp_rank=0):
@@ -457,3 +459,71 @@ def get_attr_wrapped_model(model, attr, allow_none=True, return_model_obj=False)
     if return_model_obj:
         return model
     return getattr(model, attr)
+
+
+def get_batch_on_this_cp_rank(batch):
+    """ Slice batch input along sequence dimension into multiple chunks,
+        which are parallelized across GPUs in a context parallel group.
+    """
+    from megatron.training import get_args
+    from mindspeed.core.tensor_parallel_y_union_cp import TensorParallelYUnionCP
+    from mindspeed.model.transformer import set_attention_mask
+    from mindspeed.utils import _get_batch_on_this_tp_y_cp_rank_in_megatron_cp
+    from mindspeed.utils import (set_actual_seq_len, set_position_ids,
+                            _get_batch_on_this_cp_rank_in_megatron_cp,
+                         _get_batch_on_this_cp_rank_in_ulysses_cp,
+                         _get_batch_on_this_cp_rank_in_hybrid_cp_general,
+                         _get_batch_on_this_cp_rank_in_hybrid_cp,
+                         _get_batch_on_this_cp_rank_in_adaptive_cp,
+                         _get_batch_on_this_cp_rank_in_hybrid_adaptive_cp)
+
+    logger.debug("enter get_batch_on_this_cp_rank!")
+    args = get_args()
+    if args.tp_2d:
+        raise NotImplementedError("not support tp_2d yet.")
+    if args.context_parallel_size <= 1:
+        return batch
+
+    if args.cp_attention_mask_type == 'general' and batch.get("attention_mask", None) is not None:
+        set_attention_mask(batch['attention_mask'].squeeze())
+    
+    # TODO: 当前支持ulysses，其他的精度待验证
+    logger.debug(f"enter context_parallel_algo: {args.context_parallel_algo}")
+    if args.context_parallel_algo == 'ulysses_cp_algo':
+        logger.debug("context_parallel_algo is ulysses_cp_algo !")
+        batch = _get_batch_on_this_cp_rank_in_ulysses_cp(batch)
+    elif args.context_parallel_algo == 'megatron_cp_algo':
+        if args.cp_attention_mask_type == 'general':
+            batch = _get_batch_on_this_cp_rank_in_megatron_cp_general(batch)
+        else:
+            batch = _get_batch_on_this_cp_rank_in_megatron_cp(batch)
+    elif args.context_parallel_algo == 'hybrid_cp_algo':
+        if args.cp_attention_mask_type == 'general':
+            batch = _get_batch_on_this_cp_rank_in_hybrid_cp_general(batch)
+        else:
+            batch = _get_batch_on_this_cp_rank_in_hybrid_cp(batch)
+    elif args.context_parallel_algo == 'adaptive_cp_algo':
+        batch = _get_batch_on_this_cp_rank_in_adaptive_cp(batch)
+    elif args.context_parallel_algo == 'hybrid_adaptive_cp_algo':
+        batch = _get_batch_on_this_cp_rank_in_hybrid_adaptive_cp(batch)
+
+    return batch
+
+
+def _get_batch_on_this_cp_rank_in_megatron_cp_general(batch):
+    from megatron.core import mpu
+    cp_rank = mpu.get_context_parallel_rank()
+    cp_size = mpu.get_context_parallel_world_size()
+    for key, val in batch.items():
+        if val is not None:
+            if key == 'attention_mask':
+                seq_dim = 2 if len(val.shape) == 4 else 0
+                mask_row = val.chunk(cp_size, dim=seq_dim)[cp_rank].contiguous()
+                mask_list = [m.contiguous() for m in mask_row.chunk(cp_size, dim=seq_dim + 1)]
+                batch[key] = mask_list
+                continue
+            else:
+                seq_dim = 1 
+                val = val.chunk(cp_size, dim=seq_dim)[cp_rank].contiguous()
+                batch[key] = val 
+    return batch

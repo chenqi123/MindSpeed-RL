@@ -6,7 +6,9 @@ from typing import Dict, List, Callable
 from torch import Tensor
 
 from mindspeed_rl.models.actor import Actor
+from mindspeed_rl.utils.loggers import Loggers
 
+logger = Loggers(__name__)
 
 class ActorRolloutHybrid(ABC):
     """
