@@ -189,7 +189,8 @@ def validate_rl_args(
                                "Advantages")
 
     if not rl_config.use_integrated_worker:
-        rl_config.update_td_dispatch_size = rl_config.update_td_dispatch_size or rl_config.experience_count
+        rl_config.update_td_dispatch_size = (rl_config.update_td_dispatch_size or
+                                        (actor_config.global_batch_size // actor_data_parallel_size))
         _validate_experience_ratio(reward_config.global_batch_size,
                                    rl_config.update_td_dispatch_size,
                                    "Actor Update")
