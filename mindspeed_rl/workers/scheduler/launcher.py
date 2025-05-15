@@ -260,6 +260,12 @@ class RayActorGroup:
         if blocking:
             ray.get(self.temp_actor_ref_objs)
 
+    def async_generate_sequences(self, blocking=False):
+        for actor in self.actor_handlers:
+            self.temp_actor_ref_objs.append(actor.async_generate_sequences.remote())
+        if blocking:
+            ray.get(self.temp_actor_ref_objs)
+
     def compute_log_prob(self, blocking=False):
         for actor in self.actor_handlers:
             self.temp_actor_ref_objs.append(actor.compute_log_prob.remote())

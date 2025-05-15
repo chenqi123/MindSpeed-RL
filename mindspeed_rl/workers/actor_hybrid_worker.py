@@ -257,6 +257,94 @@ class ActorHybridWorkerBase(BaseWorker):
             )
         )
 
+    def async_generate_sequences(self):
+        start_sharding_enter_infer = time.time()
+        self.sharding_manager.enter_infer_mode()
+        sharding_infer_interval = time.time() - start_sharding_enter_infer
+
+        experience_consumer_stage = 'actor_rollout'
+        experience_columns = ['prompts', 'prompt_length']
+        experience_count = get_least_common_multiple(self.generate_config.micro_batch_size,
+                                                     self.rl_config.n_samples_per_prompt)
+
+        pad_token_id = self.tokenizer.pad if self.tokenizer.pad else self.tokenizer.eod
+        sorted_indexes = self.get_dp_range_indexes(
+                experience_count,
+                use_vllm=True
+            ) if self.rl_config.guarantee_order else None
+
+        start_time_defined = False
+
+        while self.all_consumed(experience_consumer_stage, sorted_indexes, use_vllm=True) > 0:
+            batch_data, index = self.dispatch_transfer_dock_data(
+                experience_consumer_stage,
+                experience_columns,
+                experience_count,
+                tp_size=self.megatron_config.tensor_model_parallel_size,
+                indexes=sorted_indexes.pop(0) if self.rl_config.guarantee_order else None,
+                use_vllm=True
+            )
+
+            if not start_time_defined:
+                start_time = time.time()
+                start_time_defined = True
+
+            if batch_data and index:
+                indexes = list(range(0, experience_count, self.rl_config.n_samples_per_prompt))
+                prompts_data = batch_data['prompts'][indexes]
+                prompt_length_data = batch_data['prompt_length'][indexes]
+
+                # preprocess, remove padding
+                prompts = truncate_rows(prompts_data, prompt_length_data)
+                prompts_list = [prompt.numpy().tolist() for prompt in prompts]
+
+                # inference
+                self.actor_hybrid.inference_actor.init_cache_engine()
+                response_generator = self.actor_hybrid.generate_sequences(
+                        copy.deepcopy(prompts_list), 
+                        indexes=[index[i] for i in range(0, experience_count, self.rl_config.n_samples_per_prompt)], 
+                        n_samples_per_prompt=self.rl_config.n_samples_per_prompt,
+                        async_engine=True,
+                    )
+
+                for samples, idx in response_generator:
+                    prompts, responses, log_probs = samples
+                    responses = remove_padding_and_split_to_list(responses, self.tokenizer.eod, pad_token_id)
+                    responses_length = [torch.tensor([len(response)]) for response in responses]
+
+                    input_ids_list = []
+                    for prompt, response in zip(prompts, responses):
+                        input_ids_list.append(torch.cat((prompt, response), dim=0))
+
+                    outputs = {
+                        'responses': responses,
+                        'input_ids': input_ids_list,
+                        'response_length': responses_length
+                    }
+                    
+                    self.collect_transfer_dock_data(outputs, idx, use_vllm=True)
+
+                end_time = time.time()
+                ray.get(
+                        self.td.update_metrics.remote(
+                            "timing/rollout", 
+                            value=[round(end_time, 4), round(start_time, 4)],
+                            cumulate=True
+                        )
+                )
+                self.actor_hybrid.inference_actor.free_cache_engine()
+
+        start_sharding_exit_infer = time.time()
+        self.sharding_manager.exit_infer_mode()
+        sharding_infer_interval += (time.time() - start_sharding_exit_infer)
+        ray.get(
+            self.td.update_metrics.remote(
+                "timing/resharding_to_infer",
+                value=[sharding_infer_interval],
+                cumulate=True
+            )
+        )
+
     def compute_log_prob(self):
         self.sharding_manager.enter_forward_mode()
 
