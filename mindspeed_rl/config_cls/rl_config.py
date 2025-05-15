@@ -30,12 +30,12 @@ class RLConfig(BaseConfig):
     kl_penalty: Type of KL penalty to apply (e.g., 'kl', 'reverse_kl') (default: 'kl')
 
     update_micro_batch_size: micro batch size for actor train
-    gen_micro_batch_size: micro batch size for actor generate
-    actor_td_dispatch_size: experience count of origin prompts every forward step for actor
-    ref_td_dispatch_size: experience count of origin prompts every forward step for reference
-    reward_td_dispatch_size: experience count of origin prompts every forward step for reward
-    adv_td_dispatch_size: experience count of origin prompts every forward step for advantages
-    update_td_dispatch_size: experience count every forward step for update
+    actor_rollout_dispatch_size: micro batch size for actor generate
+    actor_logprob_dispatch_size: experience count of origin prompts every forward step for actor
+    ref_dispatch_size: experience count of origin prompts every forward step for reference
+    reward_dispatch_size: experience count of origin prompts every forward step for reward
+    adv_dispatch_size: experience count of origin prompts every forward step for advantages
+    actor_update_dispatch_size: experience count every forward step for update
 
     shuffle_mini_batch: Whether to shuffle minibatch (default: False)
     n_samples_per_prompt: Number of samples per prompt (default: 1)
@@ -95,12 +95,12 @@ class RLConfig(BaseConfig):
         self.use_integrated_worker = False
         self.update_micro_batch_size = None
 
-        self.gen_micro_batch_size = None
-        self.actor_td_dispatch_size = None
-        self.ref_td_dispatch_size = None
-        self.reward_td_dispatch_size = None
-        self.adv_td_dispatch_size = None
-        self.update_td_dispatch_size = None
+        self.actor_rollout_dispatch_size = None
+        self.actor_logprob_dispatch_size = None
+        self.ref_dispatch_size = None
+        self.reward_dispatch_size = None
+        self.adv_dispatch_size = None
+        self.actor_update_dispatch_size = None
 
         self.update(config_dict)
 

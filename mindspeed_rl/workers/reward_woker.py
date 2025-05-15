@@ -88,10 +88,7 @@ class RewardWorkerBase(BaseWorker):
                     self.parallel_state.get_data_parallel_world_size()
             )
         else:
-            experience_count = (
-                    self.rl_config.reward_td_dispatch_size *
-                    self.rl_config.n_samples_per_prompt
-            )
+            experience_count = self.rl_config.reward_dispatch_size
 
         sorted_indexes = self.get_dp_range_indexes(experience_count,
                                                    use_vllm=False) if self.rl_config.guarantee_order else None

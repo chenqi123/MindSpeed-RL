@@ -34,7 +34,7 @@ megatron_training:
 
 actor_config:
   model: qwen25_7b
-  micro_batch_size: 2
+  micro_batch_size: 16
   tensor_model_parallel_size: 4
   pipeline_model_parallel_size: 1
   lr: 5e-7
@@ -73,11 +73,11 @@ rl_config:
   verifier_parallel: 4
   verifier_timeout: 120
   use_tensorboard: true
-  gen_micro_batch_size: 8
-  actor_td_dispatch_size: 1
-  ref_td_dispatch_size: 1
-  reward_td_dispatch_size: 1
-  adv_td_dispatch_size: 1
+  actor_rollout_dispatch_size: 64
+  actor_logprob_dispatch_size: 8
+  ref_dispatch_size: 8
+  reward_dispatch_size: 8
+  adv_td_dispatch_size: 8
   update_micro_batch_size: 1
   actor_resource:
     num_npus: 8
