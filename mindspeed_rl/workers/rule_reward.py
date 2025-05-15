@@ -5,7 +5,7 @@ from transformers import AutoTokenizer
 from mindspeed_rl.models.rule_verifier import compute_verifier_score
 from mindspeed_rl.utils.loggers import Loggers
 from mindspeed_rl.trainer.utils.transfer_dock import pad_experience
-from mindspeed_rl.utils.utils import get_least_common_multiple, get_current_dp_range_indexes
+from mindspeed_rl.utils.utils import get_current_dp_range_indexes
 
 logger = Loggers("rule_reward")
 
@@ -27,8 +27,7 @@ class RuleReward(object):
     def compute_rm_score(self):
         experience_consumer_stage = 'rule_reward'
         experience_columns = ['prompts', 'responses', 'response_length', *self.megatron_config.dataset_additional_keys]
-        experience_count = get_least_common_multiple(self.rl_config.verifier_micro_batch_size,
-                                                     self.rl_config.n_samples_per_prompt)
+        experience_count = self.rl_config.reward_dispatch_size
         assign_batch_size = self.megatron_config.global_batch_size * self.rl_config.n_samples_per_prompt
         sorted_indexes = get_current_dp_range_indexes(experience_count=experience_count,
                                                       assign_batch_size=assign_batch_size) if self.rl_config.guarantee_order else None
