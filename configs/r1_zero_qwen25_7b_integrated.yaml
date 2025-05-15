@@ -73,11 +73,6 @@ rl_config:
   verifier_parallel: 4
   verifier_timeout: 120
   use_tensorboard: true
-  actor_rollout_dispatch_size: 64
-  actor_logprob_dispatch_size: 8
-  ref_dispatch_size: 8
-  reward_dispatch_size: 8
-  adv_td_dispatch_size: 8
   update_micro_batch_size: 1
   actor_resource:
     num_npus: 8
