@@ -47,9 +47,10 @@ class GRPOActorLossFunc(BaseLossFunc):
         :return: 损失值和统计信息。
         """
         # compute log probs
-        log_probs, entropy = super().compute_log_probs(output=output, batch=batch, update=True)
         if forward_only:
+            log_probs = super().compute_log_probs(output=output, batch=batch)
             return log_probs
+        log_probs, entropy = super().compute_log_probs(output=output, batch=batch, update=True)
 
         response_mask, old_log_prob, advantages, ref_log_prob = self._get_policy_loss_input(batch=batch)
         # compute policy loss
