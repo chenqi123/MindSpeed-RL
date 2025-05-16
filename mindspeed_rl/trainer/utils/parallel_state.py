@@ -1,5 +1,6 @@
 # Copyright (c) 2025, HUAWEI CORPORATION. All rights reserved.
-
+import torch
+from mindspeed_rl.models.rollout.vllm_adapter.vllm_parallel_state import get_vllm_tp_group_ranks
 
 def get_pipeline_model_parallel_rank(mpu, use_vllm=False):
     if use_vllm:
@@ -70,3 +71,19 @@ def get_model_parallel_group(mpu, use_vllm=False):
             return vpu.get_model_parallel_group()
     else:
         return mpu.get_model_parallel_group()
+
+
+def get_data_parallel_rank(mpu, use_vllm=False):
+    if use_vllm:
+        from vllm.distributed import parallel_state as vpu
+
+        get_rollout_data_parallel_rank = torch.distributed.get_rank()
+        vllm_dp_groups = get_vllm_tp_group_ranks()
+        if vllm_dp_groups is None:
+            raise ValueError("vllm dp groups is None")
+        for index, dp_group in enumerate(vllm_dp_groups):
+            if get_rollout_data_parallel_rank in dp_group:
+                current_dp_rank = index
+        return current_dp_rank
+    else:
+        return mpu.get_data_parallel_rank()

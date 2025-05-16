@@ -31,6 +31,7 @@ from mindspeed_rl.trainer.utils.parallel_state import (
 from mindspeed_rl.utils.compute import set_parallel_state, set_vocab_parallel
 from mindspeed_rl.utils.utils import get_current_dp_range_indexes
 from mindspeed_rl.trainer.utils.transfer_dock import pack_experience_columns, unpack_pad_experience
+import time
 
 logger = Loggers("base_worker")
 
@@ -216,7 +217,7 @@ class BaseWorker(BaseRayWorker, ABC):
     def dispatch_transfer_dock_data(self, experience_consumer_stage,
                                     experience_columns, experience_count, tp_size=1,
                                     use_vllm=False, indexes=None,
-                                    get_n_samples=True):
+                                    get_n_samples=True, get_core_transfer_time = False):
         pad_id = self.tokenizer.pad if self.tokenizer.pad else self.tokenizer.eod
 
         batch_data = {}
@@ -225,9 +226,11 @@ class BaseWorker(BaseRayWorker, ABC):
         # in case of rank0 get_experience before other ranks judge td.all_consumed
         if get_tensor_model_parallel_rank(self.parallel_state, use_vllm) == 0 and \
                 get_pipeline_model_parallel_rank(self.parallel_state, use_vllm) == 0:
+            begin_time = time.time()
             batch_data, index = ray.get(self.td.get_experience.remote(experience_consumer_stage, experience_columns,
                                                                       experience_count, indexes=indexes,
                                                                       get_n_samples=get_n_samples))  # cpu数据
+            end_time = time.time()
             if not index:  # 判断是否取出数据，未取出数据为-1
                 index = [-1] * experience_count
 
@@ -246,7 +249,10 @@ class BaseWorker(BaseRayWorker, ABC):
         )
 
         if index[0].item() == -1:
-            return None, None
+            if get_core_transfer_time:
+                return None, None, None
+            else:
+                None, None
 
         if get_tensor_model_parallel_rank(self.parallel_state, use_vllm) == 0 and \
                 get_pipeline_model_parallel_rank(self.parallel_state, use_vllm) == 0:
@@ -326,9 +332,15 @@ class BaseWorker(BaseRayWorker, ABC):
 
         if batch_data:
             padded_batch_data = unpack_pad_experience(batch_data, batch_data_length, pad_id, tp_size)
-            return padded_batch_data, index_without_pad
+            if get_core_transfer_time:
+                return padded_batch_data, index_without_pad, round(end_time-begin_time, 4)
+            else:
+                return padded_batch_data, index_without_pad
         else:
-            return {}, []
+            if get_core_transfer_time:
+                return {}, [], 0
+            else:
+                return {}, []
 
     def collect_transfer_dock_data(self, output, index, use_vllm=False):
         if is_pipeline_last_stage(self.parallel_state, use_vllm) and get_tensor_model_parallel_rank(self.parallel_state,
