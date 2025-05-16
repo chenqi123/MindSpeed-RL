@@ -25,6 +25,18 @@ from mindspeed_rl.utils.compute import get_parallel_state
 from mindspeed_rl.trainer.utils.parallel_state import is_pipeline_last_stage, get_tensor_model_parallel_rank
 
 
+from mindspeed_rl.trainer.utils.parallel_state import (
+    get_pipeline_model_parallel_rank,
+    get_pipeline_model_parallel_src_rank,
+    get_pipeline_model_parallel_group,
+    is_pipeline_last_stage,
+    get_tensor_model_parallel_group,
+    get_tensor_model_parallel_rank,
+    get_tensor_model_parallel_src_rank,
+    get_model_parallel_group,
+    get_data_parallel_rank
+)
+
 class ActorHybridWorkerBase(BaseWorker):
     """
     ActorHybridWorker class. This class implements the hybrid worker logic for training and inference.
@@ -138,13 +150,27 @@ class ActorHybridWorkerBase(BaseWorker):
         start_time_defined = False
         count = 0
         while self.all_consumed(experience_consumer_stage, sorted_indexes) > 0:
-            batch_data, index = self.dispatch_transfer_dock_data(experience_consumer_stage,
-                                                                 experience_columns,
-                                                                 experience_count,
-                                                                 self.megatron_config.tensor_model_parallel_size,
-                                                                 indexes=sorted_indexes.pop(
-                                                                     0) if self.rl_config.guarantee_order else None,
-                                                                 get_n_samples=False)
+            if get_tensor_model_parallel_rank(self.parallel_state,use_vllm=True) == 0 and get_pipeline_model_parallel_rank(self.parallel_state, use_vllm=True) == 0:
+                begin_time = time.time()
+
+                batch_data, index, core_transfer_time = self.dispatch_transfer_dock_data(experience_consumer_stage,
+                                                                     experience_columns,
+                                                                     experience_count,
+                                                                     self.megatron_config.tensor_model_parallel_size,
+                                                                     indexes=sorted_indexes.pop(
+                                                                         0) if self.rl_config.guarantee_order else None,
+                                                                     get_n_samples=False, get_core_transfer_time=True)
+                end_time = time.time()
+                dp_rank = get_data_parallel_rank(self.parallel_state, use_vllm=False)
+                print(f"TRANSFERDOCK_DEBUG_INFO: Time for dispatch_transfer_dock_data in actor update @DP{dp_rank} is {round((end_time - begin_time), 4)}; The core data transfer time is {core_transfer_time}")
+            else:
+                batch_data, index = self.dispatch_transfer_dock_data(experience_consumer_stage,
+                                                                     experience_columns,
+                                                                     experience_count,
+                                                                     self.megatron_config.tensor_model_parallel_size,
+                                                                     indexes=sorted_indexes.pop(
+                                                                         0) if self.rl_config.guarantee_order else None,
+                                                                     get_n_samples=False)
             if not start_time_defined:
                 start_time = time.time()
                 start_time_defined = True
@@ -236,7 +262,16 @@ class ActorHybridWorkerBase(BaseWorker):
                     'input_ids': input_ids_list,
                     'response_length': responses_length
                 }
-                self.collect_transfer_dock_data(outputs, index, use_vllm=True)
+
+                if get_tensor_model_parallel_rank(self.parallel_state, use_vllm=True) == 0 and get_pipeline_model_parallel_rank(self.parallel_state, use_vllm=True) == 0:
+                    begin_time = time.time()
+                    self.collect_transfer_dock_data(outputs, index, use_vllm=True)
+                    end_time = time.time()
+                    #dp_rank = self.get_vllm_dp_rank()
+                    dp_rank = get_data_parallel_rank(self.parallel_state, use_vllm=True)
+                    print(f"TRANSFERDOCK_DEBUG_INFO: Time for collect_transfer_dock_data in generate_sequence @DP{dp_rank} is {round((end_time-begin_time), 4)}")
+                else:
+                    self.collect_transfer_dock_data(outputs, index, use_vllm=False)
                 end_time = time.time()
                 ray.get(
                         self.td.update_metrics.remote(
@@ -269,7 +304,21 @@ class ActorHybridWorkerBase(BaseWorker):
 
         start_time_defined = False
         while self.all_consumed(experience_consumer_stage, sorted_indexes) > 0:
-            batch_data, index = self.dispatch_transfer_dock_data(experience_consumer_stage,
+
+            if get_tensor_model_parallel_rank(self.parallel_state,use_vllm=True) == 0 and get_pipeline_model_parallel_rank(self.parallel_state, use_vllm=True) == 0:
+                begin_time = time.time()
+                batch_data, index, core_transfer_time = self.dispatch_transfer_dock_data(experience_consumer_stage,
+                                                                 experience_columns,
+                                                                 experience_count,
+                                                                 tp_size=self.megatron_config.tensor_model_parallel_size,
+                                                                 indexes=sorted_indexes.pop(
+                                                                     0) if self.rl_config.guarantee_order else None,
+                                                                 get_n_samples=False, get_core_transfer_time=True)
+                end_time = time.time()
+                dp_rank = get_data_parallel_rank(self.parallel_state, use_vllm=False)
+                print(f"TRANSFERDOCK_DEBUG_INFO: Time for dispatch_transfer_dock_data in actor compute_log_prob @DP{dp_rank} is {round((end_time - begin_time), 4)}; The core data transfer time is {core_transfer_time}")
+            else:
+                batch_data, index = self.dispatch_transfer_dock_data(experience_consumer_stage,
                                                                  experience_columns,
                                                                  experience_count,
                                                                  tp_size=self.megatron_config.tensor_model_parallel_size,
