@@ -89,7 +89,8 @@ class IntegratedWorker(ActorHybridWorkerBase, ReferenceWorkerBase, RewardWorkerB
             generate_config=self.generate_config,
             stage=self.megatron_config.stage,
             forward_backward_func=self.forward_backward_func,
-            micro_batch_size=self.megatron_config.micro_batch_size
+            micro_batch_size=self.megatron_config.micro_batch_size,
+            use_remove_padding=self.rl_config.use_remove_padding
         )
 
     def compute_ref_log_prob(self):
