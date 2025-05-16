@@ -96,11 +96,9 @@ class ActorHybridWorkerBase(BaseWorker):
             clip_ratio=self.rl_config.clip_ratio,
             micro_batch_size=self.megatron_config.micro_batch_size
         )
-        self.empty_cache()
 
     def init_transfer_dock(self, td):
         self.td = td
-        self.empty_cache()
 
     def get_iteration(self):
         return self.args.iteration

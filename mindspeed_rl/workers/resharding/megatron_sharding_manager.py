@@ -38,8 +38,8 @@ class MegatronOffLoader:
 
     def offload_grad(self):
         for model in self.model:
-            for buffer in chain(model.buffers, model.expert_parallel_buffers):
-                self.swap_tensors_to_host(buffer.grad_data, copy_data=False)
+            self.swap_tensors_to_host(
+                [buffer.grad_data for buffer in chain(model.buffers, model.expert_parallel_buffers)], copy_data=False)
 
     def onload_grad(self):
         for model in self.model:
@@ -49,13 +49,13 @@ class MegatronOffLoader:
     def offload_optimizer(self):
         for param_group in self.optimizer.optimizer.param_groups:
             for param in param_group['params']:
-                param.data = param.data.to("cpu", non_blocking=False)
+                param.data = param.data.to("cpu", non_blocking=True)
         self.optimizer.optimizer.state = self._move_to_device(self.optimizer.optimizer.state, "cpu")
 
     def onload_optimizer(self):
         for param_group in self.optimizer.optimizer.param_groups:
             for param in param_group['params']:
-                param.data = param.data.to(torch.cuda.current_device(), non_blocking=False)
+                param.data = param.data.to(torch.cuda.current_device(), non_blocking=True)
         self.optimizer.optimizer.state = self._move_to_device(self.optimizer.optimizer.state,
                                                               torch.cuda.current_device())
 
@@ -66,18 +66,19 @@ class MegatronOffLoader:
         elif isinstance(data, dict):
             return {key: self._move_to_device(value, device) for key, value in data.items()}
         elif isinstance(data, torch.Tensor):
-            return data.to(device, non_blocking=False)
+            return data.to(device, non_blocking=True)
         else:
             return data
 
     def offload_param(self):
         if self.wrap_with_ddp:
             for model in self.model:
-                for buffer in chain(model.buffers, model.expert_parallel_buffers):
-                    self.swap_tensors_to_host(buffer.param_data)
+                self.swap_tensors_to_host(
+                    [buffer.param_data for buffer in chain(model.buffers, model.expert_parallel_buffers)])
         else:
             for item in self.model:
-                item.to('cpu')
+                item.to('cpu', non_blocking=True)
+            torch.cuda.synchronize()
 
     def onload_param(self):
         if self.wrap_with_ddp:
@@ -86,23 +87,31 @@ class MegatronOffLoader:
                     self.swap_tensors_to_device(buffer.param_data)
         else:
             for item in self.model:
-                item.to(torch.cuda.current_device())
+                item.to(torch.cuda.current_device(), non_blocking=True)
 
-    def swap_tensors_to_host(self, tensor, copy_data=True):
-        if tensor not in self.tensor_to_cpu_states_map:
-            self.tensor_to_cpu_states_map[tensor] = torch.empty_like(tensor, device='cpu')
-        if tensor.storage().size() != 0:
-            if copy_data:
-                cpu_state = self.tensor_to_cpu_states_map[tensor]
-                cpu_state.copy_(tensor, non_blocking=False)
-            tensor.storage().resize_(0)
+    def swap_tensors_to_host(self, tensor_list, copy_data=True):
+        tensors_for_clear = []
+        for tensor in tensor_list:
+            if tensor not in self.tensor_to_cpu_states_map:
+                self.tensor_to_cpu_states_map[tensor] = torch.empty_like(tensor, device='cpu')
+            if tensor.storage().size() != 0:
+                if copy_data:
+                    cpu_state = self.tensor_to_cpu_states_map[tensor]
+                    cpu_state.copy_(tensor, non_blocking=True)
+                    tensors_for_clear.append(tensor)
+                if not copy_data:
+                    tensor.storage().resize_(0)
+        if copy_data:
+            torch.cuda.synchronize()
+            for tensor_for_clear in tensors_for_clear:
+                tensor_for_clear.storage().resize_(0)
 
     def swap_tensors_to_device(self, tensor, copy_data=True):
         if tensor.storage().size() == 0:
             cpu_state = self.tensor_to_cpu_states_map[tensor]
             tensor.storage().resize_(cpu_state.storage().size())
             if copy_data:
-                tensor.copy_(cpu_state, non_blocking=False)
+                tensor.copy_(cpu_state, non_blocking=True)
 
 
 class MegatronShardingManager:
@@ -189,12 +198,14 @@ class MegatronShardingManager:
 
         Process:
             1. onload training param if needed
-            2. onload inference param
-            3. do resharding
-            4. offload training param
+            2. cuda device synchronize
+            3. onload inference param
+            4. do resharding
+            5. offload training param
         """
         if self.train_param_offload:
             self.megatron_offloader.onload_param()
+            torch.cuda.synchronize()
 
         self.onload_infer_params()
 
@@ -229,9 +240,11 @@ class MegatronShardingManager:
 
         Process:
             1. onload training param
+            2. cuda device synchronize
         """
         if self.train_param_offload:
             self.megatron_offloader.onload_param()
+            torch.cuda.synchronize()
 
     def enter_train_mode(self):
         """
@@ -244,11 +257,14 @@ class MegatronShardingManager:
         Process:
             1. onload training optimizer
             2. onload training grad
+            3. cuda device synchronize
         """
         if self.optimizer_offload:
             self.megatron_offloader.onload_optimizer()
         if self.grad_offload:
             self.megatron_offloader.onload_grad()
+        if self.optimizer_offload or self.grad_offload:
+            torch.cuda.synchronize()
 
     def exit_train_mode(self):
         """
