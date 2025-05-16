@@ -49,11 +49,12 @@ def compute_log_probs(
     log_probs = -vocab_parallel_cross_entropy(vocab_parallel_logits=logits, target=labels)
     return log_probs
 
+
 class _VocabParallelEntropy(torch.autograd.Function):
     @staticmethod
     def forward(ctx, vocab_parallel_logits: torch.Tensor) -> torch.Tensor:
         mpu = get_parallel_state()
-        @torch.compile(dynamic=True)
+
         def mul_reduce(a, b):
             return (a * b).sum(dim=-1, keepdim=True)
 
@@ -81,6 +82,7 @@ class _VocabParallelEntropy(torch.autograd.Function):
         vocab_parallel_logits.add_(sum_softmax_times_logits)
         softmax_logits.mul_(-1)
         return softmax_logits
+
 
 def vocab_parallel_entropy(vocab_parallel_logits: torch.Tensor) -> torch.Tensor:
     """Compute entropy when the logits are sharded in tp ranks

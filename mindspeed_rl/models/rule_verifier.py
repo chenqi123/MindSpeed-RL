@@ -63,7 +63,7 @@ class GlobalProcessPool:
                 with self._lock:
                     self._initialize_executor()
             return self.executor.submit(fn, *args, **kwargs)
-        except (Exception, RuntimeError) as e:
+        except Exception as e:
             self.logger.warning(f"Process pool broken, recreating: {str(e)}")
             with self._lock:
                 self._initialize_executor()
@@ -165,8 +165,6 @@ def verifier(responses, data, config, **kwargs):
 
 
 def base_acc_worker(sequence, answer, timeout=False):
-    import time
-    time.sleep(1000)
     format_correct = _validate_response_structure(sequence)
     ext_answer = extract_answer(pred_str=sequence, data_name="math")
     box_match = 0.0
@@ -285,6 +283,7 @@ def _validate_response_structure(processed_str: str) -> bool:
 
     return validation_passed
 
+
 def strict_format_worker(sequence, timeout=False):
     box_match = -0.5
     format_correct = _validate_response_structure(sequence)
@@ -326,6 +325,7 @@ def strict_format_reward(sequences, *args, **kwargs):
         scores.append(reward)
 
     return scores
+
 
 def format_reward(sequences, *args, **kwargs):
     """
