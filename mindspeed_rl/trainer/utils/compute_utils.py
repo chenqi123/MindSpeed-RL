@@ -255,3 +255,8 @@ def compute_grpo_data_metrics(
                 "prompt_length/min": torch.min(prompt_length).detach().item(),
             }
             return metrics
+
+def compute_ppo_data_metrics(
+        td, experience_count, tokenizer, global_batch_size, guarantee_order
+):
+    pass
