@@ -26,6 +26,7 @@ from mindspeed_rl.config_cls.rl_config import RLConfig
 from mindspeed_rl.config_cls.generate_config import GenerateConfig
 from mindspeed_rl.datasets.prompt_dataset import PromptDataset
 from mindspeed_rl.datasets.dataloader import PromptDataLoader
+from mindspeed_rl.workers.rule_reward import RuleReward
 from mindspeed_rl.trainer.ppo_trainer import RayPPOTrainer
 from mindspeed_rl.workers.scheduler.launcher import RayActorGroup
 from mindspeed_rl.workers.actor_hybrid_worker import ActorHybridWorker
@@ -66,19 +67,6 @@ def train(config):
         actor_worker = integrated_worker
         reference_worker = integrated_worker
 
-        reward_worker = RayActorGroup(
-            worker=RewardWorker,
-            placement_group=None,
-            megatron_config=reward_config,
-            rl_config=rl_config,
-            model_provider=rm_model_provider,
-            tokenizer=tokenizer,
-            initialize_func=initialize_megatron,
-            get_megatron_module=get_megatron_module,
-            global_batch_size=actor_config.global_batch_size * rl_config.n_samples_per_prompt
-        ).initialize()
-        reward_list.append(reward_worker)
-
         critic_worker = RayActorGroup(
             worker=CriticWorker,
             placement_group=None,
@@ -117,18 +105,19 @@ def train(config):
             global_batch_size=actor_config.global_batch_size * rl_config.n_samples_per_prompt
         ).initialize()
 
-        reward_worker = RayActorGroup(
-            worker=RewardWorker,
-            placement_group=None,
-            megatron_config=reward_config,
-            rl_config=rl_config,
-            model_provider=rm_model_provider,
-            tokenizer=tokenizer,
-            initialize_func=initialize_megatron,
-            get_megatron_module=get_megatron_module,
-            global_batch_size=actor_config.global_batch_size * rl_config.n_samples_per_prompt
-        ).initialize()
-        reward_list.append(reward_worker)
+        if rl_config.reward_resource:
+            reward_worker = RayActorGroup(
+                worker=RewardWorker,
+                placement_group=None,
+                megatron_config=reward_config,
+                rl_config=rl_config,
+                model_provider=rm_model_provider,
+                tokenizer=tokenizer,
+                initialize_func=initialize_megatron,
+                get_megatron_module=get_megatron_module,
+                global_batch_size=actor_config.global_batch_size * rl_config.n_samples_per_prompt
+            ).initialize()
+            reward_list.append(reward_worker)
 
         critic_worker = RayActorGroup(
             worker=CriticWorker,
@@ -141,6 +130,24 @@ def train(config):
             get_megatron_module=get_megatron_module,
             global_batch_size=actor_config.global_batch_size * rl_config.n_samples_per_prompt
         ).initialize()
+
+    def get_node_nums():
+        nodes = ray.nodes()
+        return len([node for node in nodes if node.get("Alive", False)])
+
+    rule_reward_num_process = get_node_nums()
+    if rl_config.rule_reward:
+        pg = placement_group(
+            [{"CPU": rl_config.num_cpus_for_local_task} for _ in range(rule_reward_num_process)],
+            strategy='SPREAD'
+        )
+
+        ray.get(pg.ready())
+
+        for i in range(rule_reward_num_process):
+            rule_reward = RuleReward.options(placement_group=pg, placement_group_bundle_index=i).remote()
+            rule_reward.initialize.remote(reward_config, rl_config, tokenizer)
+            reward_list.append(rule_reward)
 
     train_ds, _, _ = build_train_valid_test_datasets(
         data_prefix=[actor_config.data_path, ],
@@ -220,7 +227,7 @@ def parse_training_config(config: Dict):
                                        config.get('model'))
 
     # TODO 待添加critic相关参数
-    critic_config = MegatronConfig({**config.get("megatron_training"), **config.get("actor_config")},
+    critic_config = MegatronConfig({**config.get("megatron_training"), **config.get("critic_config")},
                                   config.get('model'))
     generate_config = GenerateConfig(config.get("generate_config"))
 

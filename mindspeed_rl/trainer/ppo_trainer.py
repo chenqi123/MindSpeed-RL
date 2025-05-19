@@ -147,8 +147,8 @@ class RayPPOTrainer(RayBaseTrainer):
                     else:
                         rule_reward.append(reward_worker.compute_rm_score.remote())
 
-                # compute advantages, executed on the driver process
-                self.compute_advantage(blocking=False, guarantee_order=self.guarantee_order)
+                # compute critic values
+                self.critic_worker.compute_values(blocking=self.blocking)
 
                 # compute reference log_prob
                 self.ref_worker.compute_ref_log_prob(blocking=self.blocking)
@@ -157,18 +157,21 @@ class RayPPOTrainer(RayBaseTrainer):
                 if not self.skip_actor_log_prob:
                     self.actor_worker.compute_log_prob(blocking=self.blocking)
 
-                # compute critic values
-                self.critic_worker.compute_values(blocking=self.blocking)
-
                 self.actor_worker.wait_all_ref_objs_run_over()
+
+                self.critic_worker.wait_all_ref_objs_run_over()
 
                 self.ref_worker.wait_all_ref_objs_run_over()
                 for reward in self.reward_list:
                     if hasattr(reward, 'wait_all_ref_objs_run_over'):
                         reward.wait_all_ref_objs_run_over()
 
+                apply_kl_penalty(kl_ctrl=self.kl_ctrl)
+
+                # compute advantages, executed on the driver process
+                self.compute_advantage(blocking=False, guarantee_order=self.guarantee_order)
                 # update critic
-                self.critic_worker.update_critic()
+                self.critic_worker.update_critic(blocking=self.blocking)
                 # update actor
                 self.actor_worker.update(self.kl_ctrl, self.skip_actor_log_prob)
 
