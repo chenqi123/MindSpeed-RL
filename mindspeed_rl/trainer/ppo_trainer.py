@@ -12,7 +12,7 @@ from mindspeed_rl.utils.tokenizer import BaseTokenizer
 from mindspeed_rl.workers.rule_reward import RuleReward
 from mindspeed_rl.trainer.base import RayBaseTrainer
 from mindspeed_rl.trainer.utils.transfer_dock import PPOTransferDock
-from mindspeed_rl.trainer.utils.compute_utils import compute_advantage, compute_ppo_data_metrics
+from mindspeed_rl.trainer.utils.compute_utils import compute_advantage, compute_ppo_data_metrics, apply_kl_penalty
 from mindspeed_rl.workers.scheduler.launcher import RayActorGroup
 from mindspeed_rl.utils.loggers import Loggers
 from mindspeed_rl.utils.metrics import Metric
@@ -166,7 +166,7 @@ class RayPPOTrainer(RayBaseTrainer):
                     if hasattr(reward, 'wait_all_ref_objs_run_over'):
                         reward.wait_all_ref_objs_run_over()
 
-                apply_kl_penalty(kl_ctrl=self.kl_ctrl)
+                self.apply_kl_penalty()
 
                 # compute advantages, executed on the driver process
                 self.compute_advantage(blocking=False, guarantee_order=self.guarantee_order)
@@ -233,6 +233,37 @@ class RayPPOTrainer(RayBaseTrainer):
             self.transfer_dock.update_metrics.remote(
                 "end_time/end_adv_time",
                 value=[round(end_adv_time, 4)],
+                cumulate=True
+            )
+        )
+
+    def apply_kl_penalty(self, blocking=False, guarantee_order=False):
+        experience_count = self.micro_batch_size
+
+        start_kl_time = time.time()
+        apply_kl_penalty_ref = apply_kl_penalty.options(num_cpus=self.num_cpus_for_local_task).remote(
+            td=self.transfer_dock,
+            experience_count = experience_count,
+            tokenizer = self.tokenizer,
+            global_batch_size = self.global_batch_size * self.n_samples_per_prompt,
+            guarantee_order = guarantee_order,
+            kl_ctrl=self.kl_ctrl,
+            penalty=self.kl_penalty,
+        )
+        if blocking:
+            ray.get(apply_kl_penalty_ref)
+        end_kl_time = time.time()
+        ray.get(
+            self.transfer_dock.update_metrics.remote(
+                "timing/kl",
+                value=[round(end_kl_time, 4), round(start_kl_time, 4)],
+                cumulate=True
+            )
+        )
+        ray.get(
+            self.transfer_dock.update_metrics.remote(
+                "end_time/end_kl_time",
+                value=[round(end_kl_time, 4)],
                 cumulate=True
             )
         )

@@ -920,6 +920,7 @@ class PPOTransferDock(TransferDock):
             "ref_log_prob",
             "advantages",
             "returns",
+            'values',
         ]
         self.experience_consumers = [
             "trainer",
@@ -931,6 +932,8 @@ class PPOTransferDock(TransferDock):
             "rule_reward",
             "reward_scores",
             "grpo_metrics",
+            "compute_kl",
+            "critic_train",
         ]
         if addition_columns:
             for column in addition_columns:
