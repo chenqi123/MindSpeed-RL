@@ -9,6 +9,7 @@ from mindspeed_rl.utils.loggers import Loggers
 from mindspeed_rl.utils.math_eval_toolkit.grader import math_equal
 from mindspeed_rl.utils.math_eval_toolkit.parser import extract_answer
 from mindspeed_rl.utils.kwai import compute_score as kwai_score
+from mindspeed_rl.utils.utils import mstx_timer_decorator
 
 logger = Loggers("Rule verify")
 
@@ -71,6 +72,7 @@ def _validate_response_structure(processed_str: str) -> bool:
     return validation_passed
 
 
+@mstx_timer_decorator
 def compute_verifier_score(batch, megatron_config, rl_config, tokenizer, ignore_token=-100):
     start_time = time.time()
     question = batch["prompts"]
