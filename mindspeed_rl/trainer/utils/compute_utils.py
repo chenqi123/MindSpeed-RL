@@ -100,7 +100,7 @@ def compute_gae_advantage_return(
     return advantages, returns
 
 
-def compute_group_norm_advantage_return(token_level_rewards: torch.Tensor, eos_mask: torch.Tensor):
+def compute_group_norm_advantage_return(token_level_rewards: torch.Tensor, eos_mask: torch.Tensor, response_length: torch.Tensor, n_sample_per_prompt):
     """
     Compute advantage
 
@@ -116,7 +116,10 @@ def compute_group_norm_advantage_return(token_level_rewards: torch.Tensor, eos_m
         Returns: `(torch.Tensor)`
             shape: (bs, response_length)
     """
-    new_token_level_rewards = token_level_rewards.repeat(1, eos_mask.shape[1])
+    scores = token_level_rewards.reshape(-1, n_sample_per_prompt)
+    scores = (scores - scores.mean(dim=1, keepdim=True)) / (scores.std(dim=1, keepdim=True) + 1e-8)
+    scores = scores.reshape(response_length.shape)
+    new_token_level_rewards = scores.repeat(1, eos_mask.shape[1])
     new_token_level_rewards = new_token_level_rewards * eos_mask
     advantages = deepcopy(new_token_level_rewards)
     returns = deepcopy(advantages)
@@ -125,7 +128,7 @@ def compute_group_norm_advantage_return(token_level_rewards: torch.Tensor, eos_m
 
 
 @ray.remote
-def compute_advantage(td, gamma, lam, adv_estimator, experience_count, tokenizer, global_batch_size, guarantee_order):
+def compute_advantage(td, gamma, lam, adv_estimator, experience_count, tokenizer, global_batch_size, guarantee_order, n_sample_per_prompt):
     """
     Compute the advantage function based on different adv_estimator
 
@@ -158,7 +161,7 @@ def compute_advantage(td, gamma, lam, adv_estimator, experience_count, tokenizer
             batch_data = pad_experience(batch_data, pad_token_id) # multiple, tp_size
             response_mask = generate_mask(batch_data["responses"], batch_data["response_length"])
             token_level_rewards = batch_data["token_level_rewards"]
-
+            response_length = batch_data["response_length"]
             if adv_estimator == "gae":
                 values = batch_data["values"]
                 advantages, returns = compute_gae_advantage_return(
@@ -166,7 +169,7 @@ def compute_advantage(td, gamma, lam, adv_estimator, experience_count, tokenizer
                 )
             elif adv_estimator == "group_norm":
                 advantages, returns = compute_group_norm_advantage_return(
-                    token_level_rewards=token_level_rewards, eos_mask=response_mask
+                    token_level_rewards=token_level_rewards, eos_mask=response_mask, response_length=response_length, n_sample_per_prompt=n_sample_per_prompt
                 )
             else:
                 raise NotImplementedError
@@ -255,8 +258,3 @@ def compute_grpo_data_metrics(
                 "prompt_length/min": torch.min(prompt_length).detach().item(),
             }
             return metrics
-
-def compute_ppo_data_metrics(
-        td, experience_count, tokenizer, global_batch_size, guarantee_order
-):
-    pass

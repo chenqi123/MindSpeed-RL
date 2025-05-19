@@ -204,7 +204,8 @@ class RayGRPOTrainer(RayBaseTrainer):
             experience_count=experience_count,
             tokenizer=self.tokenizer,
             global_batch_size=self.global_batch_size * self.n_samples_per_prompt,
-            guarantee_order=guarantee_order
+            guarantee_order=guarantee_order,
+            n_sample_per_prompt=self.actor_worker.rl_config.n_samples_per_prompt
         )
         if blocking:
             ray.get(compute_advantage_ref)

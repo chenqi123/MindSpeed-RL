@@ -55,6 +55,5 @@ class Critic(BaseTrainingEngine):
 
     def compute_values(self, data: Dict):
         return super().forward(data)
-
-    def update_critic(self, data: Dict) -> Dict[str, torch.Tensor]:
+    def update_critic(self, data: Dict) -> Tensor:
         return super().update(data)
