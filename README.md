@@ -4,15 +4,7 @@
 
 MindSpeed-RL是基于昇腾生态的强化学习加速框架，旨在为华为 [昇腾芯片](https://www.hiascend.com/) 生态合作伙伴提供端到端的RL训推解决方案，支持超大昇腾集群训推共卡/分离部署、多模型异步流水调度、训推异构切分通信等核心加速能力
 
-## NEWS !!! 📣📣📣
 
-🚀🚀🚀**DeepSeek-R1** 系列功能逐步上线！！🚀🚀🚀
-
-- **[DeepSeek-R1-ZERO Qwen-7B](./docs/solutions/r1_zero_qwen25_7b.md)** 😊
-
-- **[DeepSeek-R1-ZERO Qwen-32B](./docs/solutions/r1_zero_qwen25_32b.md)** 😊
-
----
 
 ## 安装教程
 
@@ -81,26 +73,8 @@ MindSpeed-RL是基于昇腾生态的强化学习加速框架，旨在为华为 [
   </thead>
   <tbody>
     <tr>
-      <td>指令微调</td>
-      <td> <a href="./docs/algorithms/supervised_finetune.md">Doc</a></td>
-      <td  rowspan="1">
-        <a href="examples/sft/sft_qwen25_7b.sh">Qwen2.5-7B</a> <br>
-        <a href="examples/sft/sft_qwen25_32b.sh">Qwen2.5-32B</a> <br>
-      </td>
-      <td> Preview</td>
-    </tr>
-    <tr>
-      <td>结果奖励</td>
-      <td> <a href="docs/algorithms/orm.md">Doc</a> </td>
-      <td  rowspan="1">
-        <a href="examples/rm/orm_trainer_qwen25_7b.sh">Qwen2.5-7B</a> <br>
-        <a href="examples/rm/orm_trainer_qwen25_32b.sh">Qwen2.5-32B</a> <br>
-      </td>
-      <td> Preview</td>
-    </tr>
-    <tr>
       <td> GRPO</td>
-      <td> <a href="docs/algorithms/grpo.md">Doc</a> </td>
+      <td>  </td>
       <td  rowspan="1"> <a href="examples/grpo/grpo_trainer_qwen25_7b.sh">Qwen2.5-7B</a> </td>
       <td> Preview</td>
     </tr>
@@ -125,15 +99,15 @@ MindSpeed-RL是基于昇腾生态的强化学习加速框架，旨在为华为 [
   <tbody>
     <tr>
       <td>训推共卡</td>
-      <td>  <a href="docs/features/hybrid_actor.md">Doc</a> </td>
+      <td>   </td>
       <td  rowspan="1">GRPO</td>
       <td  rowspan="1">
         Qwen2.5-7B <br>
-        Qwen2.5-32B <br>
       </td>
       <td> Preview</td>
     </tr>
   </tbody>
+
 </table>
 注："Preview"发布状态表示预览非正式发布版本，"Released"发布状态表示正式发布版本 
 
@@ -156,15 +130,12 @@ MindSpeed-RL是基于昇腾生态的强化学习加速框架，旨在为华为 [
       <td  rowspan="1">GRPO</td>
       <td  rowspan="1">
         Qwen2.5-7B <br>
-        Qwen2.5-32B <br>
       </td>
       <td> Preview</td>
     </tr>
   </tbody>
 </table>
 注："Preview"发布状态表示预览非正式发布版本，"Released"发布状态表示正式发布版本 
-
-
 
 ## 版本维护策略
 
@@ -183,7 +154,12 @@ MindSpeed-RL已发布版本维护策略：
 
 | **MindSpeed-RL版本** | **对应标签** | **维护策略** | **当前状态** | **发布时间**  | **后续状态** | **EOL日期** |
 |--------------------| ------------ |----------|----------|-----------|----------|-----------|
-| 0.0.1              | \            | 预览版本     | 待发布      | 2025/3/30 | \        | 2024/9/30 |
+| 2.0.0              | \            | 预览版本     |  预览      |   \  | \        | 2025/9/30 |
+
+
+## 安全声明
+详细[安全声明](./SECURITYNOTE.md)
+
 
 ## 致谢
 

@@ -13,6 +13,7 @@ import hydra
 import ray
 import torch
 import yaml
+from ray.util import placement_group
 
 from mindspeed_rl.config_cls.validate_config import validate_rl_args
 from mindspeed_rl.utils import get_tokenizer
@@ -31,6 +32,7 @@ from mindspeed_rl.workers.scheduler.launcher import RayActorGroup
 from mindspeed_rl.workers.actor_hybrid_worker import ActorHybridWorker
 from mindspeed_rl.workers.reference_woker import ReferenceWorker
 from mindspeed_rl.workers.reward_woker import RewardWorker
+from mindspeed_rl.workers.integrated_worker import IntegratedWorker
 
 cur_file_dir = Path(__file__).absolute().parent.parent
 logger = Loggers("grpo_train")
@@ -45,52 +47,83 @@ def train(config):
 
     logger.info('start async initializing ray actor groups')
 
-    actor_worker = RayActorGroup(
-        worker=ActorHybridWorker,
-        placement_group=None,
-        megatron_config=actor_config,
-        rl_config=rl_config,
-        generate_config=generate_config,
-        model_provider=gpt_model_provider,
-        tokenizer=tokenizer,
-        initialize_func=initialize_megatron,
-        get_megatron_module=get_megatron_module,
-        global_batch_size=actor_config.global_batch_size * rl_config.n_samples_per_prompt
-    ).initialize()
-
-    reference_worker = RayActorGroup(
-        worker=ReferenceWorker,
-        placement_group=None,
-        megatron_config=ref_config,
-        rl_config=rl_config,
-        model_provider=gpt_model_provider,
-        tokenizer=tokenizer,
-        initialize_func=initialize_megatron,
-        get_megatron_module=get_megatron_module,
-        global_batch_size=actor_config.global_batch_size * rl_config.n_samples_per_prompt
-    ).initialize()
-
     reward_list = []
 
-    if rl_config.reward_resource:
-        reward_worker = RayActorGroup(
-            worker=RewardWorker,
+    if rl_config.use_integrated_worker:
+        integrated_worker = RayActorGroup(
+            worker=IntegratedWorker,
             placement_group=None,
-            megatron_config=reward_config,
+            megatron_config=actor_config,
             rl_config=rl_config,
-            model_provider=rm_model_provider,
+            generate_config=generate_config,
+            model_provider=gpt_model_provider,
             tokenizer=tokenizer,
             initialize_func=initialize_megatron,
             get_megatron_module=get_megatron_module,
             global_batch_size=actor_config.global_batch_size * rl_config.n_samples_per_prompt
         ).initialize()
 
-        reward_list.append(reward_worker)
+        actor_worker = integrated_worker
+        reference_worker = integrated_worker
 
+    else:
+        actor_worker = RayActorGroup(
+            worker=ActorHybridWorker,
+            placement_group=None,
+            megatron_config=actor_config,
+            rl_config=rl_config,
+            generate_config=generate_config,
+            model_provider=gpt_model_provider,
+            tokenizer=tokenizer,
+            initialize_func=initialize_megatron,
+            get_megatron_module=get_megatron_module,
+            global_batch_size=actor_config.global_batch_size * rl_config.n_samples_per_prompt
+        ).initialize()
+
+        reference_worker = RayActorGroup(
+            worker=ReferenceWorker,
+            placement_group=None,
+            megatron_config=ref_config,
+            rl_config=rl_config,
+            model_provider=gpt_model_provider,
+            tokenizer=tokenizer,
+            initialize_func=initialize_megatron,
+            get_megatron_module=get_megatron_module,
+            global_batch_size=actor_config.global_batch_size * rl_config.n_samples_per_prompt
+        ).initialize()
+
+        if rl_config.reward_resource:
+            reward_worker = RayActorGroup(
+                worker=RewardWorker,
+                placement_group=None,
+                megatron_config=reward_config,
+                rl_config=rl_config,
+                model_provider=rm_model_provider,
+                tokenizer=tokenizer,
+                initialize_func=initialize_megatron,
+                get_megatron_module=get_megatron_module,
+                global_batch_size=actor_config.global_batch_size * rl_config.n_samples_per_prompt
+            ).initialize()
+
+            reward_list.append(reward_worker)
+
+    def get_node_nums():
+        nodes = ray.nodes()
+        return len([node for node in nodes if node.get("Alive", False)])
+
+    rule_reward_num_process = get_node_nums()
     if rl_config.rule_reward:
-        rule_reward = RuleReward.options(num_cpus=rl_config.num_cpus_for_local_task).remote()
-        rule_reward.initialize.remote(reward_config, rl_config, tokenizer)
-        reward_list.append(rule_reward)
+        pg = placement_group(
+            [{"CPU": rl_config.num_cpus_for_local_task} for _ in range(rule_reward_num_process)],
+            strategy='SPREAD'
+        )
+
+        ray.get(pg.ready())
+
+        for i in range(rule_reward_num_process):
+            rule_reward = RuleReward.options(placement_group=pg, placement_group_bundle_index=i).remote()
+            rule_reward.initialize.remote(reward_config, rl_config, tokenizer)
+            reward_list.append(rule_reward)
 
     train_ds, _, _ = build_train_valid_test_datasets(
         data_prefix=[actor_config.data_path, ],
@@ -99,7 +132,6 @@ def train(config):
         train_valid_test_num_samples=[
             actor_config.train_iters * actor_config.global_batch_size, 0, 0
         ],
-        no_shuffle=actor_config.no_shuffle,
         seed=actor_config.seed,
         dataset_cls=PromptDataset,
         extra_param=actor_config
@@ -109,10 +141,15 @@ def train(config):
     actor_worker.wait_all_ref_objs_run_over()
 
     consumed_train_samples = actor_worker.get_consumed_train_samples()
+
     data_loader = PromptDataLoader(
-        train_ds, consumed_train_samples, actor_config.global_batch_size,
-        actor_config.num_workers, actor_config.seed, actor_config.dataset_additional_keys
+        train_ds, actor_config.global_batch_size,
+        actor_config.num_workers, actor_config.seed, actor_config.dataset_additional_keys,
+        actor_config.no_shuffle
     )
+    data_iters = iter(data_loader)
+    [next(data_iters) for _ in range(consumed_train_samples // actor_config.global_batch_size)]
+
     logger.info('after dataloader is built')
 
     reference_worker.wait_all_ref_objs_run_over()
@@ -126,13 +163,14 @@ def train(config):
         reward_list,
         tokenizer=tokenizer,
         global_batch_size=actor_config.global_batch_size,
+        micro_batch_size=rl_config.adv_dispatch_size,
         train_iters=actor_config.train_iters,
         save_interval=actor_config.save_interval,
         dataset_additional_keys=actor_config.dataset_additional_keys,
         **rl_config.dict()
     )
 
-    trainer.fit(data_loader)
+    trainer.fit(data_iters)
     logger.info("training process successfully!")
 
 
@@ -145,11 +183,25 @@ def parse_training_config(config: Dict):
     """
     actor_config = MegatronConfig({**config.get("megatron_training"), **config.get("actor_config")},
                                   config.get('model'))
-    ref_config = MegatronConfig({**config.get("megatron_training"), **config.get("ref_config")},
-                                config.get('model'))
-    reward_config = MegatronConfig({**config.get("megatron_training"), **config.get("reward_config")},
-                                   config.get('model'))
     rl_config = RLConfig(config.get("rl_config"))
+
+    if rl_config.use_integrated_worker:
+        if "ref_config" in config:
+            raise ValueError(
+                f"ref_config should not be set when use_integrated_worker mode is on.")
+        ref_config = actor_config
+
+        if "reward_config" in config:
+            raise ValueError(
+                f"reward_config should not be set when use_integrated_worker mode is on.")
+        reward_config = actor_config
+
+    else:
+        ref_config = MegatronConfig({**config.get("megatron_training"), **config.get("ref_config")},
+                                    config.get('model'))
+
+        reward_config = MegatronConfig({**config.get("megatron_training"), **config.get("reward_config")},
+                                       config.get('model'))
     generate_config = GenerateConfig(config.get("generate_config"))
 
     validate_rl_args(actor_config, ref_config, reward_config, rl_config, generate_config)
@@ -159,6 +211,7 @@ def parse_training_config(config: Dict):
 
 def get_megatron_module():
     from megatron.core import parallel_state
+    from megatron.core import DistributedDataParallel
     from megatron.core.optimizer import get_megatron_optimizer
     from megatron.training.checkpointing import load_checkpoint, save_checkpoint
     from megatron.training.training import get_optimizer_param_scheduler
@@ -169,6 +222,9 @@ def get_megatron_module():
     from megatron.training.training import get_model, unwrap_model
     from megatron.core.distributed.distributed_data_parallel_config import DistributedDataParallelConfig
     from megatron.core.tensor_parallel.cross_entropy import vocab_parallel_cross_entropy
+    from megatron.training.training import setup_model_and_optimizer
+    from megatron.core.enums import ModelType
+    from megatron.core.distributed import finalize_model_grads
 
     return {
         'parallel_state': parallel_state,
@@ -184,6 +240,10 @@ def get_megatron_module():
         'local_ddp': LocalDDP,
         'distributed_data_parallel_config': DistributedDataParallelConfig,
         'vocab_parallel_cross_entropy': vocab_parallel_cross_entropy,
+        'setup_model_and_optimizer': setup_model_and_optimizer,
+        'model_type': ModelType,
+        'distributed_data_parallel': DistributedDataParallel,
+        'finalize_model_grads': finalize_model_grads
     }
 
 

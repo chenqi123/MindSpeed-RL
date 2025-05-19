@@ -2,6 +2,7 @@
 
 import time
 from typing import Callable
+import logging as logger
 
 import ray
 import torch
@@ -17,8 +18,7 @@ from mindspeed_rl.utils.compute import get_parallel_state
 from mindspeed_rl.trainer.utils.parallel_state import is_pipeline_last_stage, get_tensor_model_parallel_rank
 
 
-@ray.remote(resources={"NPU": 0.3})
-class ReferenceWorker(BaseWorker):
+class ReferenceWorkerBase(BaseWorker):
     """
     ReferenceWorker class. This class implements the worker logic for reference model inference.
 
@@ -83,16 +83,23 @@ class ReferenceWorker(BaseWorker):
     def init_transfer_dock(self, td):
         self.td = td
 
-    def compute_log_prob(self):
+    def compute_ref_log_prob(self):
         experience_consumer_stage = 'ref_log_prob'
         experience_columns = ['input_ids', 'responses', 'response_length', 'prompt_length']
-        experience_count = self.rl_config.experience_count_ref // self.parallel_state.get_data_parallel_world_size()
+        experience_count = self.rl_config.ref_dispatch_size
+        sorted_indexes = self.get_dp_range_indexes(experience_count,
+                                                   use_vllm=False) if self.rl_config.guarantee_order else None
 
         start_time_defined = False
-        while self.all_consumed(experience_consumer_stage) > 0:
-            batch_data, index = self.dispatch_transfer_dock_data(experience_consumer_stage, experience_columns,
-                                                                  experience_count, self.rl_config.n_samples_per_prompt,
-                                                                  tp_size=self.megatron_config.tensor_model_parallel_size)
+        while self.all_consumed(experience_consumer_stage, sorted_indexes) > 0:
+            batch_data, index = self.dispatch_transfer_dock_data(experience_consumer_stage,
+                                                                 experience_columns,
+                                                                 experience_count,
+                                                                 tp_size=self.megatron_config.tensor_model_parallel_size,
+                                                                 indexes=sorted_indexes.pop(
+                                                                     0) if self.rl_config.guarantee_order else None,
+                                                                 get_n_samples=False)
+            
             if not start_time_defined:
                 start_time = time.time()
                 start_time_defined = True
@@ -112,7 +119,7 @@ class ReferenceWorker(BaseWorker):
                     log_probs = log_probs.to(torch.float32)
                     log_probs = truncate_rows(log_probs, batch['response_length'])
                     output = {'ref_log_prob': log_probs}
-                    self.collect_transfer_dock_data(output, index, self.rl_config.n_samples_per_prompt)
+                    self.collect_transfer_dock_data(output, index)
                     end_time = time.time()
                     ray.get(
                         self.td.update_metrics.remote(
@@ -127,8 +134,14 @@ class ReferenceWorker(BaseWorker):
             ref_end_time = time.time()
             ray.get(
                     self.td.update_metrics.remote(
-                        "end_time/reference", 
+                        "end_time/reference",
                         value=[round(ref_end_time, 4)]
                     )
             )
+        logger.info("finish compute ref log prob")
         self.empty_cache()
+
+
+@ray.remote(resources={"NPU": 0.3})
+class ReferenceWorker(ReferenceWorkerBase):
+    pass

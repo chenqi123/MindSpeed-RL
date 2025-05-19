@@ -17,6 +17,7 @@ from mindspeed_rl.utils.utils import (
     preprocess_packed_seqs,
     postprocess_packed_seqs
 )
+from mindspeed_rl.utils.compute import get_parallel_state
 
 
 class BaseTrainingEngine(ABC):
@@ -56,6 +57,7 @@ class BaseTrainingEngine(ABC):
             micro_batch_size: int = 1,
             use_remove_padding: bool = False,
             forward_backward_func: Callable = None,
+            entropy_coeff: float = 0.0,
             **kwargs):
         self.forward_backward_func = forward_backward_func
         self.micro_batch_size = micro_batch_size
@@ -70,6 +72,7 @@ class BaseTrainingEngine(ABC):
         self.role = role
         self.kl_ctrl = kl_ctrl
         self.clip_ratio = clip_ratio
+        self.entropy_coeff = entropy_coeff
         self.use_remove_padding = use_remove_padding
         self.loss_func: BaseLossFunc = LossFuncFactory.get_instance(self.stage, self.role)
         self.kwargs = kwargs
@@ -208,8 +211,6 @@ class BaseTrainingEngine(ABC):
                 for metric in metric_micro_batch:
                     append_to_dict(metrics, metric)  # append the metric from this micro-batch to global metrics.
 
-            # add empty cache after each compute
-            torch.cuda.empty_cache()
         grad_norm = sum(grad_norm_list) / len(grad_norm_list)
         metrics["grad_norm"] = grad_norm_list
         return metrics
