@@ -213,7 +213,6 @@ class VLLMInferEngine(BaseInferEngine):
         self.gpu_cache = None
 
         gc.collect()
-        torch.cuda.empty_cache()
 
     def offload_model_weights(self):
         for name, params in self.model.named_parameters():

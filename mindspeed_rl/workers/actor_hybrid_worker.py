@@ -98,11 +98,9 @@ class ActorHybridWorkerBase(BaseWorker):
             entropy_coeff=self.rl_config.entropy_coeff,
             kl_penalty=self.rl_config.kl_penalty
         )
-        self.empty_cache()
 
     def init_transfer_dock(self, td):
         self.td = td
-        self.empty_cache()
 
     def get_iteration(self):
         return self.args.iteration
