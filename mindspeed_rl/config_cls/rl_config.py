@@ -48,6 +48,8 @@ class RLConfig(BaseConfig):
     wandb_save_dir: Path to save the wandb results locally. (default: "")
     blocking: Whether to enable blocking mode (default: False)
     num_cpus_for_local_task: Number of CPUs for local ray task (default: 1)
+    
+    use_remove_padding: Whether to use packed sequences for forward (default: False)
     num_cpus_for_placement_group: Number of CPUs for ray worker placement group
     # Default values can still be defined if no config is provided
     '''
@@ -91,6 +93,8 @@ class RLConfig(BaseConfig):
         self.blocking = False
         self.guarantee_order = False
         self.num_cpus_for_local_task = 1
+        
+        self.use_remove_padding = False
         self.num_cpus_for_placement_group = 8
         self.use_integrated_worker = False
         self.update_micro_batch_size = None
