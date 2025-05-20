@@ -21,7 +21,7 @@ from mindspeed_rl.datasets.build_dataset import build_train_valid_test_datasets
 from mindspeed_rl.utils import seed_all
 from mindspeed_rl.utils.loggers import Loggers
 from mindspeed_rl.utils.utils import parse_args_from_config
-from mindspeed_rl.config_cls.megatron_config import MegatronConfig, update_micro_batch_size
+from mindspeed_rl.config_cls.megatron_config import MegatronConfig
 from mindspeed_rl.config_cls.rl_config import RLConfig
 from mindspeed_rl.config_cls.generate_config import GenerateConfig
 from mindspeed_rl.datasets.prompt_dataset import PromptDataset
@@ -226,18 +226,13 @@ def parse_training_config(config: Dict):
         reward_config = MegatronConfig({**config.get("megatron_training"), **config.get("reward_config")},
                                        config.get('model'))
 
-    # TODO 待添加critic相关参数
     critic_config = MegatronConfig({**config.get("megatron_training"), **config.get("critic_config")},
                                   config.get('model'))
+
     generate_config = GenerateConfig(config.get("generate_config"))
 
     # TODO 待添加相关critic的校验
     validate_rl_args(actor_config, ref_config, reward_config, rl_config, generate_config)
-    if rl_config.use_integrated_worker:
-        update_micro_batch_size(actor_config, n_samples_per_prompt=rl_config.n_samples_per_prompt)
-    else:
-        update_micro_batch_size(actor_config, ref_config, reward_config,
-                                n_samples_per_prompt=rl_config.n_samples_per_prompt)
 
     return actor_config, ref_config, reward_config, rl_config, generate_config, critic_config
 

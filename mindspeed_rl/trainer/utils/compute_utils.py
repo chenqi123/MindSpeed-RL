@@ -90,10 +90,9 @@ def kl_penalty(logprob: torch.FloatTensor, ref_logprob: torch.FloatTensor, kl_pe
 
 
 @ray.remote
-def apply_kl_penalty(td, experience_count, tokenizer, global_batch_size, guarantee_order, kl_ctrl: AdaptiveKLController, penalty="kl"):
+def apply_kl_penalty(td, experience_count, global_batch_size, guarantee_order, kl_ctrl: AdaptiveKLController, penalty="kl"):
     experience_consumer_stage = "compute_kl"
     experience_columns = ["responses", "rm_scores", "response_length"]
-    pad_token_id = tokenizer.pad if tokenizer.pad is not None else tokenizer.eod
     sorted_indexes = get_current_dp_range_indexes(experience_count=experience_count,
                                                   assign_batch_size=global_batch_size) if guarantee_order else None
 
@@ -105,12 +104,8 @@ def apply_kl_penalty(td, experience_count, tokenizer, global_batch_size, guarant
             )
         )
         if batch_data and index:
-            responses = batch_data["responses"]
-            response_length = responses.size(1)
             token_level_scores = batch_data["rm_scores"]
             batch_size = len(index)
-            attention_mask = batch_data["attention_mask"] # TODO mask的计算需要改
-            # response_mask = attention_mask[:, -response_length:]
             response_mask = generate_mask(batch_data['responses'], batch_data['response_length']).npu()
             # compute kl between ref_policy and current policy
             # When apply_kl_penalty, algorithm.use_kl_in_reward=True, so the reference model has been enabled.

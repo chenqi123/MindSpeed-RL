@@ -36,9 +36,10 @@ from mindspeed_rl.workers.actor_hybrid_worker import ActorHybridWorker
 from mindspeed_rl.workers.reference_woker import ReferenceWorker
 from mindspeed_rl.workers.reward_woker import RewardWorker
 from mindspeed_rl.workers.integrated_worker import IntegratedWorker
+from mindspeed_rl.workers.critic_worker import CriticWorker
 
 
-def get_rl_resource_by_worker_type(rl_config: RLConfig, worker: Type[BaseWorker]):
+def get_rl_resource_by_worker_type(rl_config: RLConfig, worker: Type[BaseWorker]): # TODO 代码坏味道待修改
     if (worker.__ray_actor_class__.__name__ ==
             ActorHybridWorker.__ray_actor_class__.__name__):
         return rl_config.actor_resource
@@ -51,6 +52,9 @@ def get_rl_resource_by_worker_type(rl_config: RLConfig, worker: Type[BaseWorker]
     elif (worker.__ray_actor_class__.__name__ ==
           ReferenceWorker.__ray_actor_class__.__name__):
         return rl_config.reference_resource
+    elif (worker.__ray_actor_class__.__name__ ==
+          CriticWorker.__ray_actor_class__.__name__):
+        return rl_config.critic_resource
     else:
         return None
 
@@ -279,6 +283,12 @@ class RayActorGroup:
             ray.get(self.temp_actor_ref_objs)
 
     def update(self, kl_ctrl, skip_actor_log_prob):
+        actor_train_objs = []
+        for actor in self.actor_handlers:
+            actor_train_objs.append(actor.update.remote(kl_ctrl, skip_actor_log_prob))
+        return ray.get(actor_train_objs)
+
+    def update_actor(self, skip_actor_log_prob, kl_ctrl=None):
         actor_train_objs = []
         for actor in self.actor_handlers:
             actor_train_objs.append(actor.update.remote(kl_ctrl, skip_actor_log_prob))

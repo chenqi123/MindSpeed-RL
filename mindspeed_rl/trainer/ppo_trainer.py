@@ -101,6 +101,7 @@ class RayPPOTrainer(RayBaseTrainer):
                                                      self.metrics, addition_columns=self.dataset_additional_keys)
         self.actor_worker.sync_init_transfer_dock(self.transfer_dock)
         self.ref_worker.sync_init_transfer_dock(self.transfer_dock)
+        self.critic_worker.sync_init_transfer_dock(self.transfer_dock)
         for reward in self.reward_list:
             if hasattr(reward, 'sync_init_transfer_dock'):
                 reward.sync_init_transfer_dock(self.transfer_dock)
@@ -173,14 +174,16 @@ class RayPPOTrainer(RayBaseTrainer):
                 # update critic
                 self.critic_worker.update_critic(blocking=self.blocking)
                 # update actor
-                self.actor_worker.update(self.kl_ctrl, self.skip_actor_log_prob)
+                self.actor_worker.update_actor(self.skip_actor_log_prob)
 
                 # collect metrics
-                ppo_data_metrics = compute_ppo_data_metrics(self.transfer_dock,
-                                                              self.global_batch_size * self.n_samples_per_prompt,
-                                                              self.tokenizer,
-                                                              self.global_batch_size * self.n_samples_per_prompt,
-                                                              self.guarantee_order)
+                ppo_data_metrics = compute_ppo_data_metrics(
+                    self.transfer_dock,
+                    self.global_batch_size * self.n_samples_per_prompt,
+                    self.tokenizer,
+                    self.global_batch_size * self.n_samples_per_prompt,
+                    self.guarantee_order
+                )
                 metrics_result = ray.get(self.transfer_dock.get_metrics.remote())
 
             metrics_result = metrics_post_processing(metrics_result)
@@ -244,7 +247,6 @@ class RayPPOTrainer(RayBaseTrainer):
         apply_kl_penalty_ref = apply_kl_penalty.options(num_cpus=self.num_cpus_for_local_task).remote(
             td=self.transfer_dock,
             experience_count = experience_count,
-            tokenizer = self.tokenizer,
             global_batch_size = self.global_batch_size * self.n_samples_per_prompt,
             guarantee_order = guarantee_order,
             kl_ctrl=self.kl_ctrl,

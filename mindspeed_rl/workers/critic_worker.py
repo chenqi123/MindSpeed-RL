@@ -227,5 +227,5 @@ class CriticWorkerBase(BaseWorker):
 
         
 @ray.remote(resources={"NPU": 0.4})
-class CriticWorkerBase(CriticWorkerBase):
+class CriticWorker(CriticWorkerBase):
     pass

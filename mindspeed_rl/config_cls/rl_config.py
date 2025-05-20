@@ -59,6 +59,7 @@ class RLConfig(BaseConfig):
         self.actor_resource = None
         self.reference_resource = None
         self.reward_resource = None
+        self.critic_resource = None
         self.num_samples_per_step = 1
         self.max_prompt_length = 512
         self.epochs = 1

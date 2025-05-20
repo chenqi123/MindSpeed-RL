@@ -97,6 +97,8 @@ rl_config:
   use_tensorboard: true
   actor_resource:
     num_npus: 8
+  critic_resource:
+    num_npus: 8
 
 generate_config:
   trust_remote_code: true
