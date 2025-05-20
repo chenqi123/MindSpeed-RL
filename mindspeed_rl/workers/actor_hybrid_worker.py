@@ -96,6 +96,7 @@ class ActorHybridWorkerBase(BaseWorker):
             clip_ratio=self.rl_config.clip_ratio,
             micro_batch_size=self.megatron_config.micro_batch_size,
             entropy_coeff=self.rl_config.entropy_coeff,
+            kl_penalty=self.rl_config.kl_penalty,
             use_remove_padding=self.rl_config.use_remove_padding
         )
         self.empty_cache()
