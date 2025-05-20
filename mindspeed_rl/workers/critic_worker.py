@@ -14,8 +14,8 @@ from mindspeed_rl.utils.pad_process import truncate_rows
 from mindspeed_rl.utils.tokenizer import BaseTokenizer
 from mindspeed_rl.workers.base_worker import BaseWorker
 from mindspeed_rl.utils.compute import get_parallel_state
-from mindspeed_rl.trainer.utils.parallel_state import is_pipeline_last_stage, get_tensor_model_parallel_rank, get_attr_wrapped_model
-from mindspeed_rl.utils.utils import num_floating_point_operations, get_least_common_multiple, get_attr_wrapped_model
+from mindspeed_rl.trainer.utils.parallel_state import is_pipeline_last_stage, get_tensor_model_parallel_rank
+from mindspeed_rl.utils.utils import num_floating_point_operations, get_attr_wrapped_model
 
 
 class CriticWorkerBase(BaseWorker):
@@ -86,11 +86,13 @@ class CriticWorkerBase(BaseWorker):
     def init_transfer_dock(self, td):
         self.td = td
 
-    def compute_value(self):
-        experience_consumer_stage = 'critic_values'
+    def get_iteration(self):
+        return self.args.iteration
+
+    def compute_values(self):
+        experience_consumer_stage = 'critic_compute_values'
         experience_columns = ['input_ids', 'prompt_length', "responses", "response_length"]
-        experience_count = get_least_common_multiple(self.megatron_config.micro_batch_size,
-                                                     self.rl_config.n_samples_per_prompt)
+        experience_count = self.rl_config.actor_logprob_dispatch_size
         sorted_indexes = self.get_dp_range_indexes(experience_count,
                                                    use_vllm=False) if self.rl_config.guarantee_order else None
 
@@ -124,7 +126,7 @@ class CriticWorkerBase(BaseWorker):
                     end_time = time.time()
                     ray.get(
                         self.td.update_metrics.remote(
-                            "timing/reward_model",
+                            "timing/critic_model",
                             value=[round(end_time, 4), round(start_time, 4)],
                             cumulate=True
                         )
@@ -139,10 +141,9 @@ class CriticWorkerBase(BaseWorker):
                         value=[round(rwd_end_time, 4)]
                     )
             )
-        # self.empty_cache()
 
 
-    def update(self, kl_ctrl=None, skip_actor_log_prob=False):
+    def update(self, kl_ctrl=None):
         self.args.curr_iteration = self.iteration
 
         experience_consumer_stage = 'critic_train'

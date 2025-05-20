@@ -934,6 +934,7 @@ class PPOTransferDock(TransferDock):
             "grpo_metrics",
             "compute_kl",
             "critic_train",
+            "critic_compute_values"
         ]
         if addition_columns:
             for column in addition_columns:

@@ -210,14 +210,16 @@ def parse_training_config(config: Dict):
                                   config.get('model'))
     rl_config = RLConfig(config.get("rl_config"))
 
-    if rl_config.use_integrated_worker: # TODO PPO这里critic和reward应该分离，按照verl的方式来的话
+    if rl_config.use_integrated_worker:
         if "ref_config" in config:
             raise ValueError(
                 f"ref_config should not be set when use_integrated_worker mode is on.")
         ref_config = actor_config
 
-        reward_config = MegatronConfig({**config.get("megatron_training"), **config.get("reward_config")},
-                                       config.get('model'))
+        if "reward_config" in config:
+            raise ValueError(
+                f"reward_config should not be set when use_integrated_worker mode is on.")
+        reward_config = actor_config
 
     else:
         ref_config = MegatronConfig({**config.get("megatron_training"), **config.get("ref_config")},

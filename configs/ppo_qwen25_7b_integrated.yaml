@@ -21,7 +21,7 @@ megatron_training:
   seq_length: 1024
   save_interval: 50
   train_iters: 2
-  stage: ray_grpo
+  stage: ray_ppo
   attention_dropout: 0.0
   init_method_std: 0.01
   hidden_dropout: 0.0
@@ -55,7 +55,7 @@ critic_config:
   model: qwen25_7b
   tensor_model_parallel_size: 4
   pipeline_model_parallel_size: 1
-  micro_batch_size: 1
+  micro_batch_size: 2
   lr: 5e-7
   lr_decay_style: constant
   min_lr: 5e-8
@@ -76,7 +76,6 @@ rl_config:
   use_integrated_worker: true
   blocking: true
   update_micro_batch_size: 2
-  critic_update_micro_batch_size: 2
   gamma: 1.0
   lam: 0.95
   adv_estimator: gae

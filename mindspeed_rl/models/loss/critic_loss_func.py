@@ -16,6 +16,9 @@ class CriticLossFunc(BaseLossFunc):
         super(CriticLossFunc, self).__init__()
         self.clip_ratio = 0.2
 
+    def add_loss_meta_info(self, meta_info: Dict):
+        if meta_info is None:
+            return
 
     @staticmethod
     def _get_policy_loss_input(batch: Dict[str, torch.Tensor]):
@@ -81,6 +84,7 @@ class CriticLossFunc(BaseLossFunc):
                 a float number indicating the fraction of policy gradient loss being clipped
 
         """
+        vpreds = vpreds.squeeze()
         vpredclipped = torch.clamp(vpreds, values - cliprange_value, values + cliprange_value)
         vf_losses1 = (vpreds - returns)**2
         vf_losses2 = (vpredclipped - returns)**2

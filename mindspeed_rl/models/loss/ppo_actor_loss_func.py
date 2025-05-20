@@ -49,14 +49,13 @@ class PPOActorLossFunc(BaseLossFunc):
             return log_probs
 
         response_mask, old_log_prob, advantages, ref_log_prob = self._get_policy_loss_input(batch=batch)
-        # compute policy loss
-        pg_loss, pg_clipfrac, ppo_kl, kl_loss = self._compute_ppo_policy_loss(old_log_prob=old_log_prob,
+
+        pg_loss, pg_clipfrac, ppo_kl = self._compute_ppo_policy_loss(old_log_prob=old_log_prob,
                                                                       log_prob=log_probs,
-                                                                      ref_log_prob=ref_log_prob,
                                                                       advantages=advantages,
                                                                       eos_mask=response_mask,
-                                                                      cliprange=self.clip_ratio,
-                                                                      kl_ctrl=self.kl_ctrl)
+                                                                      cliprange=self.clip_ratio
+                                                                      )
         policy_loss = pg_loss
         stats = {
             'actor/pg_loss': abs(pg_loss.detach().item()),
@@ -66,7 +65,7 @@ class PPOActorLossFunc(BaseLossFunc):
         return policy_loss, stats
 
     @staticmethod
-    def _compute_ppo_policy_loss(old_log_prob, log_prob, ref_log_prob, advantages, eos_mask, cliprange, kl_ctrl):
+    def _compute_ppo_policy_loss(old_log_prob, log_prob, advantages, eos_mask, cliprange):
         """
         Args:
             old_log_prob: `(torch.Tensor)`

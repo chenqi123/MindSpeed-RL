@@ -8,6 +8,7 @@ from mindspeed_rl.models.loss.base_loss_func import BaseLossFunc
 
 
 @LossFuncFactory.register_loss('ray_grpo', 'reward')
+@LossFuncFactory.register_loss('ray_ppo', 'reward')
 class RewardLossFunc(BaseLossFunc):
     def __init__(self):
         super(RewardLossFunc, self).__init__()
@@ -17,4 +18,3 @@ class RewardLossFunc(BaseLossFunc):
                      forward_only=False,
                      non_loss_data=True) -> Tuple[torch.Tensor, Dict]:
         return output
-

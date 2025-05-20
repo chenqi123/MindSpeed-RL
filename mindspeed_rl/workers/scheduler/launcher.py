@@ -294,10 +294,10 @@ class RayActorGroup:
             actor_train_objs.append(actor.update.remote(kl_ctrl, skip_actor_log_prob))
         return ray.get(actor_train_objs)
 
-    def update_critic(self, blocking=False):
+    def update_critic(self, blocking=False, kl_ctrl=None):
         actor_train_objs = []
         for actor in self.actor_handlers:
-            actor_train_objs.append(actor.update.remote())
+            actor_train_objs.append(actor.update.remote(kl_ctrl))
         if blocking:
             ray.get(actor_train_objs)
 

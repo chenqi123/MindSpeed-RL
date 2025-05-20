@@ -122,7 +122,6 @@ class RayPPOTrainer(RayBaseTrainer):
         """
         logger = Loggers('ppo_trainer')
         metrics = Metric()
-
         iteration = self.actor_worker.get_iteration()
 
         if self.blocking:
@@ -172,7 +171,7 @@ class RayPPOTrainer(RayBaseTrainer):
                 # compute advantages, executed on the driver process
                 self.compute_advantage(blocking=False, guarantee_order=self.guarantee_order)
                 # update critic
-                self.critic_worker.update_critic(blocking=self.blocking)
+                self.critic_worker.update_critic(blocking=self.blocking, kl_ctrl=self.kl_ctrl)
                 # update actor
                 self.actor_worker.update_actor(self.skip_actor_log_prob)
 
@@ -220,7 +219,8 @@ class RayPPOTrainer(RayBaseTrainer):
             experience_count=experience_count,
             tokenizer=self.tokenizer,
             global_batch_size=self.global_batch_size * self.n_samples_per_prompt,
-            guarantee_order=guarantee_order
+            guarantee_order=guarantee_order,
+            n_sample_per_prompt=self.n_samples_per_prompt
         )
         if blocking:
             ray.get(compute_advantage_ref)
@@ -249,6 +249,7 @@ class RayPPOTrainer(RayBaseTrainer):
             experience_count = experience_count,
             global_batch_size = self.global_batch_size * self.n_samples_per_prompt,
             guarantee_order = guarantee_order,
+            tokenizer=self.tokenizer,
             kl_ctrl=self.kl_ctrl,
             penalty=self.kl_penalty,
         )
