@@ -84,12 +84,13 @@ class TestGetLastReward(DistributedTest):
 
 class TestKlPenalty(DistributedTest):
     world_size = 1
+
     def test_kl_penalty(self):
         import torch
         from mindspeed_rl.utils.compute import compute_kl_penalty
         logp = torch.tensor([[0.5, 1.0]])
         ref_logp = torch.tensor([[1.0, 0.5]])
-        expected_output_kl = torch.tensor([[-0.5000,  0.5000]])
+        expected_output_kl = torch.tensor([[-0.5000, 0.5000]])
         expected_output_abs = torch.tensor([[0.5000, 0.5000]])
         expected_output_mse = torch.tensor([[0.1250, 0.1250]])
         expected_output_low = [[0.14872121810913086, 0.10653066635131836]]
