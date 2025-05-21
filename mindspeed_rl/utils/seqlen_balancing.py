@@ -16,6 +16,9 @@ import copy
 import heapq
 from typing import List, Tuple
 
+import torch
+import torch.distributed as dist
+
 
 def karmarkar_karp(seqlen_list: List[int], k_partitions: int, equal_size: bool):
     # see: https://en.wikipedia.org/wiki/Largest_differencing_method
@@ -200,7 +203,7 @@ def log_seqlen_unbalance(seqlen_list: List[int], partitions: List[List[int]], pr
     max_sum_seqlen = None
     total_sum_seqlen = 0
     for offset in range(0, len(seqlen_list), batch_size):
-        cur_sum_seqlen = sum(seqlen_list[offset : offset + batch_size])
+        cur_sum_seqlen = sum(seqlen_list[offset: offset + batch_size])
         if min_sum_seqlen is None or cur_sum_seqlen < min_sum_seqlen:
             min_sum_seqlen = cur_sum_seqlen
         if max_sum_seqlen is None or cur_sum_seqlen > max_sum_seqlen:
@@ -237,24 +240,6 @@ def rearrange_micro_batches(seqlen_list: List[int], max_token_len: int):
     """
     assert max(seqlen_list) <= max_token_len, \
         f"seqlen of items:[{max(seqlen_list)}] must <= max_token_len:[{max_token_len}]"
-
-    def _check_and_sort_partitions(result_partitions):
-        # 检验最大分箱总长度是否超过 max_token_len
-        for i, partition in enumerate(result_partitions):
-            assert len(partition) > 0, f"the {i}-th partition is empty"
-            partition_seqlen = [seqlen_list[idx] for idx in partition]
-            if sum(partition_seqlen) > max_token_len:
-                print(f"WARM: partition[{i}] sum of seqlen:[{sum(partition_seqlen)}] > max_token_len")
-                return False, result_partitions
-        # 检验是否所有的元素都被分配到了分箱中，并对partition中的idx排序
-        seen_idx = set()
-        sorted_partitions = []
-        for i, partition in enumerate(result_partitions):
-            for idx in partition:
-                seen_idx.add(idx)
-            sorted_partitions.append(sorted(partition))
-        assert seen_idx == set(range(len(seqlen_list)))
-        return True, sorted_partitions
 
     # 计算最小分箱个数
     total_sum_of_seqlen = sum(seqlen_list)

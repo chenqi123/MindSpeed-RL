@@ -1,19 +1,19 @@
 # Copyright (c) 2025, HUAWEI CORPORATION.  All rights reserved.
+import itertools
 import random
 from abc import ABC
-from typing import Callable, Dict, List
 from functools import partial
-import itertools
+from typing import Callable, Dict, List
 
 import torch
-from torch.utils.data import DataLoader
+from megatron.core import mpu
 
 from mindspeed_rl.models.loss.base_loss_func import BaseLossFunc
 from mindspeed_rl.models.loss.loss_func_factory import LossFuncFactory
+from mindspeed_rl.utils.seqlen_balancing import rearrange_micro_batches, get_reverse_idx
 from mindspeed_rl.utils.utils import (
     append_to_dict, generate_mask, generate_position_ids, get_tune_attention_mask
 )
-from mindspeed_rl.utils.seqlen_balancing import rearrange_micro_batches, get_reverse_idx
 
 
 class BaseTrainingEngine(ABC):
@@ -103,8 +103,7 @@ class BaseTrainingEngine(ABC):
         return batches, partitions
 
     def _forward_backward_batch(self, batch: Dict[str, torch.Tensor], forward_only: bool = False):
-        input_size = batch['input_ids'].shape[0]
-        if self.use_remove_padding and self.use_dynamic_bsz and input_size > 1:
+        if self.use_dynamic_bsz:
             batches, indices = self._split_batches_with_dynamic_bsz(batch, self.max_packing_token_size)
         else:
             batches = self._split_batches(batch, batch_size=self.micro_batch_size,
@@ -113,6 +112,8 @@ class BaseTrainingEngine(ABC):
         seq_len = batches[0]['input_ids'].shape[1]
 
         self.loss_func.add_loss_meta_info(self.get_loss_meta_func())
+
+        post_process = mpu.get_pipeline_model_parallel_world_size() == 1 or mpu.is_pipeline_last_stage()
 
         def forward_step(batch_iter, model):
             input_ids, attention_mask, position_ids, process_batch = self._get_forward_batch_info(batch_iter)
@@ -131,7 +132,7 @@ class BaseTrainingEngine(ABC):
             collect_non_loss_data=forward_only,
         )
         # Reverse the batch index to be the same outside
-        if self.use_remove_padding and self.use_dynamic_bsz and input_size > 1:
+        if self.use_dynamic_bsz and forward_only and post_process:
             losses_reduced_list = torch.cat(losses_reduced, dim=0)
             indices = list(itertools.chain.from_iterable(indices))
             revert_indices = get_reverse_idx(indices)
