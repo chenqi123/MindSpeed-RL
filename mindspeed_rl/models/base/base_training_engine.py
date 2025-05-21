@@ -52,6 +52,7 @@ class BaseTrainingEngine(ABC):
             micro_batch_size: int = 1,
             forward_backward_func: Callable = None,
             entropy_coeff: float = 0.0,
+            kl_penalty: str = "low_var_kl",
             **kwargs):
         self.forward_backward_func = forward_backward_func
         self.micro_batch_size = micro_batch_size
@@ -65,6 +66,7 @@ class BaseTrainingEngine(ABC):
         self.stage = stage
         self.role = role
         self.kl_ctrl = kl_ctrl
+        self.kl_penalty = kl_penalty
         self.clip_ratio = clip_ratio
         self.entropy_coeff = entropy_coeff
         self.loss_func: BaseLossFunc = LossFuncFactory.get_instance(self.stage, self.role)
@@ -177,7 +179,8 @@ class BaseTrainingEngine(ABC):
                 update_successful, grad_norm, num_zeros_in_grad = self.optimizer.step()
 
                 if update_successful:
-                    increment = self.mini_batch_size_per_dp
+                    data_parallel_world_size = get_parallel_state().get_data_parallel_world_size()
+                    increment = self.mini_batch_size_per_dp * data_parallel_world_size
                     self.opt_param_scheduler.step(increment=increment)
                 grad_norm_list.append(grad_norm) 
 
