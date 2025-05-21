@@ -16,10 +16,13 @@ R1-Zero模型是使用base模型，基于GPRO+规则奖励打分进行训练，�
 | 1000 | 1e-6 (contant) |  32  |  8  |  1.0  |  0.001  |  2048  |  2048  |  base_acc  | - |
 
 **训练过程记录如下：**
-- **Reward曲线：**
+
+**Reward曲线：**
+
 ![](../../sources/images/r1_zero/32b-reward-curses.png)
 
-- **Response length曲线：**
+**Response length曲线：**
+
 ![](../../sources/images/r1_zero/32b-response-curses.png)
 
 
