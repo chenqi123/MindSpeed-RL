@@ -69,8 +69,6 @@ critic_config:
   no_load_rng: True
   load: ./ckpt
   save: ./ckpt
-#  critic_mini_batch_size: 1
-#  critic_update_epochs: 1
 
 rl_config:
   use_integrated_worker: true
@@ -82,10 +80,10 @@ rl_config:
   kl_penalty: kl
   kl_ctrl_type: fixed
   init_kl_coef: 0.0001
-  mini_batch_size: 256 # TODO mini_batch_size是否复用同一个mini_batch_size
+  mini_batch_size: 256
   max_prompt_length: 2048
-  epochs: 1 # TODO critic和actor是否复用同一个epoch
-  clip_ratio: 0.2  # TODO critic和actor是否复用同一个clip_ratio
+  epochs: 1
+  clip_ratio: 0.2
   entropy_coeff: 0.001
   n_samples_per_prompt: 1
   rule_reward: true

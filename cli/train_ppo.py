@@ -188,7 +188,6 @@ def train(config):
         critic_worker,
         tokenizer=tokenizer,
         global_batch_size=actor_config.global_batch_size,
-        micro_batch_size=rl_config.adv_dispatch_size,
         train_iters=actor_config.train_iters,
         save_interval=actor_config.save_interval,
         dataset_additional_keys=actor_config.dataset_additional_keys,
@@ -233,8 +232,7 @@ def parse_training_config(config: Dict):
 
     generate_config = GenerateConfig(config.get("generate_config"))
 
-    # TODO 待添加相关critic的校验
-    validate_rl_args(actor_config, ref_config, reward_config, rl_config, generate_config)
+    validate_rl_args(actor_config, ref_config, reward_config, critic_config, rl_config, generate_config)
 
     return actor_config, ref_config, reward_config, rl_config, generate_config, critic_config
 

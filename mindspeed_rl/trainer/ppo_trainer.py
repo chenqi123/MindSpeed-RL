@@ -208,7 +208,7 @@ class RayPPOTrainer(RayBaseTrainer):
         logger.info('after ppo training is done')
 
     def compute_advantage(self, blocking=False, guarantee_order=False):
-        experience_count = self.micro_batch_size
+        experience_count = self.kwargs["adv_dispatch_size"]
 
         start_adv_time = time.time()
         compute_advantage_ref = compute_advantage.options(num_cpus=self.num_cpus_for_local_task).remote(
@@ -241,7 +241,7 @@ class RayPPOTrainer(RayBaseTrainer):
         )
 
     def apply_kl_penalty(self, blocking=False, guarantee_order=False):
-        experience_count = self.micro_batch_size
+        experience_count = self.kwargs["kl_dispatch_size"]
 
         start_kl_time = time.time()
         apply_kl_penalty_ref = apply_kl_penalty.options(num_cpus=self.num_cpus_for_local_task).remote(
