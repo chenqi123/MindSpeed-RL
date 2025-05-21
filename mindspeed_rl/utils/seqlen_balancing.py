@@ -248,20 +248,13 @@ def rearrange_micro_batches(seqlen_list: List[int], max_token_len: int):
     else:
         k_partitions = total_sum_of_seqlen // max_token_len + 1
 
-    # 分箱结果中出现大于max_token_len时，增加分箱k_partitions个数，尝试重新分箱
-    check_result = False
-    max_try_times = 10  # 最大尝试次数
-    try_times = 0
-    partitions = None
-    while not check_result:
-        partitions = karmarkar_karp(seqlen_list=seqlen_list, k_partitions=k_partitions, equal_size=False)
-        check_result, partitions = _check_and_sort_partitions(partitions)
-        if not check_result:
-            print('WARM partitions not working, with k_partitions:{}'.format(k_partitions))
-            k_partitions = k_partitions + 1
-            try_times = try_times + 1
-            if try_times > max_try_times:
-                break
+    if dist.is_initialized():
+        k_partitions = torch.tensor([k_partitions], device='npu')
+        dist.all_reduce(k_partitions, op=dist.ReduceOp.MAX, group=None)
+        k_partitions = k_partitions.cpu().item()
+
+    partitions = karmarkar_karp(seqlen_list=seqlen_list, k_partitions=k_partitions, equal_size=False)
+
     return partitions
 
 
