@@ -16,14 +16,12 @@ R1-Zero模型是使用base模型，基于GPRO+规则奖励打分进行训练，�
 | 1000 | 1e-6 (contant) |  32  |  8  |  1.0  |  0.001  |  2048  |  2048  |  base_acc  | - |
 
 **训练过程记录如下：**
+- **Reward曲线：**
 ![](../../sources/images/r1_zero/32b-reward-curses.png)
-<center style="font-size:18px;color:#000000;text-decoration:underline">Reward曲线</center> 
 
----
-
+- **Response length曲线：**
 ![](../../sources/images/r1_zero/32b-response-curses.png)
 
-<center style="font-size:18px;color:#000000;text-decoration:underline">Response length曲线</center> 
 
 ### 评测结果
 |              Model              | MATH 500 (Pass@1) | AIME24  (Avg@24) | GPQA Diamond (Avg@4) |
