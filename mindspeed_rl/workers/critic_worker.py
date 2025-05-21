@@ -92,7 +92,7 @@ class CriticWorkerBase(BaseWorker):
     def compute_values(self):
         experience_consumer_stage = 'critic_compute_values'
         experience_columns = ['input_ids', 'prompt_length', "responses", "response_length"]
-        experience_count = self.rl_config.actor_logprob_dispatch_size
+        experience_count = self.rl_config.critic_value_dispatch_size
         sorted_indexes = self.get_dp_range_indexes(experience_count,
                                                    use_vllm=False) if self.rl_config.guarantee_order else None
 
@@ -157,9 +157,8 @@ class CriticWorkerBase(BaseWorker):
                 self.parallel_state.get_data_parallel_world_size()
             )
         else:
-            experience_count = self.rl_config.actor_update_dispatch_size
+            experience_count = self.rl_config.critic_update_dispatch_size
 
-        #get lr
         learning_rate = None
         for param_group in self.optimizer.param_groups:
             learning_rate = param_group['lr']
