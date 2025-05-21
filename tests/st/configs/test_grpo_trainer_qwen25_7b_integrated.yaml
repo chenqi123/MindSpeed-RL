@@ -55,6 +55,7 @@ actor_config:
 rl_config:
   use_integrated_worker: true
   blocking: true
+  use_remove_padding: true
   experience_count: 4
   gamma: 1.0
   lam: 0.95

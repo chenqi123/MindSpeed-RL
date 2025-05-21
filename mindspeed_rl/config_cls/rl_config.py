@@ -35,7 +35,8 @@ class RLConfig(BaseConfig):
     ref_dispatch_size: experience count of origin prompts every forward step for reference
     reward_dispatch_size: experience count of origin prompts every forward step for reward
     adv_dispatch_size: experience count of origin prompts every forward step for advantages
-    actor_update_dispatch_size: experience count every forward step for update
+    actor_update_dispatch_size: experience count every forward step for update  
+    use_remove_padding: Whether to use packed sequences for forward (default: False)
 
     shuffle_mini_batch: Whether to shuffle minibatch (default: False)
     n_samples_per_prompt: Number of samples per prompt (default: 1)
@@ -94,6 +95,7 @@ class RLConfig(BaseConfig):
         self.num_cpus_for_placement_group = 8
         self.use_integrated_worker = False
         self.update_micro_batch_size = None
+        self.use_remove_padding = False
 
         self.actor_rollout_dispatch_size = None
         self.actor_logprob_dispatch_size = None
