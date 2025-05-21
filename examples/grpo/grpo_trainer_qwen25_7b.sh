@@ -1,6 +1,7 @@
-# pkill -9 python
-# ray stop --force
+pkill -9 python
+ray stop --force
 export HYDRA_FULL_ERROR=1 
+export RAY_DEDUP_LOGS=0
 
 DEFAULT_YAML="grpo_trainer_qwen25_7b_A3"
 YAML=${1:-$DEFAULT_YAML}
