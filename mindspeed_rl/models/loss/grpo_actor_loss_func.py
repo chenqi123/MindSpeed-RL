@@ -35,12 +35,18 @@ class GRPOActorLossFunc(BaseLossFunc):
 
     def compute_loss(self, output: torch.Tensor,
                      batch: Dict[str, torch.Tensor],
-                     forward_only=False, non_loss_data=True) -> Tuple[torch.Tensor, Dict]:
+                     forward_only=False,
+                     use_dynamic_bsz=False,
+                     config_micro_batch_size=1,
+                     non_loss_data=True) -> Tuple[torch.Tensor, Dict]:
         """
         计算损失函数，子类必须实现。
         :param output: 模型的输出 logits。
         :param batch: 输入数据，包含 responses、attention_mask 等。
+        :param use_dynamic_bsz
+        :param config_micro_batch_size
         :param forward_only
+        :param non_loss_data
         :return: 损失值和统计信息。
         """
         # compute log probs
@@ -57,7 +63,11 @@ class GRPOActorLossFunc(BaseLossFunc):
                                                                       eos_mask=response_mask,
                                                                       cliprange=self.clip_ratio,
                                                                       kl_ctrl=self.kl_ctrl)
-        policy_loss = pg_loss
+        if use_dynamic_bsz and not forward_only:
+            policy_loss = pg_loss * (batch['responses'].size(0) / config_micro_batch_size)
+        else:
+            policy_loss = pg_loss
+
         stats = {
             'actor/pg_loss': abs(pg_loss.detach().item()),
             'actor/pg_clipfrac': pg_clipfrac.detach().item(),

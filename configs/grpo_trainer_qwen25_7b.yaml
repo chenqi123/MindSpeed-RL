@@ -74,6 +74,8 @@ reward_config:
 rl_config:
   guarantee_order: false
   blocking: false
+  use_dynamic_bsz: false
+  max_packing_token_size: 1024
   gamma: 1.0
   lam: 0.95
   adv_estimator: group_norm
@@ -126,4 +128,3 @@ generate_config:
     min_p: 0.01
     temperature: 0.9
     detokenize: false
-
