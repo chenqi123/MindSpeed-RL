@@ -30,6 +30,7 @@ from mindspeed_rl.trainer.utils.parallel_state import (
 )
 from mindspeed_rl.utils.compute import set_parallel_state, set_vocab_parallel
 from mindspeed_rl.utils.utils import get_current_dp_range_indexes
+from mindspeed_rl.trainer.utils.transfer_dock import get_experience, put_experience
 from mindspeed_rl.trainer.utils.transfer_dock import pack_experience_columns, unpack_pad_experience
 
 logger = Loggers("base_worker")
@@ -125,6 +126,7 @@ class BaseWorker(BaseRayWorker, ABC):
             megatron_config: MegatronConfig = None,
             rl_config: RLConfig = None,
             generate_config: GenerateConfig = None,
+            actor_fwd_config: MegatronConfig = None,
             model_provider: Callable = None,
             initialize_func: Callable = None,
             get_megatron_module: Callable = None,
@@ -136,6 +138,7 @@ class BaseWorker(BaseRayWorker, ABC):
         self.rl_config = rl_config
         self.megatron_config = megatron_config
         self.generate_config = generate_config
+        self.actor_fwd_config = actor_fwd_config
         self.model_provider = model_provider
         self.initialize_func = initialize_func
         self.get_megatron_module = get_megatron_module
@@ -225,9 +228,9 @@ class BaseWorker(BaseRayWorker, ABC):
         # in case of rank0 get_experience before other ranks judge td.all_consumed
         if get_tensor_model_parallel_rank(self.parallel_state, use_vllm) == 0 and \
                 get_pipeline_model_parallel_rank(self.parallel_state, use_vllm) == 0:
-            batch_data, index = ray.get(self.td.get_experience.remote(experience_consumer_stage, experience_columns,
-                                                                      experience_count, indexes=indexes,
-                                                                      get_n_samples=get_n_samples))  # cpu数据
+            batch_data, index = get_experience(self.td, experience_consumer_stage, experience_count,
+                                               indexes=indexes, get_n_samples=get_n_samples)  # cpu数据
+
             if not index:  # 判断是否取出数据，未取出数据为-1
                 index = [-1] * experience_count
 
@@ -334,7 +337,7 @@ class BaseWorker(BaseRayWorker, ABC):
         if is_pipeline_last_stage(self.parallel_state, use_vllm) and get_tensor_model_parallel_rank(self.parallel_state,
                                                                                                     use_vllm) == 0:
             output = {key: value.cpu() if not isinstance(value, List) else value for key, value in output.items()}
-            self.td.put_experience.remote(data_dict=output, indexes=index)
+            put_experience(self.td, data_dict=output, indexes=index)
 
     def get_dp_range_indexes(self, experience_count, use_vllm=False):
         if use_vllm:

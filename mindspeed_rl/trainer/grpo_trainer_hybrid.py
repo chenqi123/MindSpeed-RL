@@ -10,11 +10,11 @@ from torch.utils.data import DataLoader
 from mindspeed_rl.utils.tokenizer import BaseTokenizer
 from mindspeed_rl.workers.rule_reward import RuleReward
 from mindspeed_rl.trainer.base import RayBaseTrainer
-from mindspeed_rl.trainer.utils.transfer_dock import GRPOTransferDock
+from mindspeed_rl.trainer.utils.transfer_dock import put_prompts, TransferDockManager, DistributedStorageNode
 from mindspeed_rl.trainer.utils.compute_utils import compute_advantage, compute_grpo_data_metrics
 from mindspeed_rl.workers.scheduler.launcher import RayActorGroup
 from mindspeed_rl.utils.loggers import Loggers
-from mindspeed_rl.utils.metrics import Metric
+from mindspeed_rl.utils.metrics import Metric, ActorMetric
 from mindspeed_rl.utils.utils import metrics_post_processing, compute_tps, compute_vllm_throughput, metrics_sort
 from mindspeed_rl.utils.utils import num_floating_point_operations, get_least_common_multiple
 
@@ -62,7 +62,7 @@ class RayGRPOTrainer(RayBaseTrainer):
             dataset_additional_keys: List[str] = None,
             blocking: bool = False,
             guarantee_order: bool = False,
-            num_cpus_for_local_task: int = 1,
+            num_cpus_for_local_task: float = 0.1,
             **kwargs
     ):
         super().__init__(
@@ -87,22 +87,122 @@ class RayGRPOTrainer(RayBaseTrainer):
             **kwargs
         )
 
-        self.transfer_dock = None
-        self.metrics = Metric()
+        self.consumers_columns = {
+            'actor_rollout': ['prompts', 'prompt_length'],
+            'actor_log_prob': ['input_ids', 'responses', 'response_length', 'prompt_length'],
+            'ref_log_prob': ['input_ids', 'responses', 'response_length', 'prompt_length'],
+            'actor_train': ['responses', 'advantages', 'old_log_prob', 'ref_log_prob',
+                            'input_ids', 'response_length', 'prompt_length'],
+            'compute_advantage': ["responses", "token_level_rewards", "response_length"],
+            'rule_reward': ['prompts', 'responses', 'response_length'],
+            'reward_scores': ['input_ids', 'prompt_length', "responses", "response_length"],
+            'grpo_metrics': ["responses", "token_level_rewards", "response_length",
+                             "rm_scores", "advantages", "returns", "prompt_length"],
+        }
+        if self.dataset_additional_keys:
+            self.consumers_columns['rule_reward'] += self.dataset_additional_keys
+            self.consumers_columns['reward_scores'] += self.dataset_additional_keys
+
+        self.TD_managers_map_consumers = {
+            'ActorHybridWorker': ['actor_rollout', 'actor_log_prob', 'actor_train'],
+            'ActorWorker': ['actor_log_prob', 'actor_train'],
+            'ActorFwdWorker': ['actor_log_prob'],
+            'RolloutWorker': ['actor_rollout'],
+            'ReferenceWorker': ['ref_log_prob'],
+            'RewardWorker': ['reward_scores'],
+            'RuleReward': ['rule_reward'],
+            'ComputeAdvantage': ['compute_advantage'],
+            'Metrics': ['grpo_metrics'],
+        }
+
+        # 未提供ActorMetric，直接用Metric
+        self.metrics = ActorMetric.remote()
         self.transfer_dock_init()
+        self.init_metric()
+
         self.kwargs = kwargs
         self.set_actor_log_prob_skip_flag()
 
-    def transfer_dock_init(self):
-        self.transfer_dock = GRPOTransferDock.remote(self.global_batch_size, self.n_samples_per_prompt,
-                                                     self.metrics, addition_columns=self.dataset_additional_keys)
-        self.actor_worker.sync_init_transfer_dock(self.transfer_dock)
-        self.ref_worker.sync_init_transfer_dock(self.transfer_dock)
+    def init_metric(self):
+        self.actor_worker.sync_init_metrics(self.metrics)
+        self.ref_worker.sync_init_metrics(self.metrics)
         for reward in self.reward_list:
-            if hasattr(reward, 'sync_init_transfer_dock'):
-                reward.sync_init_transfer_dock(self.transfer_dock)
+            if isinstance(reward, RayActorGroup):
+                reward.sync_init_metrics(self.metrics)
             else:
-                reward.init_transfer_dock.remote(self.transfer_dock)
+                reward.init_metrics.remote(self.metrics)
+
+    def transfer_dock_init(self):
+        # 初始化数据节点
+        all_columns = set()
+        for column in self.consumers_columns.values():
+            all_columns.update(column)
+
+        num_data_nodes = self.actor_worker.get_distributed_node_num()
+
+        distrbute_data_nodes = []
+        for data_node_rank in range(num_data_nodes):
+            storage_node = DistributedStorageNode(self.global_batch_size * self.n_samples_per_prompt,
+                                                  data_node_rank,
+                                                  num_data_nodes,
+                                                  list(all_columns))
+            distrbute_data_nodes.append(storage_node)
+        self.distrbute_data_nodes = distrbute_data_nodes
+
+        # 初始化TD Managers
+        self.td_managers_all = []
+        if self.kwargs.get('distribute_td_managers', False):
+            self._transfer_dock_init_distribute()
+        else:
+            self._transfer_dock_init_single()
+
+        # 在数据节点中注册TD Manager
+        for node in self.distrbute_data_nodes:
+            node.handler.register_td_managers.remote(self.td_managers_all)
+
+    def _transfer_dock_init_single(self):
+        consumers_columns_all = list(self.consumers_columns.keys())
+        transfer_dock = self.instance_td_manager(consumers_columns_all)
+        self.metrics_td = transfer_dock
+        self.compute_advantage_td = transfer_dock
+        self.td_managers_all.append(transfer_dock)
+
+        self.actor_worker.sync_init_transfer_dock(transfer_dock)
+        self.ref_worker.sync_init_transfer_dock(transfer_dock)
+        for reward in self.reward_list:
+            if isinstance(reward, RayActorGroup):
+                reward.sync_init_transfer_dock(transfer_dock)
+            else:
+                reward.init_transfer_dock.remote(transfer_dock)
+
+    def _transfer_dock_init_distribute(self):
+        # Actor TD 初始化
+        actor_worker_td = self.instance_td_manager(self.TD_managers_map_consumers['ActorHybridWorker'])
+        self.td_managers_all.append(actor_worker_td)
+        self.actor_worker.sync_init_transfer_dock(actor_worker_td)
+
+        # reference TD 初始化
+        reference_worker_td = self.instance_td_manager(self.TD_managers_map_consumers['ReferenceWorker'])
+        self.td_managers_all.append(reference_worker_td)
+        self.ref_worker.sync_init_transfer_dock(reference_worker_td)
+
+        if self.kwargs.get('reward_resource', {}):
+            reward_worker_td = self.instance_td_manager(self.TD_managers_map_consumers['RewardWorker'])
+            self.td_managers_all.append(reward_worker_td)
+
+        if self.kwargs.get('rule_reward', None):
+            rule_reward_td = self.instance_td_manager(self.TD_managers_map_consumers['RuleReward'])
+            self.td_managers_all.append(rule_reward_td)
+
+        for reward in self.reward_list:
+            if isinstance(reward, RayActorGroup):
+                reward.sync_init_transfer_dock(reward_worker_td)
+            else:
+                reward.init_transfer_dock.remote(rule_reward_td)
+
+        self.compute_advantage_td = self.instance_td_manager(self.TD_managers_map_consumers['ComputeAdvantage'])
+        self.metrics_td = self.instance_td_manager(self.TD_managers_map_consumers['Metrics'])
+        self.td_managers_all += [self.compute_advantage_td, self.metrics_td]
 
     def set_actor_log_prob_skip_flag(self):
         global_batch_size = self.actor_worker.megatron_config.global_batch_size
@@ -127,10 +227,10 @@ class RayGRPOTrainer(RayBaseTrainer):
             logger.info('async start grpo training at iteration: {}/{} ...'.format(iteration, self.train_iters))
 
         while iteration < self.train_iters:
-            ray.get(self.transfer_dock.clear.remote())
+            self.clear_td_managers()
 
             batch = next(data_iters)
-            ray.get(self.transfer_dock.put_prompts_experience.remote(batch, self.dataset_additional_keys))
+            put_prompts(self.metrics_td, batch, self.n_samples_per_prompt, self.dataset_additional_keys)
 
             with Timer(name='iteration', logger=None) as all_timer:
                 # generate sequences
@@ -148,13 +248,13 @@ class RayGRPOTrainer(RayBaseTrainer):
                 self.compute_advantage(blocking=False, guarantee_order=self.guarantee_order)
 
                 # compute reference log_prob
-                self.ref_worker.compute_ref_log_prob(blocking=self.blocking)
+                self.ref_worker.compute_ref_log_prob(blocking=self.blocking)  # 分布式TD移到上面去了，此处和原代码保持一致
 
                 # compute old log_prob
                 if not self.skip_actor_log_prob:
                     self.actor_worker.compute_log_prob(blocking=self.blocking)
 
-                self.actor_worker.wait_all_ref_objs_run_over()
+                self.actor_worker.wait_all_ref_objs_run_over()  # 分布式TD移到上面去了，此处和原代码保持一致
 
                 self.ref_worker.wait_all_ref_objs_run_over()
                 for reward in self.reward_list:
@@ -165,15 +265,13 @@ class RayGRPOTrainer(RayBaseTrainer):
                 self.actor_worker.update(self.kl_ctrl, self.skip_actor_log_prob)
 
                 # collect metrics
-                grpo_data_metrics = compute_grpo_data_metrics(self.transfer_dock,
+                grpo_data_metrics = compute_grpo_data_metrics(self.metrics_td,
                                                               self.global_batch_size * self.n_samples_per_prompt,
                                                               self.tokenizer,
                                                               self.global_batch_size * self.n_samples_per_prompt,
                                                               self.guarantee_order)
-                metrics_result = ray.get(self.transfer_dock.get_metrics.remote())
 
-            metrics_result = metrics_post_processing(metrics_result)
-            metrics_result = metrics_sort(metrics_result, all_timer.last)
+            metrics_result = ray.get(self.metrics.metrics_post_processing.remote())
             tps = compute_tps(self.kwargs, grpo_data_metrics, self.global_batch_size, self.n_samples_per_prompt, all_timer.last)
             vllm_throughput = compute_vllm_throughput(self.kwargs, grpo_data_metrics, self.global_batch_size, self.n_samples_per_prompt, metrics_result["timing/rollout"])
             metrics.update(value=metrics_result)
@@ -198,7 +296,7 @@ class RayGRPOTrainer(RayBaseTrainer):
 
         start_adv_time = time.time()
         compute_advantage_ref = compute_advantage.options(num_cpus=self.num_cpus_for_local_task).remote(
-            self.transfer_dock,
+            self.compute_advantage_td,
             self.gamma,
             self.lam,
             adv_estimator=self.adv_estimator,
@@ -211,14 +309,14 @@ class RayGRPOTrainer(RayBaseTrainer):
             ray.get(compute_advantage_ref)
         end_adv_time = time.time()
         ray.get(
-            self.transfer_dock.update_metrics.remote(
+            self.metrics.update.remote(
                 "timing/adv",
                 value=[round(end_adv_time, 4), round(start_adv_time, 4)],
                 cumulate=True
             )
         )
         ray.get(
-            self.transfer_dock.update_metrics.remote(
+            self.metrics.update.remote(
                 "end_time/end_adv_time",
                 value=[round(end_adv_time, 4)],
                 cumulate=True
@@ -227,3 +325,16 @@ class RayGRPOTrainer(RayBaseTrainer):
 
     def save_checkpoint(self, iteration: int):
         self.actor_worker.save_checkpoint(iteration)
+
+    def instance_td_manager(self, consumers_column):
+        transfer_dock_manager = TransferDockManager.remote(consumers_list=consumers_column,
+                                                           consumers_columns=self.consumers_columns,
+                                                           prompts_num=self.global_batch_size,
+                                                           n_samples_per_prompt=self.n_samples_per_prompt,
+                                                           distrbute_data_nodes=self.distrbute_data_nodes)
+        return transfer_dock_manager
+
+    def clear_td_managers(self):
+        ray.get(self.metrics.reset.remote())
+        for manager in self.td_managers_all:
+            ray.get(manager.clear.remote())

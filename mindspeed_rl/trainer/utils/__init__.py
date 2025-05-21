@@ -9,7 +9,7 @@ from .compute_utils import (
 )
 
 from .training import get_finetune_data_on_this_tp_rank, broadcast_data
-from .transfer_dock import TransferDock, GRPOTransferDock
+from .transfer_dock import TransferDock
 
 __all__ = [
     "AdaptiveKLController",
@@ -19,6 +19,5 @@ __all__ = [
     "broadcast_data",
     "get_last_reward",
     "compute_grpo_data_metrics",
-    'TransferDock',
-    'GRPOTransferDock'
+    'TransferDock'
 ]

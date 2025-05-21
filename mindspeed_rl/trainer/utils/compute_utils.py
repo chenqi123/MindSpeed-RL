@@ -25,6 +25,7 @@ import mindspeed_rl.utils.torch_functional as F
 from mindspeed_rl.utils.pad_process import truncate_rows
 from mindspeed_rl.utils.utils import generate_mask, get_current_dp_range_indexes
 from mindspeed_rl.trainer.utils.transfer_dock import pad_experience
+from mindspeed_rl.trainer.utils.transfer_dock import get_experience, put_experience
 
 
 class AdaptiveKLController:
@@ -148,12 +149,8 @@ def compute_advantage(td, gamma, lam, adv_estimator, experience_count, tokenizer
     sorted_indexes = get_current_dp_range_indexes(experience_count=experience_count,
                                                   assign_batch_size=global_batch_size) if guarantee_order else None
     while not ray.get(td.all_consumed.remote(experience_consumer_stage)):
-        batch_data, index = ray.get(
-            td.get_experience.remote(
-                experience_consumer_stage, experience_columns, experience_count,  # pad_id=pad_token_id
-                indexes=sorted_indexes.pop(0) if guarantee_order else None
-            )
-        )
+        batch_data, index = get_experience(td, experience_consumer_stage, experience_count,
+                                           indexes=sorted_indexes.pop(0) if guarantee_order else None)
         if batch_data and index:
             batch_data = pad_experience(batch_data, pad_token_id) # multiple, tp_size
             response_mask = generate_mask(batch_data["responses"], batch_data["response_length"])
@@ -176,7 +173,7 @@ def compute_advantage(td, gamma, lam, adv_estimator, experience_count, tokenizer
                 "advantages": advantages,
                 "returns": returns,
             }
-            td.put_experience.remote(data_dict=output, indexes=index)
+            put_experience(td, data_dict=output, indexes=index)
 
 
 def get_last_reward(rm_scores, n_sample_batch: int):
@@ -226,10 +223,8 @@ def compute_grpo_data_metrics(
     sorted_indexes = get_current_dp_range_indexes(experience_count=experience_count,
                                                   assign_batch_size=global_batch_size) if guarantee_order else None
     while not ray.get(td.all_consumed.remote(experience_consumer_stage)):
-        batch, index = ray.get(
-            td.get_experience.remote(experience_consumer_stage, experience_columns, experience_count,
-                                     indexes=sorted_indexes.pop(0) if guarantee_order else None)
-        )
+        batch, index = get_experience(td, experience_consumer_stage, experience_count,
+                                      indexes=sorted_indexes.pop(0) if guarantee_order else None)
         if batch and index:
             batch = pad_experience(batch, pad_token_id) # multiple, tp_size
             sequence_score = batch["rm_scores"].sum(-1)
