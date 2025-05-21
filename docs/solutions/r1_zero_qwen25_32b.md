@@ -16,12 +16,14 @@ R1-Zero模型是使用base模型，基于GPRO+规则奖励打分进行训练，�
 | 1000 | 1e-6 (contant) |  32  |  8  |  1.0  |  0.001  |  2048  |  2048  |  base_acc  | - |
 
 **训练过程记录如下：**
-Reward曲线：
 ![](../../sources/images/r1_zero/32b-reward-curses.png)
+<center style="font-size:18px;color:#000000;text-decoration:underline">Reward曲线</center> 
 
-Response length曲线：
+---
+
 ![](../../sources/images/r1_zero/32b-response-curses.png)
 
+<center style="font-size:18px;color:#000000;text-decoration:underline">Response length曲线</center> 
 
 ### 评测结果
 |              Model              | MATH 500 (Pass@1) | AIME24  (Avg@24) | GPQA Diamond (Avg@4) |
@@ -81,7 +83,7 @@ bash examples/ckpt/ckpt_convert_qwen25_mcore2hf.sh
 * [**DeepScaler**](https://huggingface.co/datasets/agentica-org/DeepScaleR-Preview-Dataset/tree/main)
 
 ### 数据预处理
-需要先配置数据处理的yaml文件(configs/datasets/grpo_deepscaler.yaml)
+需要先配置数据处理的yaml文件(configs/datasets/deepscaler.yaml)
 自定义数据集需要设置--map-keys映射，或重写自定义handler；具体参考[**数据集处理部分**](../algorithms/grpo.md)
 
 
@@ -90,7 +92,7 @@ bash examples/ckpt/ckpt_convert_qwen25_mcore2hf.sh
 
   ```shell
   # 启动转换
-  bash examples/data/preprocess_data.sh grpo_deepscaler
+  bash examples/data/preprocess_data.sh deepscaler
   ```
 
 ## 打分器
