@@ -106,7 +106,6 @@ class IntegratedWorker(ActorHybridWorkerBase, ReferenceWorkerBase, RewardWorkerB
 
         ReferenceWorkerBase.compute_ref_log_prob(self)
 
-        ##
         start_offload_time = time.time()
         self.ref_manager.offload_param()
         end_offload_time = time.time()
@@ -123,18 +122,12 @@ class IntegratedWorker(ActorHybridWorkerBase, ReferenceWorkerBase, RewardWorkerB
         if cur_iteration % copy_iteration == 0:  
             begin = time.time()
             ref_params = dict(self.ref_model[0].named_parameters())
-            sample_key = next(iter(ref_params))
-            sample_tensor = ref_params[sample_key].data
-            logger.info(f"[sync_ref] Ref model param key: {sample_key}, shape: {sample_tensor.shape}, mean: {sample_tensor.float().mean():.6f}, std: {sample_tensor.float().std():.6f}")
-            
             for key,val in self.actor_hybrid.train_actor.model[0].named_parameters():
                 ref_key = key.replace("module.module.","module.")
                 device_param = val.data.to(ref_params[ref_key].device)
                 ref_params[ref_key].data.mul_(1.0 - alpha).add_(device_param, alpha=alpha)
-
             torch.distributed.barrier()
             logger.info(f'step {cur_iteration}, rank {torch.distributed.get_rank()} sync ref model with actor model, alpha: {alpha}, time: {time.time() - begin:.2f}s')
-            #self.save_ref_ckpt(cur_iteration)
     
     ##保存ref权重
     def save_ref_ckpt(self, iteration: int):

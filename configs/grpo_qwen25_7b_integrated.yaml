@@ -61,6 +61,10 @@ rl_config:
   kl_penalty: kl
   kl_ctrl_type: fixed
   init_kl_coef: 0.0001
+  sync_ref_model: True
+  ref_model_sync_steps: 1
+  ref_model_mixup_alpha: 0.5
+  ref_save: ./ref_ckpt
   mini_batch_size: 256
   max_prompt_length: 2048
   epochs: 1
