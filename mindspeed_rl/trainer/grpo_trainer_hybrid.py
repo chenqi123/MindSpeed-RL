@@ -174,11 +174,13 @@ class RayGRPOTrainer(RayBaseTrainer):
 
             metrics_result = metrics_post_processing(metrics_result)
             metrics_result = metrics_sort(metrics_result, all_timer.last)
-            tps = compute_tps(self.kwargs, grpo_data_metrics, self.global_batch_size, self.n_samples_per_prompt, all_timer.last)
+            rollout_tps = compute_tps(self.kwargs, grpo_data_metrics, self.global_batch_size, self.n_samples_per_prompt, metrics_result["timing/rollout"])
+            update_tps = compute_tps(self.kwargs, grpo_data_metrics, self.global_batch_size, self.n_samples_per_prompt, metrics_result["timing/update"])
             vllm_throughput = compute_vllm_throughput(self.kwargs, grpo_data_metrics, self.global_batch_size, self.n_samples_per_prompt, metrics_result["timing/rollout"])
             metrics.update(value=metrics_result)
             metrics.update(value=grpo_data_metrics)
-            metrics.update("tokens/p/s", tps)
+            metrics.update("rollout_tokens/p/s", rollout_tps)
+            metrics.update("update_tokens/p/s", update_tps)
             metrics.update("vllm_throughput", vllm_throughput)
             iteration += 1
             logger.info(metrics.metric, iteration, self.train_iters)
@@ -189,6 +191,8 @@ class RayGRPOTrainer(RayBaseTrainer):
                 self.wandb.log_metrics(metrics.metric, iteration)
             if iteration % self.save_interval == 0:
                 self.save_checkpoint(iteration)
+                if self.actor_worker.rl_config.ref_save is not None: 
+                    self.save_ref_checkpoint(iteration)
 
         logger.info('after grpo training is done')
 
@@ -226,3 +230,6 @@ class RayGRPOTrainer(RayBaseTrainer):
 
     def save_checkpoint(self, iteration: int):
         self.actor_worker.save_checkpoint(iteration)
+    
+    def save_ref_checkpoint(self, iteration: int):
+        self.ref_worker.save_ref_checkpoint(iteration)

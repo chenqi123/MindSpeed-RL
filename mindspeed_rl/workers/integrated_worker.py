@@ -2,7 +2,7 @@
 
 import dataclasses
 from typing import Callable
-
+import logging as logger
 import time
 import ray
 import torch
@@ -106,6 +106,7 @@ class IntegratedWorker(ActorHybridWorkerBase, ReferenceWorkerBase, RewardWorkerB
 
         ReferenceWorkerBase.compute_ref_log_prob(self)
 
+        ##
         start_offload_time = time.time()
         self.ref_manager.offload_param()
         end_offload_time = time.time()
@@ -116,6 +117,41 @@ class IntegratedWorker(ActorHybridWorkerBase, ReferenceWorkerBase, RewardWorkerB
                 cumulate=True
             )
         )
+
+    def sync_ref(self, cur_iteration, copy_iteration = 5, alpha=1.0):
+        from megatron.training import get_args
+        if cur_iteration % copy_iteration == 0:  
+            begin = time.time()
+            ref_params = dict(self.ref_model[0].named_parameters())
+            sample_key = next(iter(ref_params))
+            sample_tensor = ref_params[sample_key].data
+            logger.info(f"[sync_ref] Ref model param key: {sample_key}, shape: {sample_tensor.shape}, mean: {sample_tensor.float().mean():.6f}, std: {sample_tensor.float().std():.6f}")
+            
+            for key,val in self.actor_hybrid.train_actor.model[0].named_parameters():
+                ref_key = key.replace("module.module.","module.")
+                device_param = val.data.to(ref_params[ref_key].device)
+                ref_params[ref_key].data.mul_(1.0 - alpha).add_(device_param, alpha=alpha)
+
+            torch.distributed.barrier()
+            logger.info(f'step {cur_iteration}, rank {torch.distributed.get_rank()} sync ref model with actor model, alpha: {alpha}, time: {time.time() - begin:.2f}s')
+            #self.save_ref_ckpt(cur_iteration)
+    
+    ##保存ref权重
+    def save_ref_ckpt(self, iteration: int):
+        self.save_ref_with_ref_save(self.ref_model, iteration)  
+
+    def save_ref_with_ref_save(self, ref_model, iteration):
+        from megatron.training import get_args
+        from megatron.training.checkpointing import save_checkpoint
+        args = get_args()
+
+        original_save_path = args.save
+        args.save = self.rl_config.ref_save
+
+        save_checkpoint(iteration, self.ref_model, self.optimizer, self.opt_param_scheduler,
+                             self.num_floating_point_operations_so_far) 
+
+        args.save = original_save_path
 
     def update(self, kl_ctrl=None, skip_actor_log_prob=False):
         # set update mbs
@@ -132,6 +168,10 @@ class IntegratedWorker(ActorHybridWorkerBase, ReferenceWorkerBase, RewardWorkerB
 
         args.micro_batch_size = mbs
         self.actor_hybrid.train_actor.micro_batch_size = mbs
+        if self.rl_config.sync_ref_model:
+            copy_iteration = self.rl_config.ref_model_sync_steps
+            alpha = self.rl_config.ref_model_mixup_alpha
+            self.sync_ref(self.iteration, copy_iteration, alpha)
 
     def load_checkpoint_with_path(self, model, path, ckpt_only=False):
         """Load model checkpoint from a specified path with flexible control.

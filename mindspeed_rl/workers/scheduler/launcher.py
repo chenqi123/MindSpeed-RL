@@ -283,13 +283,20 @@ class RayActorGroup:
         for actor in self.actor_handlers:
             actor_train_objs.append(actor.update.remote(kl_ctrl, skip_actor_log_prob))
         return ray.get(actor_train_objs)
-
+    
+    #并行地让多个远程 actor 节点（如 GPU worker）同时保存自己的 checkpoint，而不是串行执行保存操作
     def save_checkpoint(self, iteration):
         actor_train_objs = []
         for actor in self.actor_handlers:
-            actor_train_objs.append(actor.save_ckpt.remote(iteration))
+            actor_train_objs.append(actor.save_ckpt.remote(iteration))# 异步远程调用，异步远程保存
         return ray.get(actor_train_objs)
 
+    def save_ref_checkpoint(self, iteration):
+        actor_train_objs = []
+        for actor in self.actor_handlers:
+            actor_train_objs.append(actor.save_ref_ckpt.remote(iteration))# 异步远程调用，异步远程保存
+        return ray.get(actor_train_objs)
+    
     def initialize(self):
         for actor in self.actor_handlers:
             self.temp_actor_ref_objs.append(actor.initialize.remote())

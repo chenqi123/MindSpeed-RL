@@ -263,6 +263,7 @@ def compute_tps(compute_kwargs, metrics_result, gbs, n_samples, time_all):
     return tps
 
 
+######vllm_throughput公式修改
 def compute_vllm_throughput(compute_kwargs, metrics_result, gbs, n_samples, time_rollout):
     actor_resource = compute_kwargs.get('actor_resource', {})
     reference_resource = compute_kwargs.get('reference_resource', {})
@@ -274,7 +275,7 @@ def compute_vllm_throughput(compute_kwargs, metrics_result, gbs, n_samples, time
     reward_npus = reward_resource.get('num_npus', 0) if reward_resource is not None else 0
 
     world_size = actor_npus + reference_npus + reward_npus if not actor_resource_only else actor_npus
-    vllm_throughput = metrics_result['response_length/mean'] * gbs * n_samples / world_size / time_rollout
+    vllm_throughput = (metrics_result['response_length/mean'] + metrics_result['prompt_length/mean']) * gbs * n_samples / world_size / time_rollout
     return vllm_throughput
 
 

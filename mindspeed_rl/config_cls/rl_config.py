@@ -1,3 +1,4 @@
+import logging as logger
 from mindspeed_rl.config_cls.base_config import BaseConfig
 
 
@@ -73,6 +74,10 @@ class RLConfig(BaseConfig):
         self.kl_target = 100.0
         self.adv_estimator = 'group_norm'
         self.kl_penalty = 'kl'
+        self.sync_ref_model = False #ref_sync
+        self.ref_model_sync_steps = 1
+        self.ref_model_mixup_alpha = 1.0
+        self.ref_save = None##保存ref权重
         self.verifier_function = ["base_acc", ]
         self.verifier_weight = [1.0, ]
         self.verifier_parallel = 1
