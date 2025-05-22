@@ -1,4 +1,3 @@
-import logging as logger
 from mindspeed_rl.config_cls.base_config import BaseConfig
 
 
