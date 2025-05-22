@@ -51,6 +51,8 @@ class RLConfig(BaseConfig):
     num_cpus_for_local_task: Number of CPUs for local ray task (default: 1)
     num_cpus_for_placement_group: Number of CPUs for ray worker placement group
     # Default values can still be defined if no config is provided
+    
+    use_remove_padding: Whether to use packed sequences for forward (default: False)
     '''
 
     def __init__(self, config_dict):
@@ -103,6 +105,7 @@ class RLConfig(BaseConfig):
         self.reward_dispatch_size = None
         self.adv_dispatch_size = None
         self.actor_update_dispatch_size = None
+        self.use_remove_padding = False
 
         self.update(config_dict)
 
