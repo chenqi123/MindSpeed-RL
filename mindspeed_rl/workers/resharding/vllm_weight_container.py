@@ -167,7 +167,7 @@ class MegatronStyleVllmWeightContainer:
         self._update_weight_buffers_intra_pp()
         self._update_weight_buffers_inter_pp()
 
-        # 加一个判断，如果是MOE模型，则执行_update_weight_buffers_ep+_send_receive_experts两组
+        # 执行_update_weight_buffers_ep+_send_receive_experts的前提条件
         if(self.moe_tp_extend_ep):
             self._update_weight_buffers_ep()
             self._send_receive_experts()
@@ -215,7 +215,7 @@ class MegatronStyleVllmWeightContainer:
             first_key = list(dict(model_chunk.named_parameters()).keys())[0]
             while first_key.startswith("module."):
                 model_chunk = model_chunk.module
-                first_key = first_key[len("module."):]  # 更新键，去掉一个module.
+                first_key = first_key[len("module."):]
             unwraped_model.append(model_chunk)
         return unwraped_model
 
@@ -392,7 +392,7 @@ class MegatronStyleVllmWeightContainer:
             if(cur_pp_rank == pp_rank):
                 weight_names = self.weight_names_per_pp[pp_rank]
                 weight_names_meta = self.weight_adaptor.convert_weight_name_meta(weight_names)
-                normal_layer_func = partial(self.weight_adaptor.global2local_layer, num_layer_list=self._vpp_layer_list)
+                normal_layer_func = partial(self.weight_adaptor.global2local_layer, num_layer_list=self._vpp_layer_list, global2local_map=self._global2local_map)
                 name_pairs = sorted(list(set([(name, vpp_rank, self.weight_adaptor.replace_name_i2t(normal_layer_func(name, vpp_rank=vpp_rank)))
                                       for vpp_rank, names_per_vpp in enumerate(weight_names_meta) for name in names_per_vpp])))
                 true_megatron_model = self._unwrap_megatron_model(self.megatron_model)
