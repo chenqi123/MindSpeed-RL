@@ -154,6 +154,8 @@ class BaseWorker(BaseRayWorker, ABC):
         self.model = None
         self.td = None
         self.args = None
+        
+    batch_from_reference = {}
 
     @mstx_timer_decorator
     def all_consumed(self, experience_consumer_stage, sorted_indexes, use_vllm=False):

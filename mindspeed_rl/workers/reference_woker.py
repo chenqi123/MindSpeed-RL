@@ -101,6 +101,9 @@ class ReferenceWorkerBase(BaseWorker):
                                                                  indexes=sorted_indexes.pop(
                                                                      0) if self.rl_config.guarantee_order else None,
                                                                  get_n_samples=False)
+            if self.rl_config.use_integrated_worker and self.rl_config.guarantee_order:
+                for col in experience_columns:
+                    self.batch_from_reference[col] = batch_data[col]
             
             if not start_time_defined:
                 start_time = time.time()
