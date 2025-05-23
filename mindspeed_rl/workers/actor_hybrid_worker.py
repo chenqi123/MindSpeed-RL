@@ -104,11 +104,17 @@ class ActorHybridWorkerBase(BaseWorker):
         self.td = td
         self.empty_cache()
 
+    def init_metrics(self, metrics):
+        self.metrics = metrics
+
     def get_iteration(self):
         return self.args.iteration
 
     def get_consumed_train_samples(self):
         return self.args.consumed_train_samples
+
+    def get_distributed_node_num(self):
+        return self.parallel_state.get_data_parallel_world_size()
 
     def update(self, kl_ctrl=None, skip_actor_log_prob=False):
         if skip_actor_log_prob:
@@ -132,7 +138,7 @@ class ActorHybridWorkerBase(BaseWorker):
         learning_rate = None
         for param_group in self.optimizer.param_groups:
             learning_rate = param_group['lr']
-        ray.get(self.td.update_metrics.remote(key='grpo/lr', value=learning_rate))
+        ray.get(self.metrics.update.remote(key='grpo/lr', value=learning_rate))
         sorted_indexes = self.get_dp_range_indexes(experience_count,
                                                    use_vllm=False) if self.rl_config.guarantee_order else None
         start_time_defined = False
@@ -156,9 +162,9 @@ class ActorHybridWorkerBase(BaseWorker):
                 self.num_floating_point_operations_so_far += num_floating_point_operations(self.args,
                                                                                            self.megatron_config.global_batch_size)
                 if self.parallel_state.is_pipeline_last_stage() and self.parallel_state.get_tensor_model_parallel_rank() == 0:
-                    ray.get(self.td.update_metrics.remote(value=metrics, cumulate=True))
+                    ray.get(self.metrics.update.remote(value=metrics, cumulate=True))
                     ray.get(
-                        self.td.update_metrics.remote(
+                        self.metrics.update.remote(
                             "timing/update",
                             value=[round(time.time(), 4), round(start_time, 4)],
                             cumulate=True
@@ -170,7 +176,7 @@ class ActorHybridWorkerBase(BaseWorker):
         self.sharding_manager.exit_train_mode()
         sharding_train_interval += (time.time() - start_sharding_exit_train)
         ray.get(
-            self.td.update_metrics.remote(
+            self.metrics.update.remote(
                 "timing/resharding_to_train",
                 value=[sharding_train_interval],
                 cumulate=True
@@ -239,7 +245,7 @@ class ActorHybridWorkerBase(BaseWorker):
                 self.collect_transfer_dock_data(outputs, index, use_vllm=True)
                 end_time = time.time()
                 ray.get(
-                        self.td.update_metrics.remote(
+                        self.metrics.update.remote(
                             "timing/rollout",
                             value=[round(end_time, 4), round(start_time, 4)],
                             cumulate=True
@@ -250,7 +256,7 @@ class ActorHybridWorkerBase(BaseWorker):
         self.sharding_manager.exit_infer_mode()
         sharding_infer_interval += (time.time() - start_sharding_exit_infer)
         ray.get(
-            self.td.update_metrics.remote(
+            self.metrics.update.remote(
                 "timing/resharding_to_infer",
                 value=[sharding_infer_interval],
                 cumulate=True
@@ -290,14 +296,14 @@ class ActorHybridWorkerBase(BaseWorker):
                     self.collect_transfer_dock_data(output, index)
                 end_time = time.time()
                 ray.get(
-                        self.td.update_metrics.remote(
+                        self.metrics.update.remote(
                             "timing/old_log_p",
                             value=[round(end_time, 4), round(start_time, 4)],
                             cumulate=True
                         )
                 )
                 ray.get(
-                        self.td.update_metrics.remote(
+                        self.metrics.update.remote(
                             "end_time/old_log_p",
                             value=[round(end_time, 4)],
                             cumulate=True

@@ -6,6 +6,7 @@ from mindspeed_rl.models.rule_verifier import compute_verifier_score
 from mindspeed_rl.utils.loggers import Loggers
 from mindspeed_rl.trainer.utils.transfer_dock import pad_experience
 from mindspeed_rl.utils.utils import get_least_common_multiple, get_current_dp_range_indexes
+from mindspeed_rl.trainer.utils.transfer_dock import get_experience, put_experience
 
 logger = Loggers("rule_reward")
 
@@ -24,6 +25,9 @@ class RuleReward(object):
     def init_transfer_dock(self, td):
         self.td = td
 
+    def init_metrics(self, metrics):
+        self.metrics = metrics
+
     def compute_rm_score(self):
         experience_consumer_stage = 'rule_reward'
         experience_columns = ['prompts', 'responses', 'response_length', *self.megatron_config.dataset_additional_keys]
@@ -35,14 +39,8 @@ class RuleReward(object):
 
         pad_token_id = self.tokenizer.pad if self.tokenizer.pad else self.tokenizer.eod
         while not ray.get(self.td.all_consumed.remote(experience_consumer_stage)):
-            batch_data, index = ray.get(
-                self.td.get_experience.remote(
-                    experience_consumer_stage,
-                    experience_columns,
-                    experience_count,
-                    indexes=sorted_indexes.pop(0) if self.rl_config.guarantee_order else None
-                )
-            )  # cpu数据
+            batch_data, index = get_experience(self.td, experience_consumer_stage, experience_count,
+                                               indexes=sorted_indexes.pop(0) if self.rl_config.guarantee_order else None)
 
             if batch_data and index:
                 batch_data = pad_experience(batch_data, pad_token_id) # multiple, tp_size
@@ -61,7 +59,7 @@ class RuleReward(object):
                                                                       self.hf_tokenizer, ignore_token)
                 
                 for key, value in metrics.items():
-                    ray.get(self.td.update_metrics.remote(key, value=value, cumulate=True))
+                    ray.get(self.metrics.update.remote(key, value=value, cumulate=True))
 
                 output = {"rm_scores": token_level_rewards, "token_level_rewards": token_level_rewards}
-                self.td.put_experience.remote(data_dict=output, indexes=index)
+                put_experience(self.td, data_dict=output, indexes=index)
