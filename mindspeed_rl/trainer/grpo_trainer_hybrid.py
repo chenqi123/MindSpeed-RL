@@ -164,7 +164,13 @@ class RayGRPOTrainer(RayBaseTrainer):
 
                 # update actor
                 self.actor_worker.update(self.kl_ctrl, self.skip_actor_log_prob)
-
+                
+                #sync ref
+                if self.ref_worker.rl_config.sync_ref_model:
+                    copy_iteration = self.ref_worker.rl_config.ref_model_sync_steps
+                    alpha = self.ref_worker.rl_config.ref_model_mixup_alpha
+                    self.actor_worker.sync_ref(iteration, copy_iteration, alpha)
+                
                 # collect metrics
                 grpo_data_metrics = compute_grpo_data_metrics(self.transfer_dock,
                                                               self.global_batch_size * self.n_samples_per_prompt,
@@ -190,6 +196,8 @@ class RayGRPOTrainer(RayBaseTrainer):
                 self.wandb.log_metrics(metrics.metric, iteration)
             if iteration % self.save_interval == 0:
                 self.save_checkpoint(iteration)
+                if self.actor_worker.rl_config.ref_save is not None: 
+                    self.save_ref_checkpoint(iteration)
 
         logger.info('after grpo training is done')
         ray.shutdown()
@@ -228,3 +236,6 @@ class RayGRPOTrainer(RayBaseTrainer):
 
     def save_checkpoint(self, iteration: int):
         self.actor_worker.save_checkpoint(iteration)
+    
+    def save_ref_checkpoint(self, iteration: int):
+        self.ref_worker.save_ref_checkpoint(iteration)

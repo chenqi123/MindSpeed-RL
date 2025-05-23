@@ -288,10 +288,22 @@ class RayActorGroup:
             actor_train_objs.append(actor.update.remote(kl_ctrl, skip_actor_log_prob))
         return ray.get(actor_train_objs)
 
+    def sync_ref(self, cur_iteration, copy_iteration, alpha):
+        actor_train_objs = []
+        for actor in self.actor_handlers:
+            actor_train_objs.append(actor.sync_ref.remote(cur_iteration, copy_iteration, alpha))
+        return ray.get(actor_train_objs)
+    
     def save_checkpoint(self, iteration):
         actor_train_objs = []
         for actor in self.actor_handlers:
             actor_train_objs.append(actor.save_ckpt.remote(iteration))
+        return ray.get(actor_train_objs)
+    
+    def save_ref_checkpoint(self, iteration):
+        actor_train_objs = []
+        for actor in self.actor_handlers:
+            actor_train_objs.append(actor.save_ref_ckpt.remote(iteration))# 异步远程调用，异步远程保存
         return ray.get(actor_train_objs)
 
     def initialize(self):
