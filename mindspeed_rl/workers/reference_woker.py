@@ -84,6 +84,9 @@ class ReferenceWorkerBase(BaseWorker):
     def init_transfer_dock(self, td):
         self.td = td
 
+    def destroy_transfer_dock(self):
+        del self.td
+
     @mstx_timer_decorator
     def compute_ref_log_prob(self):
         experience_consumer_stage = 'ref_log_prob'

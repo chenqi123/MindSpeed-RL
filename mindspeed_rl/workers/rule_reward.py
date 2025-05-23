@@ -24,6 +24,9 @@ class RuleReward(object):
     def init_transfer_dock(self, td):
         self.td = td
 
+    def destroy_transfer_dock(self):
+        del self.td
+
     def compute_rm_score(self):
         experience_consumer_stage = 'rule_reward'
         experience_columns = ['prompts', 'responses', 'response_length', *self.megatron_config.dataset_additional_keys]
