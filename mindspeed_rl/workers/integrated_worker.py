@@ -155,7 +155,7 @@ class IntegratedWorker(ActorHybridWorkerBase, ReferenceWorkerBase, RewardWorkerB
             ref_params = dict(self.ref_model[0].named_parameters())
             
             for key, val in self.actor_hybrid.train_actor.model[0].named_parameters():
-                ref_key = key.replace("module.module.","module.")
+                ref_key = key.replace("module.module.", "module.")
                 device_param = val.data.to(ref_params[ref_key].device)
                 ref_params[ref_key].data.mul_(1.0 - alpha).add_(device_param, alpha=alpha)
 
