@@ -149,12 +149,12 @@ class IntegratedWorker(ActorHybridWorkerBase, ReferenceWorkerBase, RewardWorkerB
         else:
             ActorHybridWorkerBase.compute_log_prob(self)
 
-    def sync_ref(self, cur_iteration, copy_iteration = 5, alpha=1.0):
+    def sync_ref(self, cur_iteration, copy_iteration, alpha):
         if cur_iteration % copy_iteration == 0:  
             begin = time.time()
             ref_params = dict(self.ref_model[0].named_parameters())
             
-            for key,val in self.actor_hybrid.train_actor.model[0].named_parameters():
+            for key, val in self.actor_hybrid.train_actor.model[0].named_parameters():
                 ref_key = key.replace("module.module.","module.")
                 device_param = val.data.to(ref_params[ref_key].device)
                 ref_params[ref_key].data.mul_(1.0 - alpha).add_(device_param, alpha=alpha)
