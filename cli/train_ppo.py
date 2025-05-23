@@ -34,6 +34,7 @@ from mindspeed_rl.workers.reference_woker import ReferenceWorker
 from mindspeed_rl.workers.reward_woker import RewardWorker
 from mindspeed_rl.workers.integrated_worker import IntegratedWorker
 from mindspeed_rl.workers.critic_worker import CriticWorker
+from mindspeed_rl.workers.scheduler.launcher import construct_colocate_placement_groups
 
 cur_file_dir = Path(__file__).absolute().parent.parent
 logger = Loggers("ppo_train")
@@ -50,10 +51,12 @@ def train(config):
 
     reward_list = []
 
+    pgs = construct_colocate_placement_groups(rl_config)
+
     if rl_config.use_integrated_worker:
         integrated_worker = RayActorGroup(
             worker=IntegratedWorker,
-            placement_group=None,
+            placement_group=pgs,
             megatron_config=actor_config,
             rl_config=rl_config,
             generate_config=generate_config,
@@ -69,7 +72,7 @@ def train(config):
 
         critic_worker = RayActorGroup(
             worker=CriticWorker,
-            placement_group=None,
+            placement_group=pgs,
             megatron_config=critic_config,
             rl_config=rl_config,
             model_provider=rm_model_provider,

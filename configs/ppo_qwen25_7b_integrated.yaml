@@ -46,6 +46,7 @@ actor_config:
   adam_beta1: 0.9
   adam_beta2: 0.95
   initial_loss_scale: 4096
+  finetune: true
   load: ./ckpt
   save: ./ckpt
   no_load_optim: true
@@ -65,6 +66,7 @@ critic_config:
   adam_beta1: 0.9
   adam_beta2: 0.95
   initial_loss_scale: 4096
+  finetune: true
   no_load_optim: True
   no_load_rng: True
   load: ./ckpt

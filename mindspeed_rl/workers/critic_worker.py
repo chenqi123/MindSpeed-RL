@@ -13,6 +13,7 @@ from mindspeed_rl.models.critic import Critic
 from mindspeed_rl.utils.pad_process import truncate_rows
 from mindspeed_rl.utils.tokenizer import BaseTokenizer
 from mindspeed_rl.workers.base_worker import BaseWorker
+from mindspeed_rl.workers.resharding.megatron_sharding_manager import MegatronOffLoader
 from mindspeed_rl.utils.compute import get_parallel_state
 from mindspeed_rl.trainer.utils.parallel_state import is_pipeline_last_stage, get_tensor_model_parallel_rank
 from mindspeed_rl.utils.utils import num_floating_point_operations, get_attr_wrapped_model
@@ -56,12 +57,17 @@ class CriticWorkerBase(BaseWorker):
         )
         self.reward = None
         self.num_floating_point_operations_so_far = 0
+        self.critic_offloader = None
 
     def initialize(self):
         self.setup_distributed_rank()
         self.model, self.optimizer, self.opt_param_scheduler = self._build_model_optimizer()
         self._set_no_sync_func()
-        
+        self.critic_offloader = MegatronOffLoader(self.model, self.optimizer)
+        self.critic_offloader.offload_optimizer()
+        self.critic_offloader.offload_grad()
+        self.critic_offloader.offload_param()
+
         if self.megatron_config.load is not None or self.megatron_config.pretrained_checkpoint is not None:
             self.megatron_config.iteration, self.megatron_config.num_floating_point_operations_so_far = self.load_checkpoint(
                 self.model, None, None, strict=False)
@@ -90,6 +96,7 @@ class CriticWorkerBase(BaseWorker):
         return self.args.iteration
 
     def compute_values(self):
+        self.critic_offloader.onload_param()
         experience_consumer_stage = 'critic_compute_values'
         experience_columns = ['input_ids', 'prompt_length', "responses", "response_length"]
         experience_count = self.rl_config.critic_value_dispatch_size
@@ -131,6 +138,7 @@ class CriticWorkerBase(BaseWorker):
                             cumulate=True
                         )
                     )
+        self.critic_offloader.offload_param()
         parallel_state = get_parallel_state()
         use_vllm = False
         if is_pipeline_last_stage(parallel_state, use_vllm) and get_tensor_model_parallel_rank(parallel_state, use_vllm) == 0:
@@ -144,6 +152,9 @@ class CriticWorkerBase(BaseWorker):
 
 
     def update(self, kl_ctrl=None):
+        self.critic_offloader.onload_param()
+        self.critic_offloader.onload_optimizer()
+        self.critic_offloader.onload_grad()
         self.args.curr_iteration = self.iteration
 
         experience_consumer_stage = 'critic_train'
@@ -193,7 +204,9 @@ class CriticWorkerBase(BaseWorker):
                             cumulate=True
                         )
                     )
-
+        self.critic_offloader.offload_optimizer()
+        self.critic_offloader.offload_grad()
+        self.critic_offloader.offload_param()
         self.iteration += 1
 
 
@@ -225,7 +238,6 @@ class CriticWorkerBase(BaseWorker):
 
         config.finalize_model_grads_func = self.finalize_model_grads
 
-        
-@ray.remote(resources={"NPU": 0.4})
+@ray.remote(resources={"NPU": 0.3})
 class CriticWorker(CriticWorkerBase):
     pass
