@@ -301,3 +301,8 @@ class RayActorGroup:
 
     def get_consumed_train_samples(self):
         return ray.get(self.actor_handlers[0].get_consumed_train_samples.remote())
+
+
+    def sync_destroy_transfer_dock(self):
+        for actor in self.actor_handlers:
+            ray.get(actor.destroy_transfer_dock.remote())

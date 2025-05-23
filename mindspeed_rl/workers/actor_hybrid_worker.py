@@ -112,6 +112,9 @@ class ActorHybridWorkerBase(BaseWorker):
         self.td = td
         self.empty_cache()
 
+    def destroy_transfer_dock(self):
+        del self.td
+
     def get_iteration(self):
         return self.args.iteration
 

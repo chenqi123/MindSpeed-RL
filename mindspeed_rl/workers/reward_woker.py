@@ -78,6 +78,9 @@ class RewardWorkerBase(BaseWorker):
     def init_transfer_dock(self, td):
         self.td = td
 
+    def destroy_transfer_dock(self):
+        del self.td
+
     def compute_rm_score(self):
         experience_consumer_stage = 'reward_scores'
         experience_columns = ['input_ids', 'prompt_length', "responses", "response_length",
