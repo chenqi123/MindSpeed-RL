@@ -139,6 +139,7 @@ class CriticWorkerBase(BaseWorker):
                         )
                     )
         self.critic_offloader.offload_param()
+        self.empty_cache()
         parallel_state = get_parallel_state()
         use_vllm = False
         if is_pipeline_last_stage(parallel_state, use_vllm) and get_tensor_model_parallel_rank(parallel_state, use_vllm) == 0:
@@ -207,6 +208,7 @@ class CriticWorkerBase(BaseWorker):
         self.critic_offloader.offload_optimizer()
         self.critic_offloader.offload_grad()
         self.critic_offloader.offload_param()
+        self.empty_cache()
         self.iteration += 1
 
 
