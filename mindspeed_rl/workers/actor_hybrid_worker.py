@@ -269,9 +269,9 @@ class ActorHybridWorkerBase(BaseWorker):
                         )
                 )
         profiler_step(actor_generate_profiler)
-        start_sharding_exit_infer = time.time()
-        self.sharding_manager.exit_infer_mode()
-        sharding_infer_interval += (time.time() - start_sharding_exit_infer)
+        start_reshard_to_train = time.time()
+        self.sharding_manager.reshard_to_train_mode()
+        end_reshard_to_train = time.time()
         ray.get(
             self.td.update_metrics.remote(
                 "timing/resharding_to_infer",
