@@ -227,11 +227,15 @@ def convert_alpaca_to_intermediate(sample: Dict[str, List[Any]], dataset_attr: "
         else:
             response = []
     else:
-        if dataset_attr.response and isinstance(sample[dataset_attr.response], list):
+        if dataset_attr.response and isinstance(sample[dataset_attr.response], dict):
             response = [
-                {"role": Role.ASSISTANT.value, "content": content} for content in sample[dataset_attr.response]
+                {
+                    "role": Role.ASSISTANT.value,
+                    "content": content
+                }
+                for content in [sample[dataset_attr.response]['ground_truth']]
             ]
-        elif dataset_attr.response and isinstance(sample[dataset_attr.response], str):
+        elif dataset_attr.response and isinstance(sample[dataset_attr.response], list):
             response = [{"role": Role.ASSISTANT.value, "content": sample[dataset_attr.response]}]
         else:
             response = []

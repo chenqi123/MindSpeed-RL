@@ -75,8 +75,9 @@ class RewardWorkerBase(BaseWorker):
             temperature=self.generate_config.sampling_config["temperature"]
         )
 
-    def init_transfer_dock(self, td):
+    def init_transfer_dock(self, td, temp_td=None):
         self.td = td
+        self.temp_td = temp_td
 
     def compute_rm_score(self):
         experience_consumer_stage = 'reward_scores'

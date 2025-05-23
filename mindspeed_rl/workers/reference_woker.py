@@ -81,8 +81,9 @@ class ReferenceWorkerBase(BaseWorker):
             temperature=self.generate_config.sampling_config["temperature"]
         )
 
-    def init_transfer_dock(self, td):
+    def init_transfer_dock(self, td, temp_td=None):
         self.td = td
+        self.temp_td = temp_td
 
     @mstx_timer_decorator
     def compute_ref_log_prob(self):
