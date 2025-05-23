@@ -12,6 +12,7 @@ from mindspeed_rl.models.loss.loss_func_factory import LossFuncFactory
 from mindspeed_rl.utils.utils import (
     append_to_dict, generate_mask, generate_position_ids, get_tune_attention_mask
 )
+from mindspeed_rl.utils.compute import get_parallel_state
 
 
 class BaseTrainingEngine(ABC):
@@ -47,9 +48,12 @@ class BaseTrainingEngine(ABC):
             stage: str = None,
             kl_ctrl: float = 0.0,
             clip_ratio: float = 0.1,
+            temperature: float = 1.0,
             role: str = None,
             micro_batch_size: int = 1,
             forward_backward_func: Callable = None,
+            entropy_coeff: float = 0.0,
+            kl_penalty: str = "low_var_kl",
             **kwargs):
         self.forward_backward_func = forward_backward_func
         self.micro_batch_size = micro_batch_size
@@ -63,7 +67,10 @@ class BaseTrainingEngine(ABC):
         self.stage = stage
         self.role = role
         self.kl_ctrl = kl_ctrl
+        self.kl_penalty = kl_penalty
         self.clip_ratio = clip_ratio
+        self.entropy_coeff = entropy_coeff
+        self.temperature = temperature
         self.loss_func: BaseLossFunc = LossFuncFactory.get_instance(self.stage, self.role)
         self.kwargs = kwargs
 
@@ -91,6 +98,7 @@ class BaseTrainingEngine(ABC):
         def forward_step(batch_iter, model):
             input_ids, attention_mask, position_ids, process_batch = self._get_forward_batch_info(batch_iter)
             output = model(input_ids=input_ids, attention_mask=attention_mask, position_ids=position_ids)
+            output.div_(self.temperature)
             return output, partial(self.loss_func.compute_loss, batch=process_batch, forward_only=forward_only)
 
         # batch should be a list of batches inside micro-batches
@@ -174,15 +182,14 @@ class BaseTrainingEngine(ABC):
                 update_successful, grad_norm, num_zeros_in_grad = self.optimizer.step()
 
                 if update_successful:
-                    increment = self.mini_batch_size_per_dp
+                    data_parallel_world_size = get_parallel_state().get_data_parallel_world_size()
+                    increment = self.mini_batch_size_per_dp * data_parallel_world_size
                     self.opt_param_scheduler.step(increment=increment)
                 grad_norm_list.append(grad_norm) 
 
                 for metric in metric_micro_batch:
                     append_to_dict(metrics, metric)  # append the metric from this micro-batch to global metrics.
 
-            # add empty cache after each compute
-            torch.cuda.empty_cache()
         grad_norm = sum(grad_norm_list) / len(grad_norm_list)
         metrics["grad_norm"] = grad_norm_list
         return metrics

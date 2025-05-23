@@ -11,6 +11,8 @@ import torch
 import torch.distributed
 from torch.nn.utils.rnn import pad_sequence
 from transformers import AutoConfig
+from vllm import LLM, SamplingParams
+from mindspeed_rl.utils.utils import mstx_timer_decorator
 
 
 def dummy_compile(*compile_args, **compile_kwargs):
@@ -25,7 +27,6 @@ def dummy_compile(*compile_args, **compile_kwargs):
 
 torch.jit.script = dummy_compile
 torch.compile = dummy_compile
-from vllm import LLM, SamplingParams
 
 from mindspeed_rl.utils.loggers import Loggers
 from mindspeed_rl.models.base.base_inference_engine import BaseInferEngine
@@ -116,7 +117,8 @@ class VLLMInferEngine(BaseInferEngine):
                 top_k=sampling_config.get('top_k', 50),
                 min_p=sampling_config.get('min_p', 0.0),
                 temperature=sampling_config.get('temperature', 0.2),
-                detokenize=sampling_config.get('detokenize', False)
+                detokenize=sampling_config.get('detokenize', False),
+                seed=sampling_config.get('seed', None)
             )
         except Exception as e:
             raise ValueError(f"Error creating SamplingParams from dictionary") from e
@@ -237,6 +239,7 @@ class VLLMInferEngine(BaseInferEngine):
                 mla.w_vc = None
 
     @torch.no_grad()
+    @mstx_timer_decorator
     def generate_sequences(self, idx_list, **kwargs):
         self.init_cache_engine()
         with self.update_sampling_params(**kwargs):

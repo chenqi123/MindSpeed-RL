@@ -2,7 +2,6 @@
 # Copyright (c) 2020; NVIDIA CORPORATION. All rights reserved.
 # Copyright (c) 2025, HUAWEI CORPORATION. All rights reserved.
 
-
 class PretrainingSampler:
     '''
     PretrainingSampler class used for megatron engine.

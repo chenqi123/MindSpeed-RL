@@ -1,27 +1,39 @@
 # DeepSeek-R1-Zero-Qwen25-7B
-R1-Zero模型是使用base模型，基于GPRO+规则奖励打分进行训练，本篇工作使用Qwen25-7B模型复现DeepSeek-R1-Zero在Math领域的工作，使用双机A2，耗时1.037天。
+R1-Zero模型是使用base模型，基于GPRO+规则奖励打分进行训练，本篇工作使用Qwen25-7B模型复现DeepSeek-R1-Zero在Math领域的工作。
 
 ## 整体流程示意图
+
 ![](../../sources/images/r1_zero/r1_zero_roadmap.png)
 
 
 ## 复现效果
 ### 训练细节
-    我们使用Qwen-2.5-7B base模型在orz数据集上训练，使用标准的格式奖励和准确性奖励，训练超参如下：
+
+我们使用Qwen-2.5-7B base模型在deepscaler数据集上训练，使用标准的格式奖励和准确性奖励，训练超参如下：
+
 |  迭代  | 学习率 |  gbs  |  采样数 | 温度 |  kl-coef | 输入长度 | 输出长度 | 规则奖励 | 奖励模型 |
 |:----:|:----:|:----:|:----:|:----:|:----:|:----:|:----:|:----:|:----:|
-| 280 | 5e-7 (cosine) |  64  |  8  |  0.8  |  0.0001  |  1024  |  2048  |  base_acc  | - |
+| 800 | 1e-6 (constant) |  32  |  8  |  1.0  |  0.001  |  2048  |  2048  |  base_acc  | - |
 
-**训练过程用tensorboard记录如下：**
-![](../../sources/images/r1_zero/qwen7b_curses.png)
+**训练过程记录如下：**
+
+**Reward曲线：**
+
+![](../../sources/images/r1_zero/7b-reward-curses.png)
+
+**Response length曲线：**
+
+![](../../sources/images/r1_zero/7b-response-curses.png)
 
 
 ### 评测结果
-|              Model              | MATH 500 (Pass@1) | AIME24  (Avg@32) | GPQA Diamond (Avg@32) |
+|              Model              | MATH 500 (Pass@1) | AIME24  (Avg@24) | GPQA Diamond (Avg@4) |
 |:-------------------------------:|:-----:|:-----:|:-----:|
-| Qwen-2.5-7B | 54.4 | 6.6 | 27.7 |
-| Open-R1 | 69 | - | - |
-| **Qwen-2.5-7B + MindSpeed-RL** | **70.6** | **16.2** | **37.3** |
+| Qwen-2.5-7B  | 62.8 | 9.1 | 27.9 |
+| **MindSpeed-RL/竞品 200iter** | **77**/75.4 | **13.7**/12 | **35.8**/26.2 |
+| **MindSpeed-RL/竞品 400iter** | **76.2**/75.6 | **12.9**/12.6 | **40.9**/36.3 |
+| **MindSpeed-RL/竞品 600iter** | **76.6**/78.4 | **14.5**/13.7 | **37.3**/35.3 |
+| **MindSpeed-RL/竞品 800iter** | **76.4**/75.8 | **16.2**/12.9 | **36.3**/34.3 |
 
 
 ### Aha-Moment
@@ -46,12 +58,8 @@ R1-Zero模型是使用base模型，基于GPRO+规则奖励打分进行训练，�
 在进行RL训练之前，模型需要从HuggingFace权重转换为megatron权重，可参考[**权重转换部分**](../algorithms/grpo.md)
 
 ```bash
-source /usr/local/Ascend/ascend-toolkit/set_env.sh
-
 # 设置需要的权重转换参数
-
-# actor使用TP2PP4，将脚本里改成TP2PP4配置
-# reference使用TP2PP2，将脚本里改成TP2PP2配置
+# 全共卡方案actor和ref model使用TP4PP1，将脚本里改成TP4PP1配置
 bash examples/ckpt/ckpt_convert_qwen25_hf2mcore.sh
 
 # 训练完后如需要转回HF格式
@@ -69,12 +77,12 @@ bash examples/ckpt/ckpt_convert_qwen25_mcore2hf.sh
 
 
 ## 数据集
-对于7B模型应使用难度适中的数据集，所以我们使用Orz math 57K来训练
+对于7B模型我们使用DeepScale 40K来训练
 
-* [**Orz**](https://huggingface.co/datasets/pe-nlp/orz_math_57k)
+* [**DeepScaler**](https://huggingface.co/datasets/agentica-org/DeepScaleR-Preview-Dataset/tree/main)
 
 ### 数据预处理
-需要先配置数据处理的yaml文件(configs\datasets\r1_zero_qwen25_7b.yaml)
+需要先配置数据处理的yaml文件(configs/datasets/deepscaler.yaml)
 自定义数据集需要设置--map-keys映射，或重写自定义handler；具体参考[**数据集处理部分**](../algorithms/grpo.md)
 
 
@@ -83,7 +91,7 @@ bash examples/ckpt/ckpt_convert_qwen25_mcore2hf.sh
 
   ```shell
   # 启动转换
-  bash examples/data/preprocess_data.sh r1_zero_qwen25_7b
+  bash examples/data/preprocess_data.sh deepscaler
   ```
 
 ## 打分器
@@ -93,102 +101,18 @@ DeepSeek-R1-Zero训练的过程中仅使用了基于程序的打分器而没有�
 
 ## 训练
 ### 背景
-```
-传统的PPO中需要一个通过广义优势估计（Generalized Advantage Estimation）计算得到的advantage，并依赖于和reward model同结构的需要同步训练的critic model计算得到价值函数(V)
-```
 
-```
+传统的PPO中需要一个通过广义优势估计（Generalized Advantage Estimation）计算得到的advantage，并依赖于和reward model同结构的需要同步训练的critic model计算得到价值函数(V)
+
 GRPO通过分组采样n个输出，利用组内的平均奖励作为基线计算每个输出在组内的相对奖励，并基于相对奖励计算优势值，从而避免了引入额外的价值网络（critic model）
-```
+
 ![](../../sources/images/r1_zero/grpo.png)
 
 DeepSeek-R1-Zero的训练过程使用GRPO算法，将ORM（结果奖励模型）替换为基于规则的打分器。
 
 ### 配置准备
 
-模型结构的配置文件位于configs/model下，训练配置文件位于configs/目录下，我们以qwen2.5-7b为例[r1_zero_qwen25_7b.yaml]，该配置用到了16卡，为了进一步加速可以不断增加推理DP的数量。以下为参数配置：
-
-```yaml
-defaults:
-  - model:
-      - qwen25-7b                        <-- 网络结构需要定义在model目录的yaml文件下
-
-megatron_training:
-  global_batch_size: 64                   <-- 经过多少样本后actor-train和rollout权重同步
-  ...
-  dataset_additional_keys: ['labels',]    <-- 使用打分器时需要的额外字段
-
-actor_config:
-  model: qwen25-7b
-  micro_batch_size: 1          <-- 训练的mbs
-  ...
-  lr: 5e-7
-  lr_decay_style: cosine     <-- 学习率衰减方式
-  min_lr: 5e-8
-  weight_decay: 0.0            <-- 正则化强度系数
-  lr_warmup_fraction: 0.0      <-- 控制学习率预热
-  ...
-  no_load_optim: false         <-- 续训加载优化器状态
-  no_load_rng: false           <-- 续训加载数据随机数生成器
-  no_save_optim: false         <-- 保存权重时同时保存优化器状态
-  no_save_rng: false           <-- 保存权重时同时保存数据随机数生成器
-
-ref_config:
-  model: qwen25-7b
-  ...
-
-reward_config:
-  model: qwen25_7b
-  ...
-
-rl_config:
-  blocking: false              <-- 开启异步流水
-  ...
-  adv_estimator: group_norm    <-- 优势计算方法
-  mini_batch_size: 512         <-- 训练更新梯度的bs, 一般为gbs*n_samples_per_prompt
-  ...
-  max_prompt_length: 1024      <-- 最大的prompt长度
-  clip_ratio: 0.2              <-- 策略裁剪比例
-  shuffle_minibatch: false     <-- minibatch里的数据是否打乱
-  n_samples_per_prompt: 8      <-- GRPO中一个group内生成的response条数
-  colocate_actor_ref: false
-  colocate_all_models: false
-  rule_reward: true                              <-- 开启规则奖励
-  verifier_function: ["base_acc"]                <-- 规则奖励模型方法
-  verifier_weight: [1.0]                         <-- 规则奖励模型权重
-  use_tensorboard: true                          <-- 开启tensorboard日志功能
-  actor_resource:                                <-- actor worker资源分配
-    num_npus: 8 
-  reference_resource:                            <-- ref worker资源分配
-    num_npus: 8                                
-
-generate_config:
-  trust_remote_code: true            <-- tokenizer相关配置
-
-  infer_tensor_parallel_size: 2      <-- 推理时的并行配置
-  infer_pipeline_parallel_size: 1
-  infer_expert_parallel_size: 1
-
-  max_num_seqs: 128                  <-- vllm 推理并发最大样本限制
-  max_num_batched_tokens: 128000     <-- vllm 推理并发最大token限制
-  max_model_len: 4096
-  dtype: "bfloat16"
-  gpu_memory_utilization: 0.9
-  offload_train_optimizer: true      <-- 卸载训练节点优化器
-  offload_train_grad: true           <-- 卸载训练节点梯度
-  offload_train_param: true          <-- 卸载模型权重
-
-  sampling_config:                   <-- vllm 采样配置
-    max_tokens: 2048                 <-- 单条response最大生成token数量
-    logprobs: 1                      <-- 是否生成logprobs
-    top_p: 0.9
-    top_k: 50
-    min_p: 0.01
-    temperature: 0.8
-    detokenize: false
-  ...
-
-```
+模型结构的配置文件位于configs/model下，训练配置文件位于configs/目录下，我们以qwen2.5-7b的A3配置为例[grpo_trainer_qwen25_7b_A3.yaml]，该配置用到了16die，为了进一步加速可以不断增加推理DP的数量。[**参数配置具体含义参考**](../algorithms/grpo.md)
 
 ### 手动启动训练
 与基于ray的其他强化训练一样，我们多机需要先在主节点初始化ray：
@@ -209,19 +133,20 @@ ray start --address="IP_ADDRESS:6344"
 export HCCL_CONNECT_TIMEOUT=1800
 export CUDA_DEVICE_MAX_CONNECTIONS=1
 
-python cli/train_grpo.py --config-name r1_zero_qwen25_7b.yaml | tee logs/r1_zero_qwen25_7b_full.log
+python cli/train_grpo.py --config-name grpo_trainer_qwen25_7b_A3.yaml | tee logs/r1_zero_qwen25_7b_full.log
 ```
 
 ### 脚本启动训练
 
+[**参数配置具体含义参考**](../algorithms/grpo.md)
 ```shell
-# 主节点
-bash examples/r1/qwen25/r1_zero_qwen25_7b_master.sh r1_zero_qwen25_7b.yaml
+# 主节点 在脚本文件中修改节点数、每个节点的卡数以及主节点的IP地址
+bash examples/grpo/grpo_trainer_qwen25_7b.sh
 ```
 
 ```shell
-# 其余子节点
-bash examples/r1/qwen25/r1_zero_qwen25_7b_worker.sh
+# 其余子节点 在脚本文件中修改节点数、每个节点的卡数以及主节点的IP地址
+bash examples/grpo/grpo_trainer_qwen25_7b.sh
 ```
 
 
