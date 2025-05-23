@@ -34,6 +34,7 @@ from mindspeed_rl.workers.actor_hybrid_worker import ActorHybridWorker
 from mindspeed_rl.workers.reference_woker import ReferenceWorker
 from mindspeed_rl.workers.reward_woker import RewardWorker
 from mindspeed_rl.workers.integrated_worker import IntegratedWorker
+from mindspeed_rl.workers.scheduler.launcher import construct_colocate_placement_groups
 
 cur_file_dir = Path(__file__).absolute().parent.parent
 logger = Loggers("grpo_train")
@@ -42,6 +43,8 @@ logger = Loggers("grpo_train")
 @ray.remote
 def train(config):
     actor_config, ref_config, reward_config, rl_config, generate_config, profiler_config = parse_training_config(config).values()
+    if rl_config.colocate_actor_and_ref:
+        pgs = construct_colocate_placement_groups(rl_config)
 
     tokenizer = get_tokenizer(tokenizer_model=actor_config.tokenizer_name_or_path,
                               prompt_type=actor_config.prompt_type, prompt_type_path=actor_config.prompt_type_path)
@@ -67,6 +70,33 @@ def train(config):
 
         actor_worker = integrated_worker
         reference_worker = integrated_worker
+
+    elif rl_config.colocate_actor_and_ref:
+        actor_worker = RayActorGroup(
+            worker=ActorHybridWorker,
+            placement_group=pgs,
+            megatron_config=actor_config,
+            rl_config=rl_config,
+            generate_config=generate_config,
+            model_provider=gpt_model_provider,
+            tokenizer=tokenizer,
+            initialize_func=initialize_megatron,
+            get_megatron_module=get_megatron_module,
+            global_batch_size=actor_config.global_batch_size * rl_config.n_samples_per_prompt
+        ).initialize()
+
+        reference_worker = RayActorGroup(
+            worker=ReferenceWorker,
+            placement_group=pgs,
+            megatron_config=ref_config,
+            rl_config=rl_config,
+            generate_config=generate_config,
+            model_provider=gpt_model_provider,
+            tokenizer=tokenizer,
+            initialize_func=initialize_megatron,
+            get_megatron_module=get_megatron_module,
+            global_batch_size=actor_config.global_batch_size * rl_config.n_samples_per_prompt
+        ).initialize()
 
     else:
         actor_worker = RayActorGroup(
