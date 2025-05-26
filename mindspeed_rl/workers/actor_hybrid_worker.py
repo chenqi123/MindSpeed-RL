@@ -240,7 +240,8 @@ class ActorHybridWorkerBase(BaseWorker):
                 prompts_list = [prompt.numpy().tolist() for prompt in prompts]
 
                 responses_pad_right = self.actor_hybrid.generate_sequences(copy.deepcopy(prompts_list))
-                responses = remove_padding_and_split_to_list(responses_pad_right, self.tokenizer.eod, pad_token_id)
+                responses = remove_padding_and_split_to_list(responses_pad_right, self.tokenizer.eod, pad_token_id,
+                                                             extra_eos_ids=self.tokenizer.extra_eos_token_ids)
 
                 responses_length = [torch.tensor([len(response)]) for response in responses]
 
