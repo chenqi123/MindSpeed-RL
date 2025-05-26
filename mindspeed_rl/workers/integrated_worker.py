@@ -167,7 +167,6 @@ class IntegratedWorker(ActorHybridWorkerBase, ReferenceWorkerBase, RewardWorkerB
 
     def save_ref_with_ref_save(self, ref_model, iteration):
         from megatron.training import get_args
-        from megatron.training.checkpointing import save_checkpoint
         args = get_args()
 
         original_save_path = args.save
