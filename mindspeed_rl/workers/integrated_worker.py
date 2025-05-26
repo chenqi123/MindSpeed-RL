@@ -172,7 +172,7 @@ class IntegratedWorker(ActorHybridWorkerBase, ReferenceWorkerBase, RewardWorkerB
         original_save_path = args.save
         args.save = self.rl_config.ref_save
 
-        save_checkpoint(iteration, self.ref_model, self.optimizer, self.opt_param_scheduler,
+        self.save_checkpoint(iteration, self.ref_model, self.optimizer, self.opt_param_scheduler,
                              self.num_floating_point_operations_so_far) 
 
         args.save = original_save_path
