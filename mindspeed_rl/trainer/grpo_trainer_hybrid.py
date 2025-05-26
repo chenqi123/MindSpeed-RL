@@ -140,8 +140,12 @@ class RayGRPOTrainer(RayBaseTrainer):
         while iteration < self.train_iters:
             if iteration > 0 and iteration % 2 == 0:
                 # 临时规避方案，每两个iter重新初始化TD
+                # 158轮迭代，TD进程占用内存1TB
+                # 可根据实际机器的空余内存，手动确定141行重新初始化td的频率，以减少开销
+                # 重新初始化TD时间大约为40s左右
                 self.transfer_dock_destroy()
                 self.transfer_dock_init()
+                logger.info(f'TransferDock Reinit at iteration: {iteration}')
             else:
                 ray.get(self.transfer_dock.clear.remote())
 
