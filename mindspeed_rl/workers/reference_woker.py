@@ -14,6 +14,7 @@ from mindspeed_rl.models.reference import Reference
 from mindspeed_rl.utils.pad_process import truncate_rows
 from mindspeed_rl.utils.tokenizer import BaseTokenizer
 from mindspeed_rl.workers.base_worker import BaseWorker
+from mindspeed_rl.workers.resharding.megatron_sharding_manager import MegatronOffLoader
 from mindspeed_rl.utils.compute import get_parallel_state
 from mindspeed_rl.trainer.utils.parallel_state import is_pipeline_last_stage, get_tensor_model_parallel_rank
 from mindspeed_rl.utils.utils import mstx_timer_decorator
@@ -56,6 +57,8 @@ class ReferenceWorkerBase(BaseWorker):
             **kwargs
         )
         self.reference = None
+        self.model = None
+        self.ref_manager = None
 
     def initialize(self):
         self.setup_distributed_rank()
@@ -67,6 +70,10 @@ class ReferenceWorkerBase(BaseWorker):
         else:
             self.megatron_config.iteration = 0
             self.megatron_config.num_floating_point_operations_so_far = 0
+        
+        if self.rl_config.colocate_actor_and_ref:
+            self.ref_manager = MegatronOffLoader(self.model, wrap_with_ddp=False)
+            self.ref_manager.offload_param()
 
         self.reference = Reference(
             self.model,
@@ -86,6 +93,17 @@ class ReferenceWorkerBase(BaseWorker):
 
     @mstx_timer_decorator
     def compute_ref_log_prob(self):
+        if self.rl_config.colocate_actor_and_ref:
+            start_onload_time = time.time()
+            self.ref_manager.onload_param()
+            end_onload_time = time.time()
+            ray.get(
+                self.td.update_metrics.remote(
+                    "timing/onload",
+                    value=[round(end_onload_time, 4), round(start_onload_time, 4)],
+                    cumulate=True
+                )
+            )
         experience_consumer_stage = 'ref_log_prob'
         experience_columns = ['input_ids', 'responses', 'response_length', 'prompt_length']
         experience_count = self.rl_config.ref_dispatch_size
@@ -140,6 +158,17 @@ class ReferenceWorkerBase(BaseWorker):
                         "end_time/reference",
                         value=[round(ref_end_time, 4)]
                     )
+            )
+        if self.rl_config.colocate_actor_and_ref:
+            start_offload_time = time.time()
+            self.ref_manager.offload_param()
+            end_offload_time = time.time()
+            ray.get(
+                self.td.update_metrics.remote(
+                    "timing/offload",
+                    value=[round(end_offload_time, 4), round(start_offload_time, 4)],
+                    cumulate=True
+                )
             )
         logger.info("finish compute ref log prob")
         self.empty_cache()

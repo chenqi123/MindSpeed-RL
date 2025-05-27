@@ -19,7 +19,7 @@ launch remote worker task:
 """
 
 from types import ModuleType
-from typing import Type, Dict, Callable, Tuple, List, Optional
+from typing import Type, Dict, Callable, Tuple, List, Optional, Union
 from dataclasses import dataclass
 import acl
 
@@ -106,6 +106,14 @@ def construct_placement_groups(num_npus, num_cpus, num_devices_per_node, num_nod
     return placement_groups
 
 
+def construct_colocate_placement_groups(rl_config) \
+        -> List[PlacementGroup]:
+    num_npus = get_npu_deployment(rl_config, ActorHybridWorker)
+    num_deivces_per_node, num_nodes = get_device_information(num_npus)
+    return construct_placement_groups(num_npus, rl_config.num_cpus_for_placement_group,
+                                      num_deivces_per_node, num_nodes)
+
+
 @dataclass
 class ActorHandlerParams:
     placement_group: PlacementGroup
@@ -120,7 +128,7 @@ class RayActorGroup:
     def __init__(
             self,
             worker: Type[BaseWorker],
-            placement_group: PlacementGroup,
+            placement_group: Union[PlacementGroup, List[PlacementGroup]],
             megatron_config: MegatronConfig,
             rl_config: RLConfig,
             model_provider: Callable,
@@ -177,7 +185,8 @@ class RayActorGroup:
         if world_size > 1:
             self.build_worker_actor(master_actor, placement_group, world_size)
 
-    def get_placement_group(self, placement_group: PlacementGroup = None) -> PlacementGroup:
+    def get_placement_group(self, placement_group: PlacementGroup = None) \
+            -> Union[PlacementGroup, List[PlacementGroup]]:
         if placement_group is not None:
             return placement_group
         return construct_placement_groups(self.num_npus, self.rl_config.num_cpus_for_placement_group,
