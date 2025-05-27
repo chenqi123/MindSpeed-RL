@@ -50,6 +50,7 @@ class RLConfig(BaseConfig):
     blocking: Whether to enable blocking mode (default: False)
     num_cpus_for_local_task: Number of CPUs for local ray task (default: 1)
     num_cpus_for_placement_group: Number of CPUs for ray worker placement group
+    dp_response_balance:IF it is ture,ref_actor/reward_acotor/.. get balance TD meassges by promtLen+responseLen
     # Default values can still be defined if no config is provided
     '''
 
@@ -94,6 +95,7 @@ class RLConfig(BaseConfig):
         self.num_cpus_for_local_task = 1
         self.num_cpus_for_placement_group = 8
         self.use_integrated_worker = True
+        self.dp_response_balance = False
         self.ref_forward_micro_batch_size = None
         self.actor_forward_micro_batch_size = None
 
