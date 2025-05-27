@@ -163,17 +163,13 @@ class IntegratedWorker(ActorHybridWorkerBase, ReferenceWorkerBase, RewardWorkerB
             logger.info(f'step {cur_iteration}, rank {torch.distributed.get_rank()} sync ref model with actor model, alpha: {alpha}, time: {time.time() - begin:.2f}s')
     
     def save_ref_ckpt(self, iteration: int):
-        self.save_ref_with_ref_save(self.ref_model, iteration) 
-
-    def save_ref_with_ref_save(self, ref_model, iteration):
         from megatron.training import get_args
         args = get_args()
 
         original_save_path = args.save
         args.save = self.rl_config.ref_save
 
-        self.save_checkpoint(iteration, self.ref_model, self.optimizer, self.opt_param_scheduler,
-                             self.num_floating_point_operations_so_far) 
+        self.save_checkpoint(iteration, self.ref_model, None, None, self.num_floating_point_operations_so_far) 
 
         args.save = original_save_path
 
