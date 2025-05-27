@@ -358,5 +358,6 @@ class MegatronConfig(BaseConfig):
         self.overlap_param_gather = False
         self.recompute_activation_function = False
         self.swap_attention = False
+        self.ai_framework = None
 
         self.update(training_config, model_config)
