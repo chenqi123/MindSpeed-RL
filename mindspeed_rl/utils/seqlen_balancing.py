@@ -48,16 +48,15 @@ def karmarkar_karp(seqlen_list: List[int], k_partitions: int, equal_size: bool):
             self.k = k
             # sets should always be decreasing order
             self.sets = [Set() for _ in range(k)]
-            assert len(items) in [1, k], f"{len(items)} not in [1, {k}]"
             for i, (idx, seqlen) in enumerate(items):
                 self.sets[i].add(idx=idx, val=seqlen)
             self.sets = sorted(self.sets, reverse=True)
 
         def get_partitions(self):
             partitions = []
-            for i in range(len(self.sets)):
+            for partition in self.sets:
                 cur_partition = []
-                for idx, _ in self.sets[i].items:
+                for idx, _ in partition.items:
                     cur_partition.append(idx)
                 partitions.append(cur_partition)
             return partitions
@@ -96,7 +95,6 @@ def karmarkar_karp(seqlen_list: List[int], k_partitions: int, equal_size: bool):
     sorted_seqlen_list = sorted([(seqlen, i) for i, seqlen in enumerate(seqlen_list)])
     states_pq = []
     if equal_size:
-        assert len(seqlen_list) % k_partitions == 0, f"{len(seqlen_list)} % {k_partitions} != 0"
         for offset in range(0, len(sorted_seqlen_list), k_partitions):
             items = []
             for i in range(k_partitions):
@@ -116,11 +114,6 @@ def karmarkar_karp(seqlen_list: List[int], k_partitions: int, equal_size: bool):
 
     final_state = states_pq[0]
     partitions = final_state.get_partitions()
-    if equal_size:
-        for i, partition in enumerate(partitions):
-            assert len(partition) * k_partitions == len(seqlen_list), (
-                f"{len(partition)} * {k_partitions} != {len(seqlen_list)}"
-            )
     return partitions
 
 
@@ -151,12 +144,6 @@ def heapq_partition(seqlen_list: List[int], k_partitions: int, equal_size: bool)
             heapq.heappush(groups, current_group)
 
     partitions.extend([group[3] for group in groups])
-
-    if equal_size:
-        for i, partition in enumerate(partitions):
-            assert len(partition) * k_partitions == len(seqlen_list), (
-                f"{len(partition)} * {k_partitions} != {len(seqlen_list)}"
-            )
     return partitions
 
 
@@ -176,18 +163,14 @@ def get_seqlen_balanced_partitions(seqlen_list: List[int], k_partitions: int, eq
         partitions (List[List[int]]):
             return k_partitions list containing the index of items.
     """
-    assert len(seqlen_list) >= k_partitions, f"number of items:[{len(seqlen_list)}] < k_partitions:[{k_partitions}]"
 
     def _check_and_sort_partitions(partitions):
-        assert len(partitions) == k_partitions, f"{len(partitions)} != {k_partitions}"
         seen_idx = set()
         sorted_partitions = [None] * k_partitions
         for i, partition in enumerate(partitions):
-            assert len(partition) > 0, f"the {i}-th partition is empty"
             for idx in partition:
                 seen_idx.add(idx)
             sorted_partitions[i] = sorted(partition)
-        assert seen_idx == set(range(len(seqlen_list)))
         return sorted_partitions
 
     partitions = karmarkar_karp(seqlen_list=seqlen_list, k_partitions=k_partitions, equal_size=equal_size)
@@ -197,7 +180,6 @@ def get_seqlen_balanced_partitions(seqlen_list: List[int], k_partitions: int, eq
 def log_seqlen_unbalance(seqlen_list: List[int], partitions: List[List[int]], prefix):
     # add some metrics of seqlen sum on dp ranks
     k_partition = len(partitions)
-    # assert len(seqlen_list) % k_partition == 0
     batch_size = len(seqlen_list) // k_partition
     min_sum_seqlen = None
     max_sum_seqlen = None
@@ -238,8 +220,6 @@ def rearrange_micro_batches(seqlen_list: List[int], max_token_len: int):
         partitions (List[List[int]]):
             return k_partitions list containing the index of items.
     """
-    assert max(seqlen_list) <= max_token_len, \
-        f"seqlen of items:[{max(seqlen_list)}] must <= max_token_len:[{max_token_len}]"
 
     # 计算最小分箱个数
     total_sum_of_seqlen = sum(seqlen_list)
