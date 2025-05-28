@@ -197,6 +197,8 @@ class MegatronConfig(BaseConfig):
     swap_attention: switch to open swap-attention feature (default: False)
 
     use_ascend_coc: switch to open CoC feature (default: False)
+    coc_mode: 0=original, 1=rewrite, 2=coc default
+    coc_parallel_num: number of parallel in CoC features (default: 1)
     coc_fused_kernel: switch to use fused kernel in CoC (default: False)
 
     reuse_fp32_param: The distributed training optimizer frees up 'param copies of FP32 to save memory. (default: False)
@@ -364,6 +366,8 @@ class MegatronConfig(BaseConfig):
         self.swap_attention = False
 
         self.use_ascend_coc = False
+        self.coc_mode = -1
+        self.coc_parallel_num = 1
         self.coc_fused_kernel = False
 
         self.update(training_config, model_config)
