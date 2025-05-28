@@ -219,7 +219,12 @@ def metrics_sort(metrics, time_all) -> Dict[str, Tensor]:
     if old_log_p_end_time is None:
         old_log_p_end_time = reference_end_time
         custom_order.remove('timing/old_log_p')
-    non_overlap_reference_model_time = max(reference_end_time - max(old_log_p_end_time, reference_start_time), 0)
+
+    if reference_start_time:
+        non_overlap_reference_model_time = max(reference_end_time - max(old_log_p_end_time, reference_start_time), 0)
+    else:
+        non_overlap_reference_model_time = metrics["timing/reference_model"]
+
     non_overlap_adv_time = max(max(old_log_p_end_time, end_adv_time) - old_log_p_end_time, 0)
 
     if "timing/rule_reward" in metrics.keys():

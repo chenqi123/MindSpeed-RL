@@ -171,7 +171,16 @@ class MegatronStyleVllmWeightContainer:
         while first_key.startswith("module."):
             model = model.module
             first_key = first_key[len("module."):]  # 更新键，去掉一个module.
-        return model
+        from peft import PeftModel
+        if isinstance(model, PeftModel):
+            model.merge_adapter()
+            lora_params = {}
+            for name, param in model.base_model.model.named_parameters():
+                clean_name = name.replace('.base_layer', '')
+                lora_params[clean_name] = param
+            model.unmerge_adapter()
+            return lora_params, dict(model.named_buffers())
+        return dict(model.named_parameters()), dict(model.named_buffers())
 
     def _init_weight_buffers(self):
         """
@@ -282,7 +291,7 @@ class MegatronStyleVllmWeightContainer:
 
         pp_rank = self._pp_rank
         weight_buffer = self.weight_buffers[pp_rank]
-        true_megatron_model = self._unwrap_megatron_model(self.megatron_model)
+        true_megatron_params, true_megatron_buffer = self._unwrap_megatron_model(self.megatron_model)
         normal_layer_func = partial(self.weight_adaptor.global2local_layer, num_layer_list=self._num_layer_list)
         name_pairs = sorted(list(set([(name, self.weight_adaptor.replace_name_i2t(normal_layer_func(name)))
                                       for name in weight_buffer.weight_names])))
@@ -292,14 +301,14 @@ class MegatronStyleVllmWeightContainer:
         for hf_name, megatron_name in name_pairs:
             if megatron_name.endswith("linear_fc1.weight"):
                 fc2_name = megatron_name.replace("linear_fc1", "linear_fc2")
-                megatron_param_fc1 = dict(true_megatron_model.named_parameters())[megatron_name]
-                megatron_param_fc2 = dict(true_megatron_model.named_parameters())[fc2_name]
+                megatron_param_fc1 = true_megatron_params[megatron_name]
+                megatron_param_fc2 = true_megatron_params[fc2_name]
                 if megatron_param_fc1.shape[0] * megatron_param_fc1.shape[1] != megatron_param_fc2.shape[0] * \
                         megatron_param_fc2.shape[1] * 2:
                     raise ValueError("Only implemented for Llama model which linear_fc1 contains gate and up params.")
 
-        megatron_params_dict = dict(true_megatron_model.named_buffers())
-        megatron_params_dict.update(true_megatron_model.named_parameters())
+        megatron_params_dict = dict(true_megatron_buffer)
+        megatron_params_dict.update(true_megatron_params)
         for hf_name, megatron_name in name_pairs:
             megatron_param = megatron_params_dict[megatron_name]
             param = _transfer_from_megatron_division(megatron_param, megatron_name)
