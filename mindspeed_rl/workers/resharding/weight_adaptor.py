@@ -235,12 +235,9 @@ class QwenMVWeightAdaptor(MegatronVLLMWeightAdaptor):
         super(QwenMVWeightAdaptor, self).__init__(model_config)
 
 
-class Qwen2VLWeightAdaptor(MegatronVLLMWeightAdaptor):
-    """
-    Megatron-vLLM WeightAdaptor for Qwen2VL model architectures.
-    """
+class Qwen2_5_VLWeightAdaptor(MegatronVLLMWeightAdaptor):
     def __init__(self, model_config):
-        super(Qwen2VLWeightAdaptor, self).__init__(model_config)
+        super(Qwen2_5_VLWeightAdaptor, self).__init__(model_config)
         self.params_mapping = [
             ("text_decoder.embedding.word_embeddings", "language_model.model.embed_tokens"),
             ("text_decoder.decoder.layers.*.self_attention.linear_qkv", "language_model.model.layers.*.self_attn.qkv_proj"),
@@ -256,8 +253,8 @@ class Qwen2VLWeightAdaptor(MegatronVLLMWeightAdaptor):
             ("image_encoder.encoder.blocks.layers.*.self_attention.linear_proj", "visual.blocks.*.attn.proj"),
             ("image_encoder.encoder.blocks.layers.*.input_layernorm", "visual.blocks.*.norm1"),
             ("image_encoder.encoder.blocks.layers.*.pre_mlp_layernorm", "visual.blocks.*.norm2"),
-            ("image_encoder.encoder.blocks.layers.*.mlp.linear_fc1", "visual.blocks.*.mlp.fc1"),
-            ("image_encoder.encoder.blocks.layers.*.mlp.linear_fc2", "visual.blocks.*.mlp.fc2"),
+            ("image_encoder.encoder.blocks.layers.*.mlp.linear_fc1", "visual.blocks.*.mlp.gate_up_proj"),
+            ("image_encoder.encoder.blocks.layers.*.mlp.linear_fc2", "visual.blocks.*.mlp.down_proj"),
             ("image_encoder.projector.layernorm", "visual.merger.ln_q"),
             ("image_encoder.projector.encoder.linear_fc1", "visual.merger.mlp.0"),
             ("image_encoder.projector.encoder.linear_fc2", "visual.merger.mlp.2"),
@@ -350,9 +347,9 @@ class Qwen2VLWeightAdaptor(MegatronVLLMWeightAdaptor):
         img_pp_layers, llm_pp_layers = num_layer_list
 
         if name.startswith('visual') and 'blocks' in name:
-            return Qwen2VLWeightAdaptor._convert_global_to_local_index(name, 'blocks', img_pp_layers)
+            return Qwen2_5_VLWeightAdaptor._convert_global_to_local_index(name, 'blocks', img_pp_layers)
         elif name.startswith('language_model') and 'layers' in name:
-            return Qwen2VLWeightAdaptor._convert_global_to_local_index(name, 'layers', llm_pp_layers)
+            return Qwen2_5_VLWeightAdaptor._convert_global_to_local_index(name, 'layers', llm_pp_layers)
         
         return name
 
@@ -471,16 +468,16 @@ class Qwen2VLWeightAdaptor(MegatronVLLMWeightAdaptor):
         img_pp_layers, llm_pp_layers = layer_list
         pp_size = len(img_pp_layers)
         
-        weight_categories = Qwen2VLWeightAdaptor._categorize_weights(vllm_names)
+        weight_categories = Qwen2_5_VLWeightAdaptor._categorize_weights(vllm_names)
         
-        img_blocks_range = Qwen2VLWeightAdaptor._calculate_layer_ranges(img_pp_layers)
-        llm_layers_range = Qwen2VLWeightAdaptor._calculate_layer_ranges(llm_pp_layers)
+        img_blocks_range = Qwen2_5_VLWeightAdaptor._calculate_layer_ranges(img_pp_layers)
+        llm_layers_range = Qwen2_5_VLWeightAdaptor._calculate_layer_ranges(llm_pp_layers)
         
         weight_names_per_pp = [[] for _ in range(pp_size)]
         
-        last_img_rank = Qwen2VLWeightAdaptor._find_last_rank(img_pp_layers)
-        first_llm_rank = Qwen2VLWeightAdaptor._find_first_rank(llm_pp_layers)
-        last_llm_rank = Qwen2VLWeightAdaptor._find_last_rank(llm_pp_layers)
+        last_img_rank = Qwen2_5_VLWeightAdaptor._find_last_rank(img_pp_layers)
+        first_llm_rank = Qwen2_5_VLWeightAdaptor._find_first_rank(llm_pp_layers)
+        last_llm_rank = Qwen2_5_VLWeightAdaptor._find_last_rank(llm_pp_layers)
         
         # Process visual weights
         for pp_rank in range(pp_size):
@@ -493,7 +490,7 @@ class Qwen2VLWeightAdaptor(MegatronVLLMWeightAdaptor):
                 weight_names_per_pp[pp_rank].extend(weight_categories['visual_post_layer_weights'])
         
         # Assign visual layer weights
-        Qwen2VLWeightAdaptor._assign_layer_weights(
+        Qwen2_5_VLWeightAdaptor._assign_layer_weights(
             weight_names_per_pp, weight_categories['visual_weights'], img_blocks_range, 'blocks'
         )
         
@@ -506,45 +503,17 @@ class Qwen2VLWeightAdaptor(MegatronVLLMWeightAdaptor):
                 weight_names_per_pp[pp_rank].extend(weight_categories['lang_post_layer_weights'])
         
         # Assign language model layer weights
-        Qwen2VLWeightAdaptor._assign_layer_weights(
+        Qwen2_5_VLWeightAdaptor._assign_layer_weights(
             weight_names_per_pp, weight_categories['lang_weights'], llm_layers_range, 'layers'
         )
         
         return weight_names_per_pp
 
 
-class Qwen2_5_VLWeightAdaptor(Qwen2VLWeightAdaptor):
-    def __init__(self, model_config):
-        super(Qwen2_5_VLWeightAdaptor, self).__init__(model_config)
-        self.params_mapping = [
-            ("text_decoder.embedding.word_embeddings", "language_model.model.embed_tokens"),
-            ("text_decoder.decoder.layers.*.self_attention.linear_qkv", "language_model.model.layers.*.self_attn.qkv_proj"),
-            ("text_decoder.decoder.layers.*.self_attention.linear_proj", "language_model.model.layers.*.self_attn.o_proj"),
-            ("text_decoder.decoder.layers.*.input_layernorm", "language_model.model.layers.*.input_layernorm"),
-            ("text_decoder.decoder.layers.*.pre_mlp_layernorm", "language_model.model.layers.*.post_attention_layernorm"),
-            ("text_decoder.decoder.layers.*.mlp.linear_fc1", "language_model.model.layers.*.mlp.gate_up_proj"),
-            ("text_decoder.decoder.layers.*.mlp.linear_fc2", "language_model.model.layers.*.mlp.down_proj"),
-            ("text_decoder.decoder.final_layernorm", "language_model.model.norm"),
-            ("text_decoder.output_layer", "language_model.lm_head"),
-            ("image_encoder.encoder.patch_embed.proj", "visual.patch_embed.proj"),
-            ("image_encoder.encoder.blocks.layers.*.self_attention.linear_qkv", "visual.blocks.*.attn.qkv"),
-            ("image_encoder.encoder.blocks.layers.*.self_attention.linear_proj", "visual.blocks.*.attn.proj"),
-            ("image_encoder.encoder.blocks.layers.*.input_layernorm", "visual.blocks.*.norm1"),
-            ("image_encoder.encoder.blocks.layers.*.pre_mlp_layernorm", "visual.blocks.*.norm2"),
-            ("image_encoder.encoder.blocks.layers.*.mlp.linear_fc1", "visual.blocks.*.mlp.gate_up_proj"),
-            ("image_encoder.encoder.blocks.layers.*.mlp.linear_fc2", "visual.blocks.*.mlp.down_proj"),
-            ("image_encoder.projector.layernorm", "visual.merger.ln_q"),
-            ("image_encoder.projector.encoder.linear_fc1", "visual.merger.mlp.0"),
-            ("image_encoder.projector.encoder.linear_fc2", "visual.merger.mlp.2"),
-        ]
-
-
 WEIGHT_ADAPTOR_REGISTRY = {
     "Qwen2ForCausalLM": QwenMVWeightAdaptor,
     "DeepseekV3ForCausalLM": DeepSeekMVWeightAdaptor,
     "DeepseekV2ForCausalLM": DeepSeekMVWeightAdaptor,
-    "Qwen2VLForConditionalGeneration": Qwen2VLWeightAdaptor,
-    "CustomQwen2VLForConditionalGeneration": Qwen2VLWeightAdaptor,
     "Qwen2_5_VLForConditionalGeneration": Qwen2_5_VLWeightAdaptor,
 }
 
