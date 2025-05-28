@@ -358,7 +358,11 @@ class MegatronConfig(BaseConfig):
         self.overlap_param_gather = False
         self.recompute_activation_function = False
         self.swap_attention = False
-
+        self.lora_ckpt_filter = False
+        self.lora_r = 8
+        self.lora_alpha = 16
+        self.lora_fusion = False
+        self.lora_target_modules = None
 
 
         self.update(training_config, model_config)

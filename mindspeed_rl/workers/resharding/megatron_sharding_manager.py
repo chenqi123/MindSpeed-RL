@@ -29,11 +29,11 @@ from mindspeed_rl.workers.resharding.weight_adaptor import get_weight_adaptor
 
 
 class MegatronOffLoader:
-    def __init__(self, megatron_model=None, optimizer=None, wrap_with_ddp=True):
+    def __init__(self, megatron_model=None, optimizer=None, wrap_with_ddp=True, enable_lora=False):
         self.optimizer = optimizer
         self.model = megatron_model
         self.wrap_with_ddp = wrap_with_ddp
-
+        self.enable_lora = enable_lora
         self.tensor_to_cpu_states_map = dict()
 
     def offload_grad(self):
@@ -75,6 +75,9 @@ class MegatronOffLoader:
             for model in self.model:
                 for buffer in chain(model.buffers, model.expert_parallel_buffers):
                     self.swap_tensors_to_host(buffer.param_data)
+                if self.enable_lora:
+                    for _, param in model.named_parameters():
+                        self.swap_tensors_to_host(param)
         else:
             for item in self.model:
                 item.to('cpu')
@@ -84,6 +87,9 @@ class MegatronOffLoader:
             for model in self.model:
                 for buffer in chain(model.buffers, model.expert_parallel_buffers):
                     self.swap_tensors_to_device(buffer.param_data)
+                if self.enable_lora:
+                    for _, param in model.named_parameters():
+                        self.swap_tensors_to_device(param)
         else:
             for item in self.model:
                 item.to(torch.cuda.current_device())
@@ -94,7 +100,8 @@ class MegatronOffLoader:
         if tensor.storage().size() != 0:
             if copy_data:
                 cpu_state = self.tensor_to_cpu_states_map[tensor]
-                cpu_state.copy_(tensor, non_blocking=False)
+                with torch.no_grad():
+                    cpu_state.copy_(tensor, non_blocking=False)
             tensor.storage().resize_(0)
 
     def swap_tensors_to_device(self, tensor, copy_data=True):
@@ -102,7 +109,8 @@ class MegatronOffLoader:
             cpu_state = self.tensor_to_cpu_states_map[tensor]
             tensor.storage().resize_(cpu_state.storage().size())
             if copy_data:
-                tensor.copy_(cpu_state, non_blocking=False)
+                with torch.no_grad():
+                    tensor.copy_(cpu_state, non_blocking=False)
 
 
 class MegatronShardingManager:

@@ -70,7 +70,8 @@ class ActorHybridWorkerBase(BaseWorker):
         self.setup_distributed_rank()
         self.model, self.optimizer, self.opt_param_scheduler = self._build_model_optimizer()
         self._set_no_sync_func()
-        self.actor_offloader = MegatronOffLoader(self.model, self.optimizer)
+        self.actor_offloader = MegatronOffLoader(self.model, self.optimizer,
+                                                 enable_lora=bool(self.megatron_config.lora_target_modules))
         if self.generate_config.offload_train_optimizer:
             self.actor_offloader.offload_optimizer()
         if self.generate_config.offload_train_grad:
@@ -257,8 +258,17 @@ class ActorHybridWorkerBase(BaseWorker):
             )
         )
 
-    def compute_log_prob(self):
+    def compute_log_prob(self, is_lora=False):
         self.sharding_manager.enter_forward_mode()
+
+        if is_lora:
+            experience_consumer_stage = 'ref_log_prob'
+            timing_key = "timing/reference_model"
+            end_time_key = "end_time/reference"
+        else:
+            experience_consumer_stage = 'actor_log_prob'
+            timing_key = "timing/old_log_p"
+            end_time_key = "end_time/old_log_p"
 
         experience_consumer_stage = 'actor_log_prob'
         experience_columns = ['input_ids', 'responses', 'response_length', 'prompt_length']
@@ -280,25 +290,29 @@ class ActorHybridWorkerBase(BaseWorker):
                 start_time = time.time()
                 start_time_defined = True
             if batch_data and index:
-                output, batch = self.actor_hybrid.compute_log_prob(batch_data)
+                if is_lora:
+                    with self.actor_hybrid.train_actor.model[0].module.module.disable_adapter():
+                        output, batch = self.actor_hybrid.compute_log_prob(batch_data)
+                else:
+                    output, batch = self.actor_hybrid.compute_log_prob(batch_data)
                 if self.parallel_state.is_pipeline_last_stage(ignore_virtual=True):
                     # only on last rank. It should be on every tp rank
                     log_probs = torch.cat(output, dim=0)  # (bs, seq_size)
                     log_probs = log_probs.to(torch.float32)
                     log_probs = truncate_rows(log_probs, batch['response_length'])
-                    output = {'old_log_prob': log_probs}
+                    output = {'old_log_prob' if not is_lora else 'ref_log_prob': log_probs}
                     self.collect_transfer_dock_data(output, index)
                 end_time = time.time()
                 ray.get(
                         self.td.update_metrics.remote(
-                            "timing/old_log_p",
+                            timing_key,
                             value=[round(end_time, 4), round(start_time, 4)],
                             cumulate=True
                         )
                 )
                 ray.get(
                         self.td.update_metrics.remote(
-                            "end_time/old_log_p",
+                            end_time_key,
                             value=[round(end_time, 4)],
                             cumulate=True
                         )

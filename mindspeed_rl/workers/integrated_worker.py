@@ -73,49 +73,53 @@ class IntegratedWorker(ActorHybridWorkerBase, ReferenceWorkerBase, RewardWorkerB
         ActorHybridWorkerBase.initialize(self)
 
         # Add Reference
-        self.ref_model = self.get_model(self.model_provider, self.model_type, wrap_with_ddp=False)
-        ref_model_load_path = getattr(
-            self.rl_config.integrated_mode_config, "ref_model_load_path", None
-        ) if self.rl_config.integrated_mode_config is not None else None
-        self.load_checkpoint_with_path(self.ref_model, ref_model_load_path, ckpt_only=True)
-        self.ref_manager = MegatronOffLoader(self.ref_model, wrap_with_ddp=False)
-        self.ref_manager.offload_param()
-        self.reference = Reference(
-            self.ref_model,
-            beta=self.rl_config.beta,
-            mini_batch_size=self.rl_config.mini_batch_size,
-            epochs=self.rl_config.epochs,
-            shuffle_mini_batch=self.rl_config.shuffle_mini_batch,
-            generate_config=self.generate_config,
-            stage=self.megatron_config.stage,
-            forward_backward_func=self.forward_backward_func,
-            micro_batch_size=self.megatron_config.micro_batch_size
-        )
+        if not self.megatron_config.lora_target_modules:
+            self.ref_model = self.get_model(self.model_provider, self.model_type, wrap_with_ddp=False)
+            ref_model_load_path = getattr(
+                self.rl_config.integrated_mode_config, "ref_model_load_path", None
+            ) if self.rl_config.integrated_mode_config is not None else None
+            self.load_checkpoint_with_path(self.ref_model, ref_model_load_path, ckpt_only=True)
+            self.ref_manager = MegatronOffLoader(self.ref_model, wrap_with_ddp=False)
+            self.ref_manager.offload_param()
+            self.reference = Reference(
+                self.ref_model,
+                beta=self.rl_config.beta,
+                mini_batch_size=self.rl_config.mini_batch_size,
+                epochs=self.rl_config.epochs,
+                shuffle_mini_batch=self.rl_config.shuffle_mini_batch,
+                generate_config=self.generate_config,
+                stage=self.megatron_config.stage,
+                forward_backward_func=self.forward_backward_func,
+                micro_batch_size=self.megatron_config.micro_batch_size
+            )
 
     def compute_ref_log_prob(self):
-        start_onload_time = time.time()
-        self.ref_manager.onload_param()
-        end_onload_time = time.time()
-        ray.get(
-            self.td.update_metrics.remote(
-                "timing/onload",
-                value=[round(end_onload_time, 4), round(start_onload_time, 4)],
-                cumulate=True
+        if self.megatron_config.lora_target_modules:
+            ActorHybridWorkerBase.compute_log_prob(self, is_lora=True)
+        else:
+            start_onload_time = time.time()
+            self.ref_manager.onload_param()
+            end_onload_time = time.time()
+            ray.get(
+                self.td.update_metrics.remote(
+                    "timing/onload",
+                    value=[round(end_onload_time, 4), round(start_onload_time, 4)],
+                    cumulate=True
+                )
             )
-        )
 
-        ReferenceWorkerBase.compute_ref_log_prob(self)
+            ReferenceWorkerBase.compute_ref_log_prob(self)
 
-        start_offload_time = time.time()
-        self.ref_manager.offload_param()
-        end_offload_time = time.time()
-        ray.get(
-            self.td.update_metrics.remote(
-                "timing/offload",
-                value=[round(end_offload_time, 4), round(start_offload_time, 4)],
-                cumulate=True
+            start_offload_time = time.time()
+            self.ref_manager.offload_param()
+            end_offload_time = time.time()
+            ray.get(
+                self.td.update_metrics.remote(
+                    "timing/offload",
+                    value=[round(end_offload_time, 4), round(start_offload_time, 4)],
+                    cumulate=True
+                )
             )
-        )
 
     def update(self, kl_ctrl=None, skip_actor_log_prob=False):
         # set update mbs
