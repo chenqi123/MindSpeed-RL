@@ -109,6 +109,7 @@ class RLConfig(BaseConfig):
         self.reward_dispatch_size = None
         self.adv_dispatch_size = None
         self.actor_update_dispatch_size = None
+        self.colocate_actor_and_ref = False        
 
         self.update(config_dict)
 
