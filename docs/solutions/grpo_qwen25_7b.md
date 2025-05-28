@@ -1,5 +1,5 @@
-# DeepSeek-R1-Zero-Qwen25-7B
-R1-Zero模型是使用base模型，基于GPRO+规则奖励打分进行训练，本篇工作使用Qwen25-7B模型复现DeepSeek-R1-Zero在Math领域的工作。
+# GRPO-Qwen25-7B
+本篇工作使用Qwen25-7B base模型，基于GPRO+规则奖励打分进行训练，复现DeepSeek-R1-Zero在Math领域的工作。
 
 ## 整体流程示意图
 
@@ -48,14 +48,14 @@ R1-Zero模型是使用base模型，基于GPRO+规则奖励打分进行训练，�
 
 
 ## 环境配置
-配置MindSpeed-RL基础环境以及准备代码，参考[安装指南](../install_guide.md)
+配置MindSpeed-RL基础环境以及准备代码，参考[安装指南](../user-guide/installation.md)
 
 ## 模型选择
-* Qwen2.5-7B [[**下载**]](https://huggingface.co/Qwen/Qwen2.5-7B)
+* Qwen2.5-7B [[**下载**]](https://huggingface.co/Qwen/Qwen2.5-7B/tree/main)
 该模型指令遵从度高，有一定概率能引导模型输出`<think>...</think><answer>...$\boxed{}</answer>`格式回复，训练曲线符合预期，在评测集上提升较大。
 
 ### 权重转换
-在进行RL训练之前，模型需要从HuggingFace权重转换为megatron权重，可参考[**权重转换部分**](../algorithms/grpo.md)
+在进行RL训练之前，模型需要从HuggingFace权重转换为megatron权重，可参考[**权重转换部分**](../user-guide/getting_start.md)
 
 ```bash
 # 设置需要的权重转换参数
@@ -83,7 +83,7 @@ bash examples/ckpt/ckpt_convert_qwen25_mcore2hf.sh
 
 ### 数据预处理
 需要先配置数据处理的yaml文件(configs/datasets/deepscaler.yaml)
-自定义数据集需要设置--map-keys映射，或重写自定义handler；具体参考[**数据集处理部分**](../algorithms/grpo.md)
+自定义数据集需要设置--map-keys映射，或重写自定义handler；具体参考[**数据集处理部分**](../user-guide/getting_start.md)
 
 
 **Qwen2.5-7B**
@@ -112,7 +112,7 @@ DeepSeek-R1-Zero的训练过程使用GRPO算法，将ORM（结果奖励模型）
 
 ### 配置准备
 
-模型结构的配置文件位于configs/model下，训练配置文件位于configs/目录下，我们以qwen2.5-7b的A3配置为例[grpo_qwen25_7b_A3.yaml]，该配置用到了16die，为了进一步加速可以不断增加推理DP的数量。[**参数配置具体含义参考**](../algorithms/grpo.md)
+模型结构的配置文件位于configs/model下，训练配置文件位于configs/目录下，我们以qwen2.5-7b的A3配置为例[grpo_qwen25_7b_A3.yaml]，该配置用到了16die，为了进一步加速可以不断增加推理DP的数量。[**参数配置具体含义参考**](../features/grpo_yaml.md)
 
 ### 手动启动训练
 与基于ray的其他强化训练一样，我们多机需要先在主节点初始化ray：
@@ -138,7 +138,7 @@ python cli/train_grpo.py --config-name grpo_qwen25_7b_A3.yaml | tee logs/r1_zero
 
 ### 脚本启动训练
 
-[**参数配置具体含义参考**](../algorithms/grpo.md)
+[**参数配置具体含义参考**](../user-guide/getting_start.md)
 ```shell
 # 主节点 在脚本文件中修改节点数、每个节点的卡数以及主节点的IP地址
 bash examples/grpo/grpo_trainer_qwen25_7b.sh

@@ -1,6 +1,6 @@
   <p align="center"> <img src="./sources/images/logo.png" height="110px" width="500px"> </p>
 
-
+## 简介
 
 MindSpeed RL是基于昇腾生态的强化学习加速框架，旨在为华为 [昇腾芯片](https://www.hiascend.com/) 生态合作伙伴提供端到端的RL训推解决方案，支持超大昇腾集群训推共卡/分离部署、多模型异步流水调度、训推异构切分通信等核心加速能力
 
@@ -8,7 +8,7 @@ MindSpeed RL是基于昇腾生态的强化学习加速框架，旨在为华为 [
 
 ## 安装教程
 
-本版本为**预览非正式发布**版本， 依赖配套如下表，安装步骤参考[安装指导](./docs/install_guide.md)
+本版本为**预览非正式发布**版本， 依赖配套如下表，安装步骤参考[安装指南](./docs/user-guide/installation.md)
 
 <table>
   <tr>
@@ -58,7 +58,9 @@ MindSpeed RL是基于昇腾生态的强化学习加速框架，旨在为华为 [
   </tr>
 </table>
 
-## 使用教程
+## 使用指南
+
+  如何快速在昇腾训练设备上运行 MindSpeed-RL 可详见 [使用指南](./docs/user-guide/getting_start.md)
 
 ### 训练算法
 
@@ -74,7 +76,10 @@ MindSpeed RL是基于昇腾生态的强化学习加速框架，旨在为华为 [
   <tbody>
     <tr>
       <td> GRPO</td>
-      <td><a href="docs/algorithms/grpo.md">Doc</a></td>
+      <td  rowspan="1">
+        <a href="docs/solutions/grpo_qwen25_7b.md">GRPO-Qwen2.5-7B</a> <br>
+        <a href="docs/solutions/grpo_qwen25_32b.md">GRPO-Qwen2.5-32B</a> <br>
+      </td>
       <td  rowspan="1">
         Qwen2.5-7B <br>
         Qwen2.5-32B <br>
