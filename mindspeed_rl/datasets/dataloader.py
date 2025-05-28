@@ -70,7 +70,7 @@ class MultiModalDataLoader(torch.utils.data.DataLoader):
                 for key, value in feature.items():
                     batch_dict[key].append(value)
 
-            bacth_dict['prompts'] = [torch.tensor(i) for i in batch_dict['prompts']]
+            batch_dict['prompts'] = [torch.tensor(i) for i in batch_dict['prompts']]
 
             return batch_dict
         
