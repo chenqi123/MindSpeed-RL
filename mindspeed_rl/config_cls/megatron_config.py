@@ -360,6 +360,9 @@ class MegatronConfig(BaseConfig):
         self.swap_attention = False
 
         self.use_ascend_coc = False
+        self.coc_mode = -1
+        self.coc_parallel_num = 1
         self.coc_fused_kernel = False
+
 
         self.update(training_config, model_config)
