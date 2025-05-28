@@ -68,13 +68,6 @@ class CriticWorkerBase(BaseWorker):
         self.critic_offloader.offload_grad()
         self.critic_offloader.offload_param()
 
-        if self.megatron_config.load is not None or self.megatron_config.pretrained_checkpoint is not None:
-            self.megatron_config.iteration, self.megatron_config.num_floating_point_operations_so_far = self.load_checkpoint(
-                self.model, None, None, strict=False)
-        else:
-            self.megatron_config.iteration = 0
-            self.megatron_config.num_floating_point_operations_so_far = 0
-
         self.critic = Critic(
             self.model,
             optimizer=self.optimizer,
