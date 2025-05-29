@@ -9,8 +9,8 @@ from datasets import load_dataset
 import torchvision.transforms as transforms
 from qwen_vl_utils import fetch_video
 
-from mindspeed_rl.datasets.utils import process_image, process_videos
-from mindspeed_rl.datasets.utils import get_rope_index, compute_position_id_with_mask, tokenize_and_postprocess_data
+from mindspeed_rl.datasets.mm_utils import process_image, process_videos
+from mindspeed_rl.datasets.mm_utils import get_rope_index, compute_position_id_with_mask, tokenize_and_postprocess_data
 from mindspeed_rl.datasets.base_dataset import BaseDataset
 
 
