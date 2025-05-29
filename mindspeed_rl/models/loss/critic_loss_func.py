@@ -56,8 +56,8 @@ class CriticLossFunc(BaseLossFunc):
                                                         cliprange_value=self.clip_ratio)
         value_loss = vf_loss
         stats = {
-            'actor/vf_loss': abs(vf_loss.detach().item()),
-            'actor/vf_clipfrac': vf_clipfrac.detach().item(),
+            'critic/vf_loss': abs(vf_loss.detach().item()),
+            'critic/vf_clipfrac': vf_clipfrac.detach().item(),
         }
         return value_loss, stats
 

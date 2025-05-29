@@ -115,8 +115,12 @@ def apply_kl_penalty(td, experience_count, global_batch_size, guarantee_order, t
             kld = kld * response_mask
             beta = kl_ctrl.value
 
-            token_level_scores = token_level_scores.repeat(1, batch_data["old_log_prob"].shape[1])
-            token_level_rewards = token_level_scores - beta * kld
+            reward_tensor = torch.zeros_like(batch_data['responses'], dtype=torch.float32)
+            for i in range(batch_data['responses'].shape[0]):
+                valid_response_length = batch_data['response_length'][i] - 1
+                reward_tensor[i, int(valid_response_length.item())] = token_level_scores[i]
+
+            token_level_rewards = reward_tensor - beta * kld
 
             current_kl = F.masked_mean(kld, mask=response_mask, axis=-1)
             current_kl = torch.mean(current_kl, dim=0).item()
