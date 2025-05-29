@@ -23,7 +23,10 @@ class BaseLossFunc(ABC):
     @abstractmethod
     def compute_loss(self, output: torch.Tensor,
                      batch: Dict[str, torch.Tensor],
-                     forward_only=False, non_loss_data=True) -> Tuple[torch.Tensor, Dict]:
+                     forward_only=False,
+                     use_dynamic_bsz=False,
+                     config_micro_batch_size=1,
+                     non_loss_data=True) -> Tuple[torch.Tensor, Dict]:
         """
         计算损失函数，子类必须实现。
         :param output: 模型的输出 logits。

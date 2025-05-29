@@ -15,7 +15,10 @@ from mindspeed_rl.utils.utils import get_least_common_multiple
 from mindspeed_rl.utils.tokenizer import BaseTokenizer
 from mindspeed_rl.workers.base_worker import BaseWorker
 from mindspeed_rl.utils.compute import get_parallel_state
-from mindspeed_rl.trainer.utils.parallel_state import is_pipeline_last_stage, get_tensor_model_parallel_rank
+from mindspeed_rl.trainer.utils.parallel_state import is_pipeline_last_stage, get_tensor_model_parallel_rank, get_tensor_and_context_parallel_rank
+from mindspeed_rl.utils.loggers import Loggers
+
+logger = Loggers(__name__)
 
 
 class RewardWorkerBase(BaseWorker):
@@ -72,7 +75,10 @@ class RewardWorkerBase(BaseWorker):
             beta=self.rl_config.beta,
             stage=self.megatron_config.stage,
             forward_backward_func=self.forward_backward_func,
-            micro_batch_size=self.megatron_config.micro_batch_size
+            micro_batch_size=self.megatron_config.micro_batch_size,
+            use_remove_padding=self.rl_config.use_remove_padding,
+            use_dynamic_bsz=self.rl_config.use_dynamic_bsz,
+            max_packing_token_size=self.rl_config.max_packing_token_size
         )
 
     def init_transfer_dock(self, td):
@@ -93,6 +99,7 @@ class RewardWorkerBase(BaseWorker):
                                                                  experience_columns,
                                                                  experience_count,
                                                                  tp_size=self.megatron_config.tensor_model_parallel_size,
+                                                                 cp_size=self.megatron_config.context_parallel_size,
                                                                  indexes=sorted_indexes.pop(
                                                                      0) if self.rl_config.guarantee_order else None,
                                                                  )
@@ -128,7 +135,7 @@ class RewardWorkerBase(BaseWorker):
                 )
         parallel_state = get_parallel_state()
         use_vllm = False
-        if is_pipeline_last_stage(parallel_state, use_vllm) and get_tensor_model_parallel_rank(parallel_state, use_vllm) == 0:
+        if is_pipeline_last_stage(parallel_state, use_vllm) and get_tensor_and_context_parallel_rank(parallel_state, use_vllm) == 0:
             rwd_end_time = time.time()
             ray.get(
                     self.td.update_metrics.remote(

@@ -3,6 +3,7 @@ import random
 from abc import ABC
 from typing import Callable, Dict, List
 from functools import partial
+import itertools
 
 import torch
 from torch.utils.data import DataLoader
@@ -10,9 +11,17 @@ from torch.utils.data import DataLoader
 from mindspeed_rl.models.loss.base_loss_func import BaseLossFunc
 from mindspeed_rl.models.loss.loss_func_factory import LossFuncFactory
 from mindspeed_rl.utils.utils import (
-    append_to_dict, generate_mask, generate_position_ids, get_tune_attention_mask
+    append_to_dict,
+    generate_mask,
+    generate_position_ids,
+    get_tune_attention_mask,
+    preprocess_packed_seqs,
+    postprocess_packed_seqs
 )
-
+from mindspeed_rl.utils.seqlen_balancing import rearrange_micro_batches, get_reverse_idx
+from mindspeed_rl.utils.loggers import Loggers
+from mindspeed_rl.utils.utils import get_batch_on_this_cp_rank
+logger = Loggers(__name__)
 
 class BaseTrainingEngine(ABC):
     """
@@ -49,6 +58,9 @@ class BaseTrainingEngine(ABC):
             clip_ratio: float = 0.1,
             role: str = None,
             micro_batch_size: int = 1,
+            use_remove_padding: bool = False,
+            use_dynamic_bsz: bool = False,
+            max_packing_token_size: bool = 4096,
             forward_backward_func: Callable = None,
             **kwargs):
         self.forward_backward_func = forward_backward_func
@@ -64,6 +76,9 @@ class BaseTrainingEngine(ABC):
         self.role = role
         self.kl_ctrl = kl_ctrl
         self.clip_ratio = clip_ratio
+        self.use_remove_padding = use_remove_padding
+        self.use_dynamic_bsz = use_dynamic_bsz
+        self.max_packing_token_size = max_packing_token_size
         self.loss_func: BaseLossFunc = LossFuncFactory.get_instance(self.stage, self.role)
         self.kwargs = kwargs
 
@@ -79,19 +94,61 @@ class BaseTrainingEngine(ABC):
         if shuffle_mini_batch:
             random.shuffle(batches)
         return batches
+    
+    @staticmethod
+    def _split_batches_with_dynamic_bsz(batch: Dict, max_packing_token: int) -> (List[Dict], List[List[int]]):
+        seq_len_list = [prompt_len.item() + resp_len.item()
+                        for prompt_len, resp_len in zip(batch['prompt_length'],
+                                                        batch['response_length'])]
+        partitions = rearrange_micro_batches(seq_len_list, max_packing_token)
+        batches = []
+        for key, tensors in batch.items():
+            for batch_idx, partition in enumerate(partitions):
+                if batch_idx >= len(batches):
+                    batches.append({})
+                batches[batch_idx][key] = tensors[partition]
+        return batches, partitions
 
     def _forward_backward_batch(self, batch: Dict[str, torch.Tensor], forward_only: bool = False):
-        batches = self._split_batches(batch, batch_size=self.micro_batch_size,
-                                      shuffle_mini_batch=self.shuffle_mini_batch)
+        if self.use_dynamic_bsz:
+            batches, indices = self._split_batches_with_dynamic_bsz(batch, self.max_packing_token_size)
+        else:
+            batches = self._split_batches(batch, batch_size=self.micro_batch_size,
+                                          shuffle_mini_batch=self.shuffle_mini_batch)
         n_micro_batch = len(batches)
         seq_len = batches[0]['input_ids'].shape[1]
 
         self.loss_func.add_loss_meta_info(self.get_loss_meta_func())
-
+        
+        from megatron.core import mpu
+        from megatron.training import get_args
+        post_process = mpu.get_pipeline_model_parallel_world_size() == 1 or mpu.is_pipeline_last_stage()
         def forward_step(batch_iter, model):
-            input_ids, attention_mask, position_ids, process_batch = self._get_forward_batch_info(batch_iter)
-            output = model(input_ids=input_ids, attention_mask=attention_mask, position_ids=position_ids)
-            return output, partial(self.loss_func.compute_loss, batch=process_batch, forward_only=forward_only)
+            args = get_args()
+            cp_size = args.context_parallel_size
+            if self.use_remove_padding:
+                input_ids, position_ids, process_batch, seqlens_in_batch, cu_seqlens_padded = self._get_forward_batch_info(batch_iter)
+                output_orig = model(input_ids=input_ids, attention_mask=None, position_ids=position_ids)
+                if not post_process:
+                    output = output_orig
+                else:
+                    if cp_size > 1:
+                        output_list = [torch.empty_like(output_orig) for _ in range(cp_size)]
+                        torch.distributed.all_gather(output_list, output_orig.detach(), group=mpu.get_context_parallel_group())
+                        output_list[mpu.get_context_parallel_rank()] = output_orig
+                        output_orig = torch.cat(output_list, dim=1)
+                    output = postprocess_packed_seqs(output=output_orig,
+                                                     seqlens_in_batch=seqlens_in_batch,
+                                                     cu_seqlens_padded=cu_seqlens_padded,
+                                                     seq_len=seq_len)
+            else:
+                input_ids, attention_mask, position_ids, process_batch = self._get_forward_batch_info(batch_iter)
+                output = model(input_ids=input_ids, attention_mask=attention_mask, position_ids=position_ids)
+            return output, partial(self.loss_func.compute_loss,
+                                   batch=process_batch,
+                                   forward_only=forward_only,
+                                   use_dynamic_bsz=self.use_dynamic_bsz,
+                                   config_micro_batch_size=self.micro_batch_size)
 
         # batch should be a list of batches inside micro-batches
         losses_reduced = self.forward_backward_func(
@@ -99,11 +156,19 @@ class BaseTrainingEngine(ABC):
             data_iterator=iter(batches),
             model=self.model,
             num_microbatches=n_micro_batch,
-            seq_length=seq_len,
-            micro_batch_size=self.micro_batch_size,
+            seq_length=self.micro_batch_size * seq_len if self.use_remove_padding else seq_len,
+            micro_batch_size=1 if self.use_remove_padding else self.micro_batch_size,
             forward_only=forward_only,
             collect_non_loss_data=forward_only,
         )
+        
+        # Reverse the batch index to be the same outside
+        if self.use_dynamic_bsz and forward_only and post_process:
+            losses_reduced_list = torch.cat(losses_reduced, dim=0)
+            indices = list(itertools.chain.from_iterable(indices))
+            revert_indices = get_reverse_idx(indices)
+            losses_reduced = [losses_reduced_list[[idx, ]] for idx in revert_indices]
+
         return losses_reduced
 
     def get_loss_meta_func(self) -> Dict:
@@ -113,14 +178,34 @@ class BaseTrainingEngine(ABC):
         """
         return {}
 
-    @staticmethod
-    def _get_forward_batch_info(batch_iter):
+    def _get_forward_batch_info(self, batch_iter): 
         batch = next(batch_iter)
         input_ids = batch['input_ids']
         attention_mask_1d = generate_mask(input_ids, batch['prompt_length'] + batch['response_length']).to(
             input_ids.device)
-        position_ids = torch.tensor(generate_position_ids(input_ids)).to(input_ids.device)
-        attention_mask = get_tune_attention_mask(attention_mask_1d)
+
+        if self.use_remove_padding:
+            from megatron.core import parallel_state
+            tp_size = parallel_state.get_tensor_model_parallel_world_size()
+            cp_size = parallel_state.get_context_parallel_world_size()
+            
+            input_ids, position_ids, seqlens_in_batch, cu_seqlens_padded = preprocess_packed_seqs(
+                input_ids=input_ids, attention_mask_1d=attention_mask_1d, tp_size=tp_size*cp_size)
+            if cp_size > 1:
+                batch_for_cp = {
+                    'input_ids': input_ids,
+                    'position_ids': position_ids
+                }
+                batch_cp = get_batch_on_this_cp_rank(batch_for_cp)
+                input_ids = batch_cp['input_ids']
+                position_ids = batch_cp['position_ids']
+
+            return input_ids, position_ids, batch, seqlens_in_batch, cu_seqlens_padded
+
+        else:
+            position_ids = torch.tensor(generate_position_ids(input_ids)).to(input_ids.device)
+            attention_mask = get_tune_attention_mask(attention_mask_1d)
+
         return input_ids, attention_mask, position_ids, batch
 
     def post_process_forward_backward_output(self, output: [torch.Tensor],
