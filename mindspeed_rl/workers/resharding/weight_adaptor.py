@@ -240,21 +240,21 @@ class Qwen2_5_VLWeightAdaptor(MegatronVLLMWeightAdaptor):
         super(Qwen2_5_VLWeightAdaptor, self).__init__(model_config)
         self.params_mapping = [
             ("text_decoder.embedding.word_embeddings", "language_model.model.embed_tokens"),
-            ("text_decoder.decoder.layers.*.self_attention.linear_qkv", "language_model.model.layers.*.self_attn.qkv_proj"),
-            ("text_decoder.decoder.layers.*.self_attention.linear_proj", "language_model.model.layers.*.self_attn.o_proj"),
-            ("text_decoder.decoder.layers.*.input_layernorm", "language_model.model.layers.*.input_layernorm"),
-            ("text_decoder.decoder.layers.*.pre_mlp_layernorm", "language_model.model.layers.*.post_attention_layernorm"),
-            ("text_decoder.decoder.layers.*.mlp.linear_fc1", "language_model.model.layers.*.mlp.gate_up_proj"),
-            ("text_decoder.decoder.layers.*.mlp.linear_fc2", "language_model.model.layers.*.mlp.down_proj"),
+            ("text_decoder.decoder.layers.{layer_num}.self_attention.linear_qkv", "language_model.model.layers.{layer_num}.self_attn.qkv_proj"),
+            ("text_decoder.decoder.layers.{layer_num}.self_attention.linear_proj", "language_model.model.layers.{layer_num}.self_attn.o_proj"),
+            ("text_decoder.decoder.layers.{layer_num}.input_layernorm", "language_model.model.layers.{layer_num}.input_layernorm"),
+            ("text_decoder.decoder.layers.{layer_num}.pre_mlp_layernorm", "language_model.model.layers.{layer_num}.post_attention_layernorm"),
+            ("text_decoder.decoder.layers.{layer_num}.mlp.linear_fc1", "language_model.model.layers.{layer_num}.mlp.gate_up_proj"),
+            ("text_decoder.decoder.layers.{layer_num}.mlp.linear_fc2", "language_model.model.layers.{layer_num}.mlp.down_proj"),
             ("text_decoder.decoder.final_layernorm", "language_model.model.norm"),
             ("text_decoder.output_layer", "language_model.lm_head"),
             ("image_encoder.encoder.patch_embed.proj", "visual.patch_embed.proj"),
-            ("image_encoder.encoder.blocks.layers.*.self_attention.linear_qkv", "visual.blocks.*.attn.qkv"),
-            ("image_encoder.encoder.blocks.layers.*.self_attention.linear_proj", "visual.blocks.*.attn.proj"),
-            ("image_encoder.encoder.blocks.layers.*.input_layernorm", "visual.blocks.*.norm1"),
-            ("image_encoder.encoder.blocks.layers.*.pre_mlp_layernorm", "visual.blocks.*.norm2"),
-            ("image_encoder.encoder.blocks.layers.*.mlp.linear_fc1", "visual.blocks.*.mlp.gate_up_proj"),
-            ("image_encoder.encoder.blocks.layers.*.mlp.linear_fc2", "visual.blocks.*.mlp.down_proj"),
+            ("image_encoder.encoder.blocks.layers.{layer_num}.self_attention.linear_qkv", "visual.blocks.{layer_num}.attn.qkv"),
+            ("image_encoder.encoder.blocks.layers.{layer_num}.self_attention.linear_proj", "visual.blocks.{layer_num}.attn.proj"),
+            ("image_encoder.encoder.blocks.layers.{layer_num}.input_layernorm", "visual.blocks.{layer_num}.norm1"),
+            ("image_encoder.encoder.blocks.layers.{layer_num}.pre_mlp_layernorm", "visual.blocks.{layer_num}.norm2"),
+            ("image_encoder.encoder.blocks.layers.{layer_num}.mlp.linear_fc1", "visual.blocks.{layer_num}.mlp.gate_up_proj"),
+            ("image_encoder.encoder.blocks.layers.{layer_num}.mlp.linear_fc2", "visual.blocks.{layer_num}.mlp.down_proj"),
             ("image_encoder.projector.layernorm", "visual.merger.ln_q"),
             ("image_encoder.projector.encoder.linear_fc1", "visual.merger.mlp.0"),
             ("image_encoder.projector.encoder.linear_fc2", "visual.merger.mlp.2"),
@@ -272,16 +272,16 @@ class Qwen2_5_VLWeightAdaptor(MegatronVLLMWeightAdaptor):
             base_name = inference_name
         
         for megatron_pattern, vllm_pattern in self.params_mapping:
-            vllm_regex = vllm_pattern.replace("*", "(\\d+)")
-            match = re.match(f"^{vllm_regex}(.*)?$", base_name)
+            vllm_regex = vllm_pattern.replace("{layer_num}", r"(\d+)")
+            match = re.match(f"^{vllm_regex}(.*)$", base_name)
             if match:
-                digits = match.groups()
-                extra_suffix = match.groups()[-1] if match.groups() and match.groups()[-1] is not None else ""
+                groups = match.groups()
+                layer_nums = [g for g in groups[:-1] if g is not None and g.isdigit()]
+                extra_suffix = groups[-1] if groups and groups[-1] is not None else ""
                 
                 megatron_result = megatron_pattern
-                for i, digit in enumerate(digits[:-1] if extra_suffix else digits):
-                    if digit is not None:
-                        megatron_result = megatron_result.replace("*", digit, 1)
+                for layer_num in layer_nums:
+                    megatron_result = megatron_result.replace("{layer_num}", layer_num, 1)
                 
                 return megatron_result + extra_suffix + weight_suffix
         
@@ -434,8 +434,8 @@ class Qwen2_5_VLWeightAdaptor(MegatronVLLMWeightAdaptor):
         """
         Find the first pipeline parallel rank that has non-zero layers.
         """
-        for i in range(len(pp_layers)):
-            if pp_layers[i] > 0:
+        for i, layers in enumerate(pp_layers):
+            if layers > 0:
                 return i
         return -1
 
