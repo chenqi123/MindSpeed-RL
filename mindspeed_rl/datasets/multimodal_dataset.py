@@ -1,3 +1,7 @@
+# coding=utf-8
+# Copyright (c) 2025, HUAWEI CORPORATION. All rights reserved.
+# Copyright 2024 Bytedance Ltd. and or its affiliates
+
 import os
 import torch
 from transformers import PreTrainedTokenizer
@@ -36,17 +40,12 @@ class MultiModalDataset(BaseDataset):
         self.truncation = truncation
 
 
-        if "@" in data_path:
-            data_path, data_split = data_path.split("@")
-        else:
-            data_split = "train"
-
         if os.path.isdir(data_path):
             dataset = load_dataset("parquet", data_dir=data_path, split="train")
         elif os.path.isfile(data_path):
             dataset = load_dataset("parquet", data_files=data_path, split="train")
         else:
-            dataset = load_dataset(data_path, split=data_split)
+            dataset = load_dataset(data_path, split="train")
 
         super().__init__(dataset)
 
@@ -149,8 +148,7 @@ class MultiModalDataset(BaseDataset):
         has_video = self.video_key in row_dict
         input_dict = {"images": None}
         if has_image:
-            row_dict['multi_modal_data']['image'] = [process_image(image, 2048 * 2048, 512 * 512) for image in
-                                                     row_dict.pop(self.image_key)]
+            row_dict['multi_modal_data']['image'] = [process_image(image, 2048 * 2048, 512 * 512) for image in row_dict.pop(self.image_key)]
             input_dict['images'] = row_dict['multi_modal_data']['image']
             flattened_images = []
             image_shapes = []
