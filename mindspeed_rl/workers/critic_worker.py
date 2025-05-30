@@ -118,7 +118,7 @@ class CriticWorkerBase(BaseWorker):
             if batch_data and index:
                 output, batch = self.critic.compute_values(batch_data)
                 if self.parallel_state.is_pipeline_last_stage():
-                    values = torch.cat(output, dim=0).squeeze(-1)  # (bs, seq_size)
+                    values = torch.cat(output, dim=0).squeeze(-1)
                     values = values.to(torch.float32)
                     values = truncate_rows(values, batch['response_length'])
                     output = {'values': values}

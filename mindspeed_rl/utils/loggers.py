@@ -4,9 +4,7 @@ import os
 import logging
 from datetime import datetime, timezone
 
-import tensordict
 import torch
-import torch_npu
 import torch.distributed as dist
 
 
@@ -35,7 +33,7 @@ class Loggers(object):
             fmt_msg += f"iteration: {iteration} / {steps} | "
             if isinstance(msg, dict):
                 for key in msg:
-                    if key == "grpo/lr":
+                    if "lr" in key:
                         lr = "{:e}".format(msg[key])
                         fmt_msg += f"{key} : {lr} | "
                     else:

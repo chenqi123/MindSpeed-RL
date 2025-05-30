@@ -114,7 +114,7 @@ class RayPPOTrainer(RayBaseTrainer):
         n_samples_per_prompt = self.actor_worker.rl_config.n_samples_per_prompt
         epochs = self.actor_worker.rl_config.epochs
         self.skip_actor_log_prob = (global_batch_size * n_samples_per_prompt == mini_batch_size and epochs == 1)
-        self.skip_actor_log_prob = False
+        self.skip_actor_log_prob = False # TODO 硬编码待整改，通过参数计算
         self.actor_worker.skip_actor_log_prob = self.skip_actor_log_prob
 
     def fit(self, data_iters):
@@ -139,11 +139,14 @@ class RayPPOTrainer(RayBaseTrainer):
             with Timer(name='iteration', logger=None) as all_timer:
                 # generate sequences
                 self.actor_worker.generate_sequences(blocking=self.blocking)
+
                 # compute reference log_prob
                 self.ref_worker.compute_ref_log_prob(blocking=self.blocking)
+
                 # compute old log_prob
                 if not self.skip_actor_log_prob:
                     self.actor_worker.compute_log_prob(blocking=self.blocking)
+
                 # compute critic values
                 self.critic_worker.compute_values(blocking=self.blocking)
 
@@ -166,8 +169,10 @@ class RayPPOTrainer(RayBaseTrainer):
 
                 # compute advantages, executed on the driver process
                 self.compute_advantage(blocking=False, guarantee_order=self.guarantee_order)
+
                 # update critic
                 self.critic_worker.update_critic(blocking=self.blocking, kl_ctrl=self.kl_ctrl)
+
                 # update actor
                 self.actor_worker.update_actor(self.skip_actor_log_prob)
 
