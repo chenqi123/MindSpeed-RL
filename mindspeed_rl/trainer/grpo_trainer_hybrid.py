@@ -61,6 +61,7 @@ class RayGRPOTrainer(RayBaseTrainer):
             n_samples_per_prompt: int = 1,
             tokenizer: BaseTokenizer = None,
             dataset_additional_keys: List[str] = None,
+            transfer_dock_profiler_config: ProfilerConfig = None,
             blocking: bool = False,
             guarantee_order: bool = False,
             num_cpus_for_local_task: int = 1,
@@ -90,13 +91,15 @@ class RayGRPOTrainer(RayBaseTrainer):
 
         self.transfer_dock = None
         self.metrics = Metric()
+        self.transfer_dock_profiler_config = transfer_dock_profiler_config
         self.transfer_dock_init()
         self.kwargs = kwargs
         self.set_actor_log_prob_skip_flag()
 
     def transfer_dock_init(self):
         self.transfer_dock = GRPOTransferDock.remote(self.global_batch_size, self.n_samples_per_prompt,
-                                                     self.metrics, addition_columns=self.dataset_additional_keys)
+                                                     self.metrics, addition_columns=self.dataset_additional_keys,
+                                                     profiler_config=self.transfer_dock_profiler_config)
         self.actor_worker.sync_init_transfer_dock(self.transfer_dock)
         self.ref_worker.sync_init_transfer_dock(self.transfer_dock)
         for reward in self.reward_list:
@@ -126,7 +129,7 @@ class RayGRPOTrainer(RayBaseTrainer):
             logger.info('sync start grpo training at iteration: {}/{} ...'.format(iteration, self.train_iters))
         else:
             logger.info('async start grpo training at iteration: {}/{} ...'.format(iteration, self.train_iters))
-
+        ray.get(self.transfer_dock.prof_step.remote())
         while iteration < self.train_iters:
             ray.get(self.transfer_dock.clear.remote())
 
@@ -190,6 +193,7 @@ class RayGRPOTrainer(RayBaseTrainer):
                 self.wandb.log_metrics(metrics.metric, iteration)
             if iteration % self.save_interval == 0:
                 self.save_checkpoint(iteration)
+            ray.get(self.transfer_dock.prof_step.remote())
 
         logger.info('after grpo training is done')
         ray.shutdown()
