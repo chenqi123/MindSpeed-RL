@@ -38,80 +38,18 @@
 
 ## 开发原理
 ### 初始化
-数据调度模块在Trainer类中进行初始化，其引用作为参数传递给后训练过程中的各个Worker。
+数据系统在Trainer类中进行初始化，其引用作为参数传递给后训练过程中的各个Worker。该初始化过程保证了各个Worker间基于相同的数据模块实例，提供了集中式的数据管理能力。
 
-`mindspeed_rl/trainer/grpo_trainer_hybrid.py` line 91-96
-```python
-def transfer_dock_init(self):
-    self.transfer_dock = GRPOTransferDock.remote(self.global_batch_size, self.n_samples_per_prompt,
-                                                 self.metrics, addition_columns=self.dataset_additional_keys)
-    self.actor_worker.sync_init_transfer_dock(self.transfer_dock)
-    self.ref_worker.sync_init_transfer_dock(self.transfer_dock)
-    for reward in self.reward_list:
-        if hasattr(reward, 'sync_init_transfer_dock'):
-            reward.sync_init_transfer_dock(self.transfer_dock)
-        else:
-            reward.init_transfer_dock.remote(self.transfer_dock)
-```
+![数据系统初始化过程](../../sources/images/data_module/td_init.png)
 
-### Trainer主控逻辑
-在Trainer的主训练逻辑中，将数据调度模块的使用隐式包含在各个Worker的任务中。
-
-`mindspeed_rl/trainer/grpo_trainer_hybrid.py` line 138-174
-```python
-# generate sequences
-self.actor_worker.generate_sequences(blocking=self.blocking)
-
-# compute reference log_prob
-self.ref_worker.compute_log_prob(blocking=self.blocking)
-
-# compute rm scores.
-for reward_worker in self.reward_list:
-    if isinstance(reward_worker, RayActorGroup):
-        reward_worker.compute_rm_score(blocking=self.blocking)
-    else:
-        self.rule_reward_compute_rm_score(reward_worker, blocking=self.blocking)
-
-# compute advantages, executed on the driver process
-self.compute_advantage(blocking=self.blocking)
-
-self.actor_worker.wait_all_ref_objs_run_over()
-# compute old log_prob
-self.actor_worker.compute_log_prob(blocking=self.blocking)
-
-# update actor
-self.actor_worker.update(self.kl_ctrl)
-```
 
 ### Worker读写逻辑
 
-以`generate_sequences()`为例，进一步分析其具体使用过程。首先，需定义自身的RL角色，并指定所需要读写的列名。每个mbs循环，都将依照`self.all_consumed()`状态确定是否要继续读取数据，其中令TP0&PP0访问TransferDock中的数据消费状况，并同步至DP域内其他rank。
+在Worker的计算任务中，首先需指定所需要读写的列名与每次读取的数据量。之后每个循环，都将依照`self.all_consumed()`状态确定是否要继续读取数据，若本GBS仍有数据未处理完，则调用`dispatch_transfer_dock_data()`函数从数据系统中读取数据，并在完成计算任务后通过`collect_transfer_dock_data()`函数将对应结果写回数据系统。
 
-Worker类中实现了`self.dispatch_transfer_dock_data()`和`self.collect_transfer_dock_data()`两个函数，这两个函数将完成从TransferDock中读写数据的功能。读数据时，令TP0&PP0从TransferDock中完成实际数据读取，并利用HCCL广播至DP域内其他设备；写数据时，令TP0&Last PP将最终结果写回TransferDock，完成数据写入。
+上述交互逻辑简化了分布式计算中各个进程的数据读写操作，每个计算任务均向单一的数据源进行读写请求，避免了显式定义不同计算任务之间的数据链路，简化了编程流程。
 
-`mindspeed_rl/workers/actor_hybrid_worker.py` line 213-296
-```python
-experience_consumer_stage = 'actor_rollout'
-experience_columns = ['prompts', 'prompt_length']
-
-experience_count = self.rl_config.actor_rollout_dispatch_size
-
-while self.all_consumed(experience_consumer_stage, sorted_indexes, use_vllm=True) > 0:
-    batch_data, index = self.dispatch_transfer_dock_data(
-        experience_consumer_stage,
-        experience_columns,
-        experience_count,
-        tp_size=self.megatron_config.tensor_model_parallel_size,
-        indexes=sorted_indexes.pop(0) if self.rl_config.guarantee_order else None,
-        use_vllm=True
-    )
-
-    # do inference
-    output = None
-    # after inference
-
-    self.collect_transfer_dock_data(outputs, index, use_vllm=True)
-```
+![数据系统交互逻辑](../../sources/images/data_module/td_interaction_logic.png)
 
 ## 参数配置
 
@@ -119,13 +57,13 @@ while self.all_consumed(experience_consumer_stage, sorted_indexes, use_vllm=True
 
 在yaml配置文件中，关于各类batch_size的说明如下：
 
-|参数名|参数位置|说明|
-|:----|:----|:----|
-|global_batch_size|megatron_training|每个iteration所处理的Prompt数量；对于GRPO算法，在代码中将自动与n_samples_per_prompt相乘|
-|mini_batch_size|rl_config|每次更新actor update的Prompt数量；对于GRPO算法，在代码中将自动与n_samples_per_prompt相乘。该值需小于等于global_batch_size，等于时即为on-policy算法，小于时为off-policy算法|
-|micro_batch_size|actor_config/ref_config...|每个RL任务每次前项的(Prompt, Response)对数量；对于GRPO算法，需在此与n_samples_per_prompt相乘；对于全共置场景，actor_config中的micro_batch_size会用于所有除actor update之外的任务|
-|actor_update_micro_batch_size|rl_config|对于actor update任务的micro batch size|
-|critic_update_micro_batch_size|rl_config|对于actor update任务的micro batch size|
+| 参数名                            | 参数位置                       | 说明                                                                                                                           |
+|:-------------------------------|:---------------------------|:-----------------------------------------------------------------------------------------------------------------------------|
+| global_batch_size              | megatron_training          | 每个iteration所处理的Prompt数量；对于GRPO算法，在代码中将自动与n_samples_per_prompt相乘                                                              |
+| mini_batch_size                | rl_config                  | 每次更新actor update的Prompt数量；对于GRPO算法，在代码中将自动与n_samples_per_prompt相乘。该值需小于等于global_batch_size，等于时即为on-policy算法，小于时为off-policy算法 |
+| actor_forward_micro_batch_size | rl_config | actor每次前向的(Prompt, Response)对数量；对于GRPO算法，需在此与n_samples_per_prompt相乘                                                          |
+| ref_forward_micro_batch_size   | rl_config | ref每次前向的(Prompt, Response)对数量；对于GRPO算法，需在此与n_samples_per_prompt相乘                                                            |
+| micro_batch_size             | actor_config               | 对于actor update任务每次前向+反向的(Prompt, Response)对数量；对于GRPO算法，需在此与n_samples_per_prompt相乘                                                                             |
 
 对于分离场景，可通过调整每次数据读写的粒度实现性能极致调优需求：
 
@@ -134,8 +72,6 @@ while self.all_consumed(experience_consumer_stage, sorted_indexes, use_vllm=True
 |actor_rollout_dispatch_size|config_cls/td_config.py|【可选参数】actor rollout的每路DP每次从TD中读出的(Prompt, Response)对的数据量；默认设置为global_batch_size * n_sample_per_prompt / actor_rollout_dp_size|
 |actor_logprob_dispatch_size|config_cls/td_config.py|【可选参数】actor logprob的每路DP每次从TD中读出的(Prompt, Response)对的数据量；默认设置为global_batch_size * n_sample_per_prompt / actor_logprob_dp_size，分离场景下建议设置为保证PP流水正常运行的最小值 |
 |actor_update_dispatch_size|config_cls/td_config.py|【可选参数】actor update的每路DP每次从TD中读出的(Prompt, Response)对的数据量；建议设置为global_batch_size * n_sample_per_prompt / actor_update_dp_size|
-|critic_forward_dispatch_size|config_cls/td_config.py|【可选参数】critic logprob的每路DP每次从TD中读出的(Prompt, Response)对的数据量；默认设置为global_batch_size * n_sample_per_prompt / critic_logprob_dp_size，分离场景下建议设置为保证PP流水正常运行的最小值|
-|critic_update_dispatch_size|config_cls/td_config.py|【可选参数】critic update的每路DP每次从TD中读出的(Prompt, Response)对的数据量；默认设置为global_batch_size * n_sample_per_prompt / critic_update_dp_size|
 |ref_dispatch_size|config_cls/td_config.py|【可选参数】ref logprob的每路DP每次从TD中读出的(Prompt, Response)对的数据量；默认设置为global_batch_size * n_sample_per_prompt / ref_logprob_dp_size，分离场景下建议设置为保证PP流水正常运行的最小值|
 |reward_dispatch_size|config_cls/td_config.py|【可选参数】reward每路DP每次从TD中读出的(Prompt, Response)对的数据量；默认设置为global_batch_size * n_sample_per_prompt / ref_logprob_dp_size，分离场景下建议设置为保证PP流水正常运行的最小值，对于GRPO算法还需保证为n_samples_per_prompt的整数倍|
 |adv_dispatch_size|config_cls/td_config.py|【可选参数】advantage每次从TD中读出的(Prompt, Response)对的数据量；默认设置为global_batch_size * n_sample_per_prompt|
