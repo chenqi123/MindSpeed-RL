@@ -61,9 +61,9 @@
 |:-------------------------------|:---------------------------|:-----------------------------------------------------------------------------------------------------------------------------|
 | global_batch_size              | megatron_training          | 每个iteration所处理的Prompt数量；对于GRPO算法，在代码中将自动与n_samples_per_prompt相乘                                                              |
 | mini_batch_size                | rl_config                  | 每次更新actor update的Prompt数量；对于GRPO算法，在代码中将自动与n_samples_per_prompt相乘。该值需小于等于global_batch_size，等于时即为on-policy算法，小于时为off-policy算法 |
-| actor_forward_micro_batch_size | rl_config | actor每次前向的(Prompt, Response)对数量；对于GRPO算法，需在此与n_samples_per_prompt相乘                                                          |
-| ref_forward_micro_batch_size   | rl_config | ref每次前向的(Prompt, Response)对数量；对于GRPO算法，需在此与n_samples_per_prompt相乘                                                            |
-| micro_batch_size             | actor_config               | 对于actor update任务每次前向+反向的(Prompt, Response)对数量；对于GRPO算法，需在此与n_samples_per_prompt相乘                                                                             |
+| actor_forward_micro_batch_size | rl_config | actor每次前向的(Prompt, Response)对数量；对于GRPO算法，设置时需指定考虑n_samples_per_prompt之后的值                                                    |
+| ref_forward_micro_batch_size   | rl_config | ref每次前向的(Prompt, Response)对数量；对于GRPO算法，设置时需指定考虑n_samples_per_prompt之后的值                                                      |
+| micro_batch_size             | actor_config               | 对于actor update任务每次前向+反向的(Prompt, Response)对数量；对于GRPO算法，设置时需指定考虑n_samples_per_prompt之后的值                                            |
 
 开发者还可通过调整以下可选参数，控制每次数据读写的粒度实现性能极致调优需求：
 
