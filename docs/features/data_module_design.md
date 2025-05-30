@@ -65,19 +65,6 @@
 | ref_forward_micro_batch_size   | rl_config | ref每次前向的(Prompt, Response)对数量；对于GRPO算法，需在此与n_samples_per_prompt相乘                                                            |
 | micro_batch_size             | actor_config               | 对于actor update任务每次前向+反向的(Prompt, Response)对数量；对于GRPO算法，需在此与n_samples_per_prompt相乘                                                                             |
 
-对于分离场景，可通过调整每次数据读写的粒度实现性能极致调优需求：
-
-|参数名|参数位置|说明|
-|:----|:----|:----|
-|actor_rollout_dispatch_size|config_cls/td_config.py|【可选参数】actor rollout的每路DP每次从TD中读出的(Prompt, Response)对的数据量；默认设置为global_batch_size * n_sample_per_prompt / actor_rollout_dp_size|
-|actor_logprob_dispatch_size|config_cls/td_config.py|【可选参数】actor logprob的每路DP每次从TD中读出的(Prompt, Response)对的数据量；默认设置为global_batch_size * n_sample_per_prompt / actor_logprob_dp_size，分离场景下建议设置为保证PP流水正常运行的最小值 |
-|actor_update_dispatch_size|config_cls/td_config.py|【可选参数】actor update的每路DP每次从TD中读出的(Prompt, Response)对的数据量；建议设置为global_batch_size * n_sample_per_prompt / actor_update_dp_size|
-|ref_dispatch_size|config_cls/td_config.py|【可选参数】ref logprob的每路DP每次从TD中读出的(Prompt, Response)对的数据量；默认设置为global_batch_size * n_sample_per_prompt / ref_logprob_dp_size，分离场景下建议设置为保证PP流水正常运行的最小值|
-|reward_dispatch_size|config_cls/td_config.py|【可选参数】reward每路DP每次从TD中读出的(Prompt, Response)对的数据量；默认设置为global_batch_size * n_sample_per_prompt / ref_logprob_dp_size，分离场景下建议设置为保证PP流水正常运行的最小值，对于GRPO算法还需保证为n_samples_per_prompt的整数倍|
-|adv_dispatch_size|config_cls/td_config.py|【可选参数】advantage每次从TD中读出的(Prompt, Response)对的数据量；默认设置为global_batch_size * n_sample_per_prompt|
-
-
-
 
 ## 未来演进
 
