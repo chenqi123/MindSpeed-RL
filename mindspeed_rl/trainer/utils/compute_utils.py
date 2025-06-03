@@ -225,7 +225,10 @@ def compute_advantage(td, gamma, lam, adv_estimator, experience_count, tokenizer
         None
     """
     experience_consumer_stage = "compute_advantage"
-    experience_columns = ["values", "responses", "token_level_rewards", "response_length"]
+    if adv_estimator == "gae":
+        experience_columns = ["values", "responses", "token_level_rewards", "response_length"]
+    else:
+        experience_columns = ["responses", "rm_scores", "response_length"]
     pad_token_id = tokenizer.pad if tokenizer.pad is not None else tokenizer.eod
     sorted_indexes = get_current_dp_range_indexes(experience_count=experience_count,
                                                   assign_batch_size=global_batch_size) if guarantee_order else None
@@ -239,14 +242,15 @@ def compute_advantage(td, gamma, lam, adv_estimator, experience_count, tokenizer
         if batch_data and index:
             batch_data = pad_experience(batch_data, pad_token_id) # multiple, tp_size
             response_mask = generate_mask(batch_data["responses"], batch_data["response_length"])
-            token_level_rewards = batch_data["token_level_rewards"]
             response_length = batch_data["response_length"]
             if adv_estimator == "gae":
+                token_level_rewards = batch_data["token_level_rewards"]
                 values = batch_data["values"]
                 advantages, returns = compute_gae_advantage_return(
                     token_level_rewards=token_level_rewards, values=values, eos_mask=response_mask, gamma=gamma, lam=lam
                 )
             elif adv_estimator == "group_norm":
+                token_level_rewards = batch_data["rm_scores"]
                 advantages, returns = compute_group_norm_advantage_return(
                     token_level_rewards=token_level_rewards, eos_mask=response_mask, response_length=response_length, n_sample_per_prompt=n_sample_per_prompt
                 )
