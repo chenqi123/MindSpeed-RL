@@ -61,8 +61,9 @@ class MultiModalDataLoader(torch.utils.data.DataLoader):
                  dataset,
                  global_batch_size,
                  num_workers,
-                 shuffle,
-                 seed):
+                 seed,
+                 dataset_additional_keys,
+                 no_shuffle):
 
         def collate_fn(features: List[Dict[str, Any]]) -> Dict[str, Any]:
             batch_dict = defaultdict(list)
@@ -74,7 +75,7 @@ class MultiModalDataLoader(torch.utils.data.DataLoader):
 
             return batch_dict
         
-        if shuffle:
+        if not no_shuffle:
             train_dataloader_generator = torch.Generator()
             train_dataloader_generator.manual_seed(seed)
             sampler = RandomSampler(data_source=dataset, generator=train_dataloader_generator)
