@@ -105,6 +105,16 @@ class RayGRPOTrainer(RayBaseTrainer):
             else:
                 reward.init_transfer_dock.remote(self.transfer_dock)
 
+    def transfer_dock_destroy(self):
+        del self.transfer_dock
+        self.actor_worker.sync_destroy_transfer_dock()
+        self.ref_worker.sync_destroy_transfer_dock()
+        for reward in self.reward_list:
+            if hasattr(reward, 'sync_destroy_transfer_dock'):
+                reward.sync_destroy_transfer_dock()
+            else:
+                reward.destroy_transfer_dock.remote()
+
     def set_actor_log_prob_skip_flag(self):
         global_batch_size = self.actor_worker.megatron_config.global_batch_size
         mini_batch_size = self.actor_worker.rl_config.mini_batch_size
@@ -128,7 +138,16 @@ class RayGRPOTrainer(RayBaseTrainer):
             logger.info('async start grpo training at iteration: {}/{} ...'.format(iteration, self.train_iters))
 
         while iteration < self.train_iters:
-            ray.get(self.transfer_dock.clear.remote())
+            if iteration > 0 and iteration % 2 == 0:
+                # 临时规避方案，每两个iter重新初始化TD
+                # 158轮迭代，TD进程占用内存1TB
+                # 可根据实际机器的空余内存，手动确定141行重新初始化td的频率，以减少开销
+                # 重新初始化TD时间大约为40s左右
+                self.transfer_dock_destroy()
+                self.transfer_dock_init()
+                logger.info(f'TransferDock Reinit at iteration: {iteration}')
+            else:
+                ray.get(self.transfer_dock.clear.remote())
 
             batch = next(data_iters)
             ray.get(self.transfer_dock.put_prompts_experience.remote(batch, self.dataset_additional_keys))

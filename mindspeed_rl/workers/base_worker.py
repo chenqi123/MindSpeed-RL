@@ -216,6 +216,10 @@ class BaseWorker(BaseRayWorker, ABC):
     def td(self, value):
         self._td = value
 
+    @td.deleter
+    def td(self):
+        self._td = None
+
     @mstx_timer_decorator
     def empty_cache(self):
         """Clear GPU cache (can be overridden by subclasses)"""
