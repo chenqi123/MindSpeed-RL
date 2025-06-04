@@ -6,6 +6,7 @@ from mindspeed_rl.datasets.mm_utils import get_processor
 from tests.test_tools.dist_test import DistributedTest
 from mindspeed_rl.config_cls.megatron_config import MegatronConfig
 
+
 class TestMultimodalDataset(DistributedTest):
     world_size = 1
 
