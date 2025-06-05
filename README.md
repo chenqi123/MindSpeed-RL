@@ -6,9 +6,9 @@ MindSpeed RL是基于昇腾生态的强化学习加速框架，旨在为华为 [
 
 
 
-## 安装教程
+## 安装指南
 
-本版本为**预览非正式发布**版本， 依赖配套如下表，安装步骤参考[安装指导](./docs/install_guide.md)
+本版本为**预览非正式发布**版本， 依赖配套如下表，安装步骤参考[安装指南](./docs/install_guide.md)
 
 <table>
   <tr>
@@ -58,7 +58,7 @@ MindSpeed RL是基于昇腾生态的强化学习加速框架，旨在为华为 [
   </tr>
 </table>
 
-## 使用教程
+## 使用指南
 
 ### 训练算法
 
@@ -110,6 +110,16 @@ MindSpeed RL是基于昇腾生态的强化学习加速框架，旨在为华为 [
       </td>
       <td> Preview</td>
     </tr>
+    <tr>
+      <td>数据调度</td>
+      <td><a href="docs/features/data_module_design.md">Doc</a></td>
+      <td  rowspan="1">GRPO</td>
+      <td  rowspan="1">
+        Qwen2.5-7B <br>
+        Qwen2.5-32B <br>
+      </td>
+      <td> Preview</td>
+    </tr>
   </tbody>
 
 </table>
@@ -151,6 +161,16 @@ MindSpeed RL是基于昇腾生态的强化学习加速框架，旨在为华为 [
     <tr>
       <td>数据采集</td>
       <td>  <a href="docs/features/msprobe.md">Doc</a> </td>
+      <td  rowspan="1">GRPO</td>
+      <td  rowspan="1">
+        Qwen2.5-7B <br>
+        Qwen2.5-32B <br>
+      </td>
+      <td> Preview</td>
+    </tr>
+    <tr>
+      <td>确定性计算</td>
+      <td>  <a href="docs/features/deterministic_computation.md">Doc</a> </td>
       <td  rowspan="1">GRPO</td>
       <td  rowspan="1">
         Qwen2.5-7B <br>
