@@ -17,8 +17,8 @@ megatron_training:
   use_distributed_optimizer: true
   tokenizer_type: PretrainedFromHF
   tokenizer_name_or_path: ./Qwen2.5-32B
-  global_batch_size: 32
-  seq_length: 2048
+  global_batch_size: 64
+  seq_length: 1024
   save_interval: 100
   train_iters: 100
   stage: ray_grpo
@@ -30,15 +30,15 @@ megatron_training:
   dataset_additional_keys: ['labels']
   data_path: ./data
   split: 100,0,0
-  no_shuffle: false 
+  no_shuffle: false
   full_shuffle_instruction_dataset: false
-  seed: 1234
 
 actor_config:
   model: qwen25_32b
   micro_batch_size: 1
-  tensor_model_parallel_size: 8
-  pipeline_model_parallel_size: 1
+  tensor_model_parallel_size: 4
+  pipeline_model_parallel_size: 4
+  num_layer_list: 16,17,16,15
   lr: 1e-6
   lr_decay_style: constant
   min_lr: 0.0
@@ -55,51 +55,55 @@ actor_config:
 
 rl_config:
   blocking: true
+  actor_forward_micro_batch_size: 16
+  ref_forward_micro_batch_size: 16
+  reward_dispatch_size: 64
+  adv_dispatch_size: 64
   use_integrated_worker: true
   gamma: 1.0
   lam: 0.95
   adv_estimator: group_norm
-  kl_penalty: low_var_kl 
+  kl_penalty: low_var_kl
   kl_ctrl_type: fixed
   init_kl_coef: 0.001
-  mini_batch_size: 32
-  max_prompt_length: 2048
+  mini_batch_size: 64
+  max_prompt_length: 1024
   epochs: 1
   clip_ratio: 0.2
   entropy_coeff: 0
   shuffle_minibatch: false
-  n_samples_per_prompt: 8
+  n_samples_per_prompt: 16
   rule_reward: true
   verifier_function: ["base_acc"]
   verifier_weight: [1.0]
-  num_cpus_for_local_task: 1.0
   use_tensorboard: true
   actor_resource:
     num_npus: 16
-  guarantee_order: true
 
 generate_config:
+  enable_prefix_caching: false
+  num_scheduler_steps: 8
   trust_remote_code: true
   offload_train_optimizer: true
   offload_train_grad: true
   offload_train_param: true
 
   # 推理时的并行配置
-  infer_tensor_parallel_size: 8
+  infer_tensor_parallel_size: 2
   infer_pipeline_parallel_size: 1
   infer_expert_parallel_size: 1
 
   # vllm 模型相关设置
-  max_num_seqs: 1024            
-  max_num_batched_tokens: 8192  #
+  max_num_seqs: 128
+  max_num_batched_tokens: 8192
   max_model_len: 4096
   dtype: "bfloat16"
-  gpu_memory_utilization: 0.4
+  gpu_memory_utilization: 0.85
 
   # 采样配置
   sampling_config:
     logprobs: 1
-    max_tokens: 2048
+    max_tokens: 3072
     top_p: 1.0
     top_k: -1
     min_p: 0
