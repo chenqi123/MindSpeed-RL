@@ -1,9 +1,11 @@
 import socket
 import os
 import ray
-import mindspore as ms
-from mindspore import mint
-
+try:
+    import mindspore as ms
+    from mindspore import mint
+except Exception as e:
+    pass
 
 class WorkerMetaMS:
     keys = [
