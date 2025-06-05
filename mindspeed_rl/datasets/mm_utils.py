@@ -45,11 +45,11 @@ def process_image(image: ImageObject, max_pixels: int, min_pixels: int) -> Image
         
     if image.mode != "RGB":
         image = image.convert("RGB")
-        
+
+    image_res = image.copy()
     image.close()
         
-    return image
-
+    return image_res
 
 
 def get_video_sample_frames(video_stream: "Stream", **kwargs) -> int:
