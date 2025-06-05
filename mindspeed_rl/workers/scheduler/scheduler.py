@@ -1,11 +1,7 @@
 import socket
 import os
 import ray
-try:
-    import mindspore as ms
-    from mindspore import mint
-except Exception as e:
-    pass
+
 
 class WorkerMetaMS:
     keys = [
@@ -149,6 +145,8 @@ class WorkerGroupSchedulerMS(WorkerMS):
         os.environ.update(rank_zero_info)
 
     def init_process_group(self):
+        import mindspore as ms
+        from mindspore import mint
         if not ms.communication._comm_helper._is_initialized():
             mint.distributed.init_process_group(
                 backend="hccl"
