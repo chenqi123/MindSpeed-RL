@@ -26,8 +26,8 @@ class RayBaseTrainer(object):
                  lam: float = 0.95,
                  adv_estimator: str = "group_norm",
                  missing_eos_penalty: float = 1.0,
-                 kl_penalty: str = 'low_var_kl',
-                 kl_ctrl_type: str = 'fixed',
+                 kl_penalty: str = "low_var_kl",
+                 kl_ctrl_type: str = "fixed",
                  kl_horizon: int = 1000,
                  kl_target: float = 100.0,
                  init_kl_coef: float = 0.001,
@@ -65,12 +65,17 @@ class RayBaseTrainer(object):
         self.num_cpus_for_local_task = num_cpus_for_local_task
         self.kwargs = kwargs
 
+
+        self.sync_ref_model = kwargs.get("sync_ref_model", False)
+        self.ref_model_sync_steps = kwargs.get("ref_model_sync_steps")
+        self.ref_model_mixup_alpha = kwargs.get("ref_model_mixup_alpha")
+
         # define KL control
-        if kl_ctrl_type == 'fixed':
+        if kl_ctrl_type == "fixed":
             self.kl_ctrl = FixedKLController(init_kl_coef=self.init_kl_coef)
-        elif kl_ctrl_type == 'adaptive':
+        elif kl_ctrl_type == "adaptive":
             if self.kl_horizon <= 0:
-                raise ValueError(f'horizon must be larger than 0. Got {self.kl_horizon}')
+                raise ValueError(f"horizon must be larger than 0. Got {self.kl_horizon}")
             self.kl_ctrl = AdaptiveKLController(init_kl_coef=init_kl_coef,
                                                 target_kl=kl_target,
                                                 horizon=kl_horizon)
@@ -79,6 +84,7 @@ class RayBaseTrainer(object):
 
         self.wandb = None
         self.tensorboard = None
+
         if kwargs.get("use_wandb", ""):
             self.wandb = WandbLogger(kwargs)
         if kwargs.get("use_tensorboard", "") and self.wandb is None:

@@ -2,7 +2,7 @@ from mindspeed_rl.config_cls.base_config import BaseConfig
 
 
 class RLConfig(BaseConfig):
-    '''
+    """
     RL configuration class.
     Initialize model configuration from the provided config dictionary.
     All instance attributes are initialized using the dictionary keys.
@@ -38,6 +38,10 @@ class RLConfig(BaseConfig):
     adv_dispatch_size: experience count every forward step for advantages (default: same as experience_count_all)
     actor_update_dispatch_size: experience count every forward step for actor update (default: same as experience_count_all)
 
+    sync_ref_model: Whether to enable reference model update (default: False)
+    ref_model_sync_steps: Interval step of implement update (default: 128)
+    ref_model_mixup_alpha: Update reference weight mixup by `π_ref = α * π_θ + （1 - α) * π_ref_prev` (default: α = 0.9)
+
     shuffle_mini_batch: Whether to shuffle minibatch (default: False)
     n_samples_per_prompt: Number of samples per prompt (default: 1)
     enable_sharding_validate: Whether to enable sharding validation (default: False)
@@ -51,10 +55,10 @@ class RLConfig(BaseConfig):
     num_cpus_for_local_task: Number of CPUs for local ray task (default: 1)
     num_cpus_for_placement_group: Number of CPUs for ray worker placement group
     # Default values can still be defined if no config is provided
-    '''
+    """
 
     def __init__(self, config_dict):
-        self.runtime_env_path = 'configs/envs/runtime_env.yaml'
+        self.runtime_env_path = "configs/envs/runtime_env.yaml"
         self.rule_reward = True
         self.beta = 0.1
         self.actor_resource = None
@@ -69,11 +73,11 @@ class RLConfig(BaseConfig):
         self.lam = 0.95
         self.advantage_whiten = True
         self.kl_penalty = "low_var_kl"
-        self.kl_ctrl_type = 'fixed'
+        self.kl_ctrl_type = "fixed"
         self.init_kl_coef = 0.01
         self.kl_horizon = 1000
         self.kl_target = 100.0
-        self.adv_estimator = 'group_norm'
+        self.adv_estimator = "group_norm"
         self.verifier_function = ["base_acc", ]
         self.verifier_weight = [1.0, ]
         self.verifier_parallel = 1
@@ -104,7 +108,12 @@ class RLConfig(BaseConfig):
         self.adv_dispatch_size = None
         self.actor_update_dispatch_size = None
 
+        self.sync_ref_model = False
+        self.ref_model_sync_steps = 128
+        self.ref_model_mixup_alpha = 0.9
+        self.ref_save = None
+
         self.update(config_dict)
 
-        self.n_samples_per_prompt = config_dict.get('n_samples_per_prompt', 1)
-        self.mini_batch_size = config_dict.get('mini_batch_size', 1) * self.n_samples_per_prompt
+        self.n_samples_per_prompt = config_dict.get("n_samples_per_prompt", 1)
+        self.mini_batch_size = config_dict.get("mini_batch_size", 1) * self.n_samples_per_prompt

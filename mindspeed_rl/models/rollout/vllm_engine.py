@@ -23,7 +23,7 @@ def dummy_compile(*compile_args, **compile_kwargs):
         return wrapper
 
     return decorate
-    
+
 
 torch.jit.script = dummy_compile
 torch.compile = dummy_compile
@@ -32,11 +32,7 @@ from mindspeed_rl.utils.loggers import Loggers
 from mindspeed_rl.models.base.base_inference_engine import BaseInferEngine
 from mindspeed_rl.config_cls.megatron_config import MegatronConfig
 from mindspeed_rl.models.rollout.vllm_adapter.vllm_parallel_state import initialize_parallel_state
-from mindspeed_rl.models.rollout.vllm_adapter.megatron_weight_loaders import (
-    load_megatron_weights,
-    update_megatron_weight_loader,
-    InferParallelConfig
-)
+from mindspeed_rl.models.rollout.vllm_adapter.megatron_weight_loaders import load_megatron_weights, update_megatron_weight_loader, InferParallelConfig
 from mindspeed_rl.utils import get_tokenizer
 
 logger = Loggers("vllm_engine")
@@ -44,27 +40,27 @@ logger = Loggers("vllm_engine")
 
 class VLLMInferEngine(BaseInferEngine):
     def __init__(
-            self,
-            tokenizer_name_or_path: str,
-            train_tensor_parallel_size: int,
-            train_pipeline_parallel_size: int,
-            train_expert_parallel_size: int,
-            infer_tensor_parallel_size: int,
-            infer_pipeline_parallel_size: int,
-            infer_expert_parallel_size: int,
-            megatron_config: MegatronConfig,
-            sampling_config: dict,
-            prompt_type: str = None,
-            prompt_type_path: str = None,
-            enable_prefix_caching: bool = False,
-            num_scheduler_steps: int = 1,
-            max_num_seqs: int = 1,
-            max_model_len: int = 2048,
-            dtype: str = "bfloat16",
-            gpu_memory_utilization: float = 0.5,
-            trust_remote_code: bool = True,
-            load_format: str = "megatron",
-            **kwargs
+        self,
+        tokenizer_name_or_path: str,
+        train_tensor_parallel_size: int,
+        train_pipeline_parallel_size: int,
+        train_expert_parallel_size: int,
+        infer_tensor_parallel_size: int,
+        infer_pipeline_parallel_size: int,
+        infer_expert_parallel_size: int,
+        megatron_config: MegatronConfig,
+        sampling_config: dict,
+        prompt_type: str = None,
+        prompt_type_path: str = None,
+        enable_prefix_caching: bool = False,
+        num_scheduler_steps: int = 1,
+        max_num_seqs: int = 1,
+        max_model_len: int = 2048,
+        dtype: str = "bfloat16",
+        gpu_memory_utilization: float = 0.5,
+        trust_remote_code: bool = True,
+        load_format: str = "megatron",
+        **kwargs,
     ):
         """
         Initialize the VLLM inference engine.
@@ -102,37 +98,31 @@ class VLLMInferEngine(BaseInferEngine):
             max_model_len=max_model_len,
             dtype=dtype,
             gpu_memory_utilization=gpu_memory_utilization,
-            trust_remote_code=trust_remote_code
+            trust_remote_code=trust_remote_code,
         )
         # Additional initialization logic for VLLMInferEngine
         # Initialize sampling parameters from SamplingConfig
         self.sampling_config = sampling_config
         try:
             self.sampling_params = SamplingParams(
-                n=sampling_config.get('num_completions', 1),
-                logprobs=sampling_config.get('logprobs', 1),
-                max_tokens=sampling_config.get('max_tokens', 128),
-                best_of=sampling_config.get('best_of', 2),
-                top_p=sampling_config.get('top_p', 1.0),
-                top_k=sampling_config.get('top_k', 50),
-                min_p=sampling_config.get('min_p', 0.0),
-                temperature=sampling_config.get('temperature', 0.2),
-                detokenize=sampling_config.get('detokenize', False),
-                seed=sampling_config.get('seed', None)
+                n=sampling_config.get("num_completions", 1),
+                logprobs=sampling_config.get("logprobs", 1),
+                max_tokens=sampling_config.get("max_tokens", 128),
+                best_of=sampling_config.get("best_of", 2),
+                top_p=sampling_config.get("top_p", 1.0),
+                top_k=sampling_config.get("top_k", 50),
+                min_p=sampling_config.get("min_p", 0.0),
+                temperature=sampling_config.get("temperature", 0.2),
+                detokenize=sampling_config.get("detokenize", False),
+                seed=sampling_config.get("seed", None),
             )
         except Exception as e:
             raise ValueError(f"Error creating SamplingParams from dictionary") from e
 
-        self.hf_config = AutoConfig.from_pretrained(
-            tokenizer_name_or_path,
-            trust_remote_code=trust_remote_code
-        )
+        self.hf_config = AutoConfig.from_pretrained(tokenizer_name_or_path, trust_remote_code=trust_remote_code)
 
-        self.tokenizer = get_tokenizer(tokenizer_name_or_path,
-                                       prompt_type=prompt_type, prompt_type_path=prompt_type_path)
-        self.pad_token_id = (
-            self.tokenizer.tokenizer.pad_token_id if self.tokenizer.tokenizer.pad_token_id is not None
-            else self.tokenizer.tokenizer.eos_token_id)
+        self.tokenizer = get_tokenizer(tokenizer_name_or_path, prompt_type=prompt_type, prompt_type_path=prompt_type_path)
+        self.pad_token_id = self.tokenizer.tokenizer.pad_token_id if self.tokenizer.tokenizer.pad_token_id is not None else self.tokenizer.tokenizer.eos_token_id
 
         # Set up local rank using the helper function
         self.local_rank = get_local_rank()
@@ -140,8 +130,8 @@ class VLLMInferEngine(BaseInferEngine):
         # Initialize parallel state if tensor parallel size is specified
         if train_tensor_parallel_size is not None:
             num_tp_per_train_tp = train_tensor_parallel_size // infer_tensor_parallel_size
-            os.environ['CUDA_TIMER_STREAM_KAFKA_ENABLE'] = '0'
-            os.environ['MEGATRON_IMPORT_TIMERS'] = '0'
+            os.environ["CUDA_TIMER_STREAM_KAFKA_ENABLE"] = "0"
+            os.environ["MEGATRON_IMPORT_TIMERS"] = "0"
             initialize_parallel_state(
                 infer_tensor_model_parallel_size=infer_tensor_parallel_size,
                 train_tensor_model_parallel_size=train_tensor_parallel_size,
@@ -169,7 +159,7 @@ class VLLMInferEngine(BaseInferEngine):
             skip_tokenizer_init=False,
             gpu_memory_utilization=gpu_memory_utilization,
             max_num_seqs=max_num_seqs,
-            max_model_len=max_model_len
+            max_model_len=max_model_len,
         )
 
         self.model = self.llm.llm_engine.model_executor.driver_worker.worker.model_runner.get_model()
@@ -221,13 +211,9 @@ class VLLMInferEngine(BaseInferEngine):
         for name, params in self.model.named_parameters():
             params.data = self.cpu_model[name]
 
-    def sync_model_weights(self, params, load_format='megatron'):
-        infer_parallel_config = InferParallelConfig(self.infer_tensor_parallel_size, self.infer_pipeline_parallel_size,
-                                                    self.infer_expert_parallel_size)
-        load_megatron_weights(params,
-                              self.model,
-                              infer_parallel_config,
-                              self.hf_config)
+    def sync_model_weights(self, params, load_format="megatron"):
+        infer_parallel_config = InferParallelConfig(self.infer_tensor_parallel_size, self.infer_pipeline_parallel_size, self.infer_expert_parallel_size)
+        load_megatron_weights(params, self.model, infer_parallel_config, self.hf_config)
         if hasattr(self.model.model.layers[0].self_attn, "mla_attn"):
             self._process_mla()
 
@@ -238,17 +224,11 @@ class VLLMInferEngine(BaseInferEngine):
                 mla.w_kc = None
                 mla.w_vc = None
 
-    @torch.no_grad()
     @mstx_timer_decorator
     def generate_sequences(self, idx_list, **kwargs):
         self.init_cache_engine()
         with self.update_sampling_params(**kwargs):
-            response = self.llm.generate(
-                prompts=None,
-                sampling_params=self.sampling_params,
-                prompt_token_ids=idx_list,
-                use_tqdm=False
-            )
+            response = self.llm.generate(prompts=None, sampling_params=self.sampling_params, prompt_token_ids=idx_list, use_tqdm=False)
             outs = self._post_process_outputs(response)
         self.free_cache_engine()
         return outs
@@ -269,11 +249,9 @@ class VLLMInferEngine(BaseInferEngine):
                     logprob.append(logprobs_dict[token_id].logprob)
                 logprobs.append(torch.tensor(logprob))
 
-        output_token_ids = pad_sequence(output_token_ids, batch_first=True,
-                                        padding_value=self.pad_token_id)
+        output_token_ids = pad_sequence(output_token_ids, batch_first=True, padding_value=self.pad_token_id)
         if len(logprobs) > 0:
-            logprobs = pad_sequence(logprobs, batch_first=True,
-                                    padding_value=self.pad_token_id)
+            logprobs = pad_sequence(logprobs, batch_first=True, padding_value=self.pad_token_id)
         return output_token_ids, logprobs
 
     @contextmanager
@@ -292,10 +270,7 @@ class VLLMInferEngine(BaseInferEngine):
             setattr(self.sampling_params, key, value)
 
     def chat(self, conversation, sampling_params=None):
-        outputs = self.llm.chat(
-            conversation,
-            sampling_params=sampling_params if sampling_params else self.sampling_params,
-            use_tqdm=False)
+        outputs = self.llm.chat(conversation, sampling_params=sampling_params if sampling_params else self.sampling_params, use_tqdm=False)
         return outputs
 
 
