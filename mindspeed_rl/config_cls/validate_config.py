@@ -13,6 +13,12 @@ def validate_rl_args(
         generate_config: GenerateConfig
     ):
 
+    #检查训推数据类型是否合规
+    if actor_config.bf16 is False or generate_config.dtype != "bfloat16":
+        raise ValueError(
+                f" megatron_config.bf16 should be true and generate_config.dtype should be bfloat16.")
+
+
     # 检查全共卡情况下参数设置
     if rl_config.use_integrated_worker:
         if rl_config.reference_resource is not None:
