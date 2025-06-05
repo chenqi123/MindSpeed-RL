@@ -29,6 +29,7 @@ class TestMultimodalDataset(DistributedTest):
         dummy_config = MegatronConfig({}, {})
         dummy_config.global_batch_size = 1
         dummy_config.no_shuffle = True
+        dummy_config.num_workers = 0
         dataloader = MultiModalDataLoader(dataset, dummy_config.global_batch_size,
                                           dummy_config.num_workers, dummy_config.seed,
                                           dummy_config.dataset_additional_keys,
