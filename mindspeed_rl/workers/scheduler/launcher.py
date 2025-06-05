@@ -324,6 +324,7 @@ class RayActorGroup:
     def initialize(self):
         for actor in self.actor_handlers:
             self.temp_actor_ref_objs.append(actor.initialize.remote())
+        ray.get(self.temp_actor_ref_objs)
         return self
 
     def get_consumed_train_samples(self):
