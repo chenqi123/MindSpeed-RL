@@ -14,7 +14,7 @@ from mindspeed_rl.config_cls.generate_config import GenerateConfig
 from mindspeed_rl.config_cls.mindstudio_config import ProfilerConfig, MsprobeConfig
 from mindspeed_rl.utils.tokenizer import BaseTokenizer
 from mindspeed_rl.workers.resharding.megatron_sharding_manager import MegatronOffLoader
-from mindspeed_rl.utils.utils import mstx_timer_decorator, profiler_start, profiler_step
+from mindspeed_rl.utils.utils import mstx_timer_decorator, profiler_start, profiler_step, td_timer
 from mindspeed_rl.utils.utils import MsProbe
 
 from mindspeed_rl.workers.actor_hybrid_worker import ActorHybridWorkerBase
@@ -109,16 +109,9 @@ class IntegratedWorker(ActorHybridWorkerBase, ReferenceWorkerBase, RewardWorkerB
 
     @mstx_timer_decorator
     def compute_ref_log_prob(self):
-        start_onload_time = time.time()
-        self.ref_manager.onload_param()
-        end_onload_time = time.time()
-        ray.get(
-            self.td.update_metrics.remote(
-                "timing/onload",
-                value=[round(end_onload_time, 4), round(start_onload_time, 4)],
-                cumulate=True
-            )
-        )
+        with td_timer("ref_onload", self.rl_config.td_timer_enabled, td=self.td, cumulate=True):
+            self.ref_manager.onload_param()
+
         compute_log_prob_profiler = profiler_start(self.profiler_config, role="reference_compute_log_prob",
                                             profiler_iteration=self.prof_iteration)
         MsProbe.debugger_start(model=self.ref_model, tag="reference_compute_log_prob")
@@ -133,16 +126,8 @@ class IntegratedWorker(ActorHybridWorkerBase, ReferenceWorkerBase, RewardWorkerB
             ReferenceWorkerBase.compute_ref_log_prob(self)
         profiler_step(compute_log_prob_profiler)
         MsProbe.debugger_stop("reference_compute_log_prob")
-        start_offload_time = time.time()
-        self.ref_manager.offload_param()
-        end_offload_time = time.time()
-        ray.get(
-            self.td.update_metrics.remote(
-                "timing/offload",
-                value=[round(end_offload_time, 4), round(start_offload_time, 4)],
-                cumulate=True
-            )
-        )
+        with td_timer("ref_offload", self.rl_config.td_timer_enabled, td=self.td, cumulate=True):
+            self.ref_manager.offload_param()
 
     def compute_log_prob(self):
         if self.actor_forward_micro_batch_size is not None:
