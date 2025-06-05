@@ -198,6 +198,7 @@ class MegatronConfig(BaseConfig):
     reuse_fp32_param: The distributed training optimizer frees up 'param copies of FP32 to save memory. (default: False)
     moe_tp_extend_ep: use tp group to extend experts parallelism instead of sharding weight tensor of experts in tp group
     moe_alltoall_overlap_comm: moe_alltoall_overlap_comm
+    ai_framework: choose backend (default: pytorch) choices=['pytorch', 'mindspore']
     '''
 
     def __init__(self, training_config: Dict, model_config: Dict):
@@ -358,6 +359,6 @@ class MegatronConfig(BaseConfig):
         self.overlap_param_gather = False
         self.recompute_activation_function = False
         self.swap_attention = False
-        self.ai_framework = None
+        self.ai_framework = 'pytorch'
 
         self.update(training_config, model_config)

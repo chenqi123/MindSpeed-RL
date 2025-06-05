@@ -42,7 +42,7 @@ logger = Loggers("grpo_train")
 @ray.remote
 def train(config):
     if hasattr(config['megatron_training'], "ai_framework") and config['megatron_training']['ai_framework'] == "mindspore":
-        from mindspeed_rl.workers.scheduler.launcher import RayActorGroupMs as RayActorGroup
+        from mindspeed_rl.workers.scheduler.launcher_ms import RayActorGroupMs as RayActorGroup
     else:
         from mindspeed_rl.workers.scheduler.launcher import RayActorGroup
     actor_config, ref_config, reward_config, rl_config, generate_config, profiler_config, msprobe_config = parse_training_config(config).values()
