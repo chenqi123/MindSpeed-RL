@@ -4,6 +4,7 @@ import copy
 import time
 import threading
 from abc import ABC
+from queue import Queue
 from typing import List, Dict, Union, Optional
 from operator import itemgetter
 
@@ -12,9 +13,44 @@ import torch
 from torch import Tensor
 from torch.nn import functional as F
 from torch.nn.utils.rnn import pad_sequence
+from mindspeed_rl.config_cls.mindstudio_config import ProfilerConfig
 from mindspeed_rl.utils.loggers import Loggers
+from mindspeed_rl.utils.utils import mstx_timer_decorator, profiler_start, profiler_step
 
 logger = Loggers("transfer_dock")
+
+class ThreadSafeProfiler:
+    def __init__(self, profiler_config):
+        self.command_queue = Queue()
+        self.profiler = None
+        self.profiler_config = profiler_config
+        self.profiler_config.profile_level = "level_none"
+        self.profiler_config.mstx = True
+        self.profiler_config.stage = "all"
+        self.profiler_config.profile_with_cpu = False
+        self.profiler_config.profile_with_npu = True
+        
+        # 启动专用处理线程，因为profiler的start和stop需要在同一线程，而transfer_dock的方法调用是异步的，在线程池中随机一个线程中执行
+        self.profiler_thread = threading.Thread(
+            target=self._profiler_loop, 
+            daemon=True
+        )
+        self.profiler_thread.start()
+    
+    def _profiler_loop(self):
+        """专用线程执行循环"""
+        while True:
+            cmd = self.command_queue.get()
+            if cmd == "start":
+                self.profiler = profiler_start(self.profiler_config, "transfer_dock")
+            elif cmd == "step":
+                profiler_step(self.profiler)
+
+    def start(self):
+        self.command_queue.put("start")
+
+    def step(self):
+        self.command_queue.put("step")
 
 
 class TimeoutException(Exception):
@@ -68,6 +104,7 @@ class TransferDock(ABC):
         self.timeout = timeout if timeout is not None else 300
         self.timeout_interval = timeout_interval if timeout_interval is not None else 5
 
+    @mstx_timer_decorator
     def _put(
         self,
         experience_columns: List[str],
@@ -121,6 +158,7 @@ class TransferDock(ABC):
                 self.experience_data[single_column][index] = experience[column_idx][i]
                 self.experience_data_status[single_column][index] = 1
 
+    @mstx_timer_decorator
     def _get(self, experience_columns: List[str], indexes: List[int]):
         """Get data based on row and column numbers.
 
@@ -165,6 +203,7 @@ class TransferDock(ABC):
 
         return experience
 
+    @mstx_timer_decorator
     def _wait_for_data(self, single_column: str, indexes: List[int]):
         """Wait for data in which column and row to be ready.
 
@@ -196,6 +235,7 @@ class TransferDock(ABC):
                     itemgetter(*indexes)(self.experience_data_status[single_column])
                 ) == len(indexes)
 
+    @mstx_timer_decorator
     def _clear_experience_data_and_status(self, indexes=None):
         """Clear data and data status in TransferDock.
 
@@ -259,6 +299,7 @@ class GRPOTransferDock(TransferDock):
         addition_consumers: Union[List[str], None] = None,
         timeout: Union[int, None] = None,
         timeout_interval: Union[int, None] = None,
+        profiler_config: ProfilerConfig = None,
     ) -> None:
         """GRPOTransferDock initialize.
 
@@ -324,6 +365,8 @@ class GRPOTransferDock(TransferDock):
             for key in self.experience_consumers
         }
         self.metrics = metrics
+        self.profiler = None
+        self.profiler_config = profiler_config
 
     def get_metrics(self):
         return self.metrics
@@ -331,6 +374,7 @@ class GRPOTransferDock(TransferDock):
     def update_metrics(self, key="", value=None, cumulate=False):
         self.metrics.update(key, value, cumulate=cumulate)
 
+    @mstx_timer_decorator
     def get_experience(
         self,
         consumer: str,
@@ -402,6 +446,7 @@ class GRPOTransferDock(TransferDock):
             experience_batch[experience_column] = experience[i]
         return experience_batch, indexes
 
+    @mstx_timer_decorator
     def put_experience(
         self,
         data_dict: Dict[str, Union[Tensor, List[Tensor]]],
@@ -424,6 +469,7 @@ class GRPOTransferDock(TransferDock):
         experience_columns, experience = trans_input_to_experience(data_dict)
         self._put(experience_columns, experience, indexes)
 
+    @mstx_timer_decorator
     def put_prompts_experience(
         self, batch: Dict[str, Tensor], dataset_additional_keys: List[str] = None
     ):
@@ -466,6 +512,7 @@ class GRPOTransferDock(TransferDock):
 
         self._put(experience_columns, experience, indexes)
 
+    @mstx_timer_decorator
     def _sample_ready_index(
         self,
         consumer: str,
@@ -506,6 +553,7 @@ class GRPOTransferDock(TransferDock):
 
         return sampled_indexes
 
+    @mstx_timer_decorator
     def _sample_ready_index_n_samples(
         self,
         consumer: str,
@@ -590,6 +638,7 @@ class GRPOTransferDock(TransferDock):
         """
         return self.experience_consumer_status[consumer].sum() == self.max_len
 
+    @mstx_timer_decorator
     def clear(self):
         """Reset consumer status.Clear data and data status in GRPOTransferDock.
 
@@ -629,6 +678,16 @@ class GRPOTransferDock(TransferDock):
         sampled_indexes = [int(usable_indexes[i]) for i in sampled_indexes_idx]
 
         return sampled_indexes
+
+    def prof_step(self):
+        """transfer dock profiler"""
+        if not self.profiler_config.profile:
+            return
+        if not self.profiler:
+            self.profiler = ThreadSafeProfiler(self.profiler_config)
+            self.profiler.start()
+        else:
+            self.profiler.step()
 
 
 def pad_experience(

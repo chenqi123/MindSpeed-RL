@@ -182,6 +182,7 @@ def train(config):
         train_iters=actor_config.train_iters,
         save_interval=actor_config.save_interval,
         dataset_additional_keys=actor_config.dataset_additional_keys,
+        transfer_dock_profiler_config=profiler_config["transfer_dock"],
         **rl_config.dict()
     )
 
@@ -226,6 +227,10 @@ def parse_training_config(config: Dict):
         "integrated": ProfilerConfig(
             config.get("profiler_config", {}).get("integrated", {}),
             role="integrated"
+        ),
+        "transfer_dock": ProfilerConfig(
+            config.get("profiler_config", {}).get("transfer_dock", {}),
+            role="transfer_dock"
         ),
     })
     actor_config.max_prompt_length = rl_config.max_prompt_length

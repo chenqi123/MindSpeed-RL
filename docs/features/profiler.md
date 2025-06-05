@@ -34,6 +34,7 @@ profiler_config:
 
 | 参数 | 说明 | 可选值 |
 |------|------|--------|
+| integrated | 采集性能数据的ray进程 | 可配置integrated(integrated worker进程性能数据)、transfer_dock(TD进程性能数据) |
 | profile | 性能分析开关 | true/false，所有性能数据采集均依赖该开关开启 |
 | mstx | 轻量化打点采集开关 | true/false，默认值false，启用/关闭轻量化打点采集，需要查看轻量化打点性能数据时需开启 |
 | stage | 性能数据采集阶段 | all(采集所有阶段性能数据)、actor_generate(采集actor模型生成阶段性能数据)、actor_compute_log_prob(采集actor模型计算log概率阶段性能数据)、reference_compute_log_prob(采集reference参考模型计算log概率阶段性能数据)、actor_update(采集模型更新阶段性能数据) |
@@ -74,7 +75,7 @@ GRPO算法涉及多个worker模块交互，包含训练、推理等流程。在�
   profile_with_npu: true
   ```
   
-- **适用场景**: 轻量级采集包含自定义打点和所有通信算子的内置打点，MindSpeed-RL已集成所有worker的关键计算函数、dispatch_transfer_dock_data、resharding等关键函数的自定义打点。如需查看某代码片段在timeline中的执行耗时，可通过以下两种方式在MindSpeed-RL中添加自定义打点：
+- **适用场景**: 轻量级采集包含自定义打点和所有通信算子的内置打点，MindSpeed-RL已集成所有worker的关键计算函数、dispatch_transfer_dock_data、resharding等关键函数的自定义打点，同时也包括TD进程的数据处理函数执行耗时。如需查看某代码片段在timeline中的执行耗时，可通过以下两种方式在MindSpeed-RL中添加自定义打点：
 
   ```python
   # 方式一：使用装饰器装饰函数
