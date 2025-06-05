@@ -166,7 +166,7 @@ class MegatronConfig(BaseConfig):
     recompute_num_layers: 1) uniform: the number of Transformer layers in each uniformly divided recompute unit,
                           2) block: the number of individual Transformer layers to recompute within each pipeline stage
                           (default: None)
-
+    ai_framework: choose backend(default: pytorch) choices=['pytorch', 'mindspore']
     num_layer_list: a list of number of layers, seperated by comma; e.g., 4,4,4,4 (default: None)
     dataset_additional_keys: Additional keys need to be add from dataset (default: [])
 
@@ -198,7 +198,6 @@ class MegatronConfig(BaseConfig):
     reuse_fp32_param: The distributed training optimizer frees up 'param copies of FP32 to save memory. (default: False)
     moe_tp_extend_ep: use tp group to extend experts parallelism instead of sharding weight tensor of experts in tp group
     moe_alltoall_overlap_comm: moe_alltoall_overlap_comm
-    ai_framework: choose backend (default: pytorch) choices=['pytorch', 'mindspore']
     '''
 
     def __init__(self, training_config: Dict, model_config: Dict):
