@@ -308,7 +308,6 @@ class MegatronConfig(BaseConfig):
         self.lr = None
         self.lr_decay_style = 'linear'
         self.min_lr = 0.0
-
         self.weight_decay = 0.01
         self.lr_warmup_fraction = None
         self.clip_grad = 1.0
