@@ -94,14 +94,14 @@ class ReferenceWorkerBase(BaseWorker):
 
         start_time_defined = False
         while self.all_consumed(experience_consumer_stage, sorted_indexes) > 0:
-            with td_timer("ref_log_p_dispatch", td_timer_enabled=True, td=self.td, cumulate=True):
+            with td_timer("ref_log_p_dispatch", self.rl_config.td_timer_enabled, td=self.td, cumulate=True):
                 batch_data, index = self.dispatch_transfer_dock_data(experience_consumer_stage,
-                                                                experience_columns,
-                                                                experience_count,
-                                                                tp_size=self.megatron_config.tensor_model_parallel_size,
-                                                                indexes=sorted_indexes.pop(
-                                                                    0) if self.rl_config.guarantee_order else None,
-                                                                get_n_samples=False)
+                                                                    experience_columns,
+                                                                    experience_count,
+                                                                    tp_size=self.megatron_config.tensor_model_parallel_size,
+                                                                    indexes=sorted_indexes.pop(
+                                                                        0) if self.rl_config.guarantee_order else None,
+                                                                    get_n_samples=False)
             
             if not start_time_defined:
                 start_time = time.time()
@@ -115,7 +115,7 @@ class ReferenceWorkerBase(BaseWorker):
                     log_probs = log_probs.to(torch.float32)
                     log_probs = truncate_rows(log_probs, batch['response_length'])
                     output = {'ref_log_prob': log_probs}
-                    with td_timer("ref_log_p_collect", td_timer_enabled=True, td=self.td, cumulate=True):
+                    with td_timer("ref_log_p_collect", self.rl_config.td_timer_enabled, td=self.td, cumulate=True):
                         self.collect_transfer_dock_data(output, index)
                     end_time = time.time()
                     ray.get(

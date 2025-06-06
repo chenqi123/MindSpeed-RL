@@ -109,7 +109,7 @@ class IntegratedWorker(ActorHybridWorkerBase, ReferenceWorkerBase, RewardWorkerB
 
     @mstx_timer_decorator
     def compute_ref_log_prob(self):
-        with td_timer("ref_onload", self.rl_config.td_timer_enabled, td=self.td, cumulate=True):
+        with td_timer("ref_onload", td_timer_enabled=True, td=self.td, cumulate=True):
             self.ref_manager.onload_param()
 
         compute_log_prob_profiler = profiler_start(self.profiler_config, role="reference_compute_log_prob",
@@ -126,7 +126,7 @@ class IntegratedWorker(ActorHybridWorkerBase, ReferenceWorkerBase, RewardWorkerB
             ReferenceWorkerBase.compute_ref_log_prob(self)
         profiler_step(compute_log_prob_profiler)
         MsProbe.debugger_stop("reference_compute_log_prob")
-        with td_timer("ref_offload", self.rl_config.td_timer_enabled, td=self.td, cumulate=True):
+        with td_timer("ref_offload", td_timer_enabled=True, td=self.td, cumulate=True):
             self.ref_manager.offload_param()
 
     def compute_log_prob(self):
