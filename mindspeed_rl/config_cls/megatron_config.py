@@ -149,6 +149,7 @@ class MegatronConfig(BaseConfig):
     num_workers: Dataloader number of workers (default: 2)
     skip_train: If set, bypass the training loop, optionally do evaluation for validation/test, and exit (default: False)
     eval_interval: Interval between running evaluation on validation set (default: 1000)
+mindspeed_rl/config_cls/megatron_config.py
     seed: Random seed used for python, numpy, pytorch, and cuda (default: 1234)
     vocab_extra_ids: Number of additional vocabulary tokens. They are used for span masking in the T5 model (default: 0)
     use_tp_pp_dp_mapping: If set, distributed ranks initialize order is changed from tp-dp-pp to tp-pp-dp. 
@@ -166,7 +167,7 @@ class MegatronConfig(BaseConfig):
     recompute_num_layers: 1) uniform: the number of Transformer layers in each uniformly divided recompute unit,
                           2) block: the number of individual Transformer layers to recompute within each pipeline stage
                           (default: None)
-    ai_framework: choose backend(default: None) choices=[None, 'mindspore']
+    ai_framework: choose mindspore or not (default: None) choices=[None, 'mindspore']
     num_layer_list: a list of number of layers, seperated by comma; e.g., 4,4,4,4 (default: None)
     dataset_additional_keys: Additional keys need to be add from dataset (default: [])
 
@@ -307,7 +308,8 @@ class MegatronConfig(BaseConfig):
         self.expert_model_parallel_size = 1
         self.lr = None
         self.lr_decay_style = 'linear'
-        self.min_lr = 0.0
+        self.min_lr = 0.0mindspeed_rl/config_cls/megatron_config.py
+
         self.weight_decay = 0.01
         self.lr_warmup_fraction = None
         self.clip_grad = 1.0
