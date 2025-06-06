@@ -158,7 +158,6 @@ class ReferenceWorkerBase(BaseWorker):
 
         args.save = original_save_path
 
-    @torch.no_grad()
     def pre_ref_update(self):
         self.megatron_offloader.offload_param()
 
@@ -166,14 +165,12 @@ class ReferenceWorkerBase(BaseWorker):
 
         return get_parallel_state()._DATA_PARALLEL_GLOBAL_RANKS
 
-    @torch.no_grad()
     def receive_from_actor(self, layer_name: str, tensor_weight: torch.Tensor):
         ref_key = layer_name.replace("module.module.", "module.")
 
         alpha = self.rl_config.ref_model_mixup_alpha
         self.ref_params[ref_key].mul_(1 - alpha).add_(tensor_weight, alpha=alpha)
 
-    @torch.no_grad()
     def post_ref_update(self):
         self.megatron_offloader.onload_param()
 

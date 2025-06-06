@@ -31,12 +31,15 @@ megatron_training:
   dataset_additional_keys: ['labels',]
   data_path: /workspace/dataset/pe_nlp/pe_nlp
   split: 100,0,0
+  no_shuffle: true
+  full_shuffle_instruction_dataset: false
+  seed: 1234
 
 actor_config:
   model: qwen25_7b
   micro_batch_size: 4
-  tensor_model_parallel_size: 4
-  pipeline_model_parallel_size: 1
+  tensor_model_parallel_size: 2
+  pipeline_model_parallel_size: 2
   lr: 5e-7
   lr_decay_style: cosine
   min_lr: 5e-8
