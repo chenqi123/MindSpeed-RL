@@ -37,18 +37,25 @@ class ReferenceWorkerBase(BaseWorker):
     """
 
     def __init__(
-        self,
-        megatron_config: MegatronConfig,
-        rl_config: RLConfig,
-        generate_config: GenerateConfig,
-        model_provider: Callable,
-        initialize_func: Callable,
-        tokenizer: BaseTokenizer = None,
-        get_megatron_module: Callable = None,
-        **kwargs
+            self,
+            megatron_config: MegatronConfig,
+            rl_config: RLConfig,
+            generate_config: GenerateConfig,
+            model_provider: Callable,
+            initialize_func: Callable,
+            tokenizer: BaseTokenizer = None,
+            get_megatron_module: Callable = None,
+            **kwargs
     ):
         super().__init__(
-            megatron_config, rl_config, generate_config, model_provider=model_provider, initialize_func=initialize_func, tokenizer=tokenizer, get_megatron_module=get_megatron_module, **kwargs
+            megatron_config,
+            rl_config,
+            generate_config,
+            model_provider=model_provider,
+            initialize_func=initialize_func,
+            tokenizer=tokenizer,
+            get_megatron_module=get_megatron_module,
+            **kwargs
         )
         self.reference = None
 
@@ -57,7 +64,8 @@ class ReferenceWorkerBase(BaseWorker):
         self.model = self.get_model(self.model_provider, self.model_type, wrap_with_ddp=False)
 
         if self.megatron_config.load is not None or self.megatron_config.pretrained_checkpoint is not None:
-            self.megatron_config.iteration, self.megatron_config.num_floating_point_operations_so_far = self.load_checkpoint(self.model, None, None)
+            self.megatron_config.iteration, self.megatron_config.num_floating_point_operations_so_far = self.load_checkpoint(
+                self.model, None, None)
         else:
             self.megatron_config.iteration = 0
             self.megatron_config.num_floating_point_operations_so_far = 0
@@ -74,7 +82,7 @@ class ReferenceWorkerBase(BaseWorker):
             stage=self.megatron_config.stage,
             forward_backward_func=self.forward_backward_func,
             micro_batch_size=self.megatron_config.micro_batch_size,
-            temperature=self.generate_config.sampling_config["temperature"],
+            temperature=self.generate_config.sampling_config["temperature"]
         )
 
     def init_transfer_dock(self, td):
@@ -82,26 +90,32 @@ class ReferenceWorkerBase(BaseWorker):
 
     @mstx_timer_decorator
     def compute_ref_log_prob(self):
-        experience_consumer_stage = "ref_log_prob"
-        experience_columns = ["input_ids", "responses", "response_length", "prompt_length"]
+        experience_consumer_stage = 'ref_log_prob'
+        experience_columns = ['input_ids', 'responses', 'response_length', 'prompt_length']
         experience_count = self.rl_config.ref_dispatch_size
-        sorted_indexes = self.get_dp_range_indexes(experience_count, use_vllm=False) if self.rl_config.guarantee_order else None
+        sorted_indexes = self.get_dp_range_indexes(experience_count,
+                                                   use_vllm=False) if self.rl_config.guarantee_order else None
 
         start_time_defined = False
         while self.all_consumed(experience_consumer_stage, sorted_indexes) > 0:
-            batch_data, index = self.dispatch_transfer_dock_data(
-                experience_consumer_stage,
-                experience_columns,
-                experience_count,
-                tp_size=self.megatron_config.tensor_model_parallel_size,
-                indexes=sorted_indexes.pop(0) if self.rl_config.guarantee_order else None,
-                get_n_samples=False,
-            )
+            batch_data, index = self.dispatch_transfer_dock_data(experience_consumer_stage,
+                                                                 experience_columns,
+                                                                 experience_count,
+                                                                 tp_size=self.megatron_config.tensor_model_parallel_size,
+                                                                 indexes=sorted_indexes.pop(
+                                                                     0) if self.rl_config.guarantee_order else None,
+                                                                 get_n_samples=False)
 
             if not start_time_defined:
                 start_time = time.time()
                 start_time_defined = True
-                ray.get(self.td.update_metrics.remote("start_time/reference_model", value=[round(start_time, 4)], cumulate=True))
+                ray.get(
+                    self.td.update_metrics.remote(
+                        "start_time/reference_model",
+                        value=[round(start_time, 4)],
+                        cumulate=True
+                    )
+                )
             if batch_data and index:
                 output, batch = self.reference.compute_log_prob(batch_data)
 
@@ -109,23 +123,33 @@ class ReferenceWorkerBase(BaseWorker):
                     # only on last rank. It should be on every tp rank
                     log_probs = torch.cat(output, dim=0)  # (bs, seq_size)
                     log_probs = log_probs.to(torch.float32)
-                    log_probs = truncate_rows(log_probs, batch["response_length"])
-                    output = {"ref_log_prob": log_probs}
+                    log_probs = truncate_rows(log_probs, batch['response_length'])
+                    output = {'ref_log_prob': log_probs}
                     self.collect_transfer_dock_data(output, index)
                     end_time = time.time()
-                    ray.get(self.td.update_metrics.remote("timing/reference_model", value=[round(end_time, 4), round(start_time, 4)], cumulate=True))
+                    ray.get(
+                        self.td.update_metrics.remote(
+                            "timing/reference_model",
+                            value=[round(end_time, 4), round(start_time, 4)],
+                            cumulate=True
+                        )
+                    )
 
         parallel_state = get_parallel_state()
         use_vllm = False
         if is_pipeline_last_stage(parallel_state, use_vllm) and get_tensor_model_parallel_rank(parallel_state, use_vllm) == 0:
             ref_end_time = time.time()
-            ray.get(self.td.update_metrics.remote("end_time/reference", value=[round(ref_end_time, 4)]))
+            ray.get(
+                    self.td.update_metrics.remote(
+                        "end_time/reference",
+                        value=[round(ref_end_time, 4)]
+                    )
+            )
         logger.info("finish compute ref log prob")
         self.empty_cache()
 
     def save_ref_ckpt(self, iteration: int):
         from megatron.training import get_args
-
         args = get_args()
 
         original_save_path = args.save
@@ -135,26 +159,31 @@ class ReferenceWorkerBase(BaseWorker):
 
         args.save = original_save_path
 
+    @torch.no_grad()
     def pre_ref_update(self):
+        parallel_state = get_parallel_state()
         self.megatron_offloader.offload_param()
 
         self.ref_params = dict(self.reference.model[0].named_parameters())
 
-        return get_parallel_state()._DATA_PARALLEL_GLOBAL_RANKS
+        return parallel_state._DATA_PARALLEL_GLOBAL_RANKS
 
+    @torch.no_grad()
     def receive_from_actor(self, layer_name: str, tensor_weight: torch.Tensor):
         ref_key = layer_name.replace("module.module.", "module.")
 
         alpha = self.rl_config.ref_model_mixup_alpha
         self.ref_params[ref_key].mul_(1 - alpha).add_(tensor_weight, alpha=alpha)
 
+    @torch.no_grad()
     def post_ref_update(self):
+        parallel_state = get_parallel_state()
         self.megatron_offloader.onload_param()
 
-        if len(get_parallel_state()._DATA_PARALLEL_GLOBAL_RANKS) > 1:
-            rank_dp0 = get_parallel_state()._DATA_PARALLEL_GLOBAL_RANKS[0]
+        if len(parallel_state._DATA_PARALLEL_GLOBAL_RANKS) > 1:
+            rank_dp0 = parallel_state._DATA_PARALLEL_GLOBAL_RANKS[0]
             for _, v in self.ref_params.items():
-                torch.distributed.broadcast(v, src=rank_dp0, group=get_parallel_state()._DATA_PARALLEL_GROUP)
+                torch.distributed.broadcast(v, src=rank_dp0, group=parallel_state._DATA_PARALLEL_GROUP)
 
 
 @ray.remote(resources={"NPU": 0.3})
