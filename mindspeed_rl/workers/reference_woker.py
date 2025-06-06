@@ -11,7 +11,6 @@ from mindspeed_rl.config_cls.megatron_config import MegatronConfig
 from mindspeed_rl.config_cls.rl_config import RLConfig
 from mindspeed_rl.config_cls.generate_config import GenerateConfig
 from mindspeed_rl.models.reference import Reference
-from mindspeed_rl.trainer.utils import parallel_state
 from mindspeed_rl.utils.pad_process import truncate_rows
 from mindspeed_rl.utils.tokenizer import BaseTokenizer
 from mindspeed_rl.workers.base_worker import BaseWorker
@@ -161,12 +160,11 @@ class ReferenceWorkerBase(BaseWorker):
 
     @torch.no_grad()
     def pre_ref_update(self):
-        parallel_state = get_parallel_state()
         self.megatron_offloader.offload_param()
 
         self.ref_params = dict(self.reference.model[0].named_parameters())
 
-        return parallel_state._DATA_PARALLEL_GLOBAL_RANKS
+        return get_parallel_state()._DATA_PARALLEL_GLOBAL_RANKS
 
     @torch.no_grad()
     def receive_from_actor(self, layer_name: str, tensor_weight: torch.Tensor):
@@ -177,13 +175,12 @@ class ReferenceWorkerBase(BaseWorker):
 
     @torch.no_grad()
     def post_ref_update(self):
-        parallel_state = get_parallel_state()
         self.megatron_offloader.onload_param()
 
-        if len(parallel_state._DATA_PARALLEL_GLOBAL_RANKS) > 1:
-            rank_dp0 = parallel_state._DATA_PARALLEL_GLOBAL_RANKS[0]
+        if len(get_parallel_state()._DATA_PARALLEL_GLOBAL_RANKS) > 1:
+            rank_dp0 = get_parallel_state()._DATA_PARALLEL_GLOBAL_RANKS[0]
             for _, v in self.ref_params.items():
-                torch.distributed.broadcast(v, src=rank_dp0, group=parallel_state._DATA_PARALLEL_GROUP)
+                torch.distributed.broadcast(v, src=rank_dp0, group=get_parallel_state()._DATA_PARALLEL_GROUP)
 
 
 @ray.remote(resources={"NPU": 0.3})

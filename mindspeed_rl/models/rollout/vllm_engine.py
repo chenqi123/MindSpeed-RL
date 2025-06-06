@@ -238,7 +238,7 @@ class VLLMInferEngine(BaseInferEngine):
                 mla.w_kc = None
                 mla.w_vc = None
 
-
+    @torch.no_grad()
     @mstx_timer_decorator
     def generate_sequences(self, idx_list, **kwargs):
         self.init_cache_engine()
