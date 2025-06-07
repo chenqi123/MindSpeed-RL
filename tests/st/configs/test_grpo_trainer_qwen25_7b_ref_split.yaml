@@ -1,6 +1,7 @@
 defaults:
   - model:
       - qwen25_7b
+      - qwen25_32b
 
 megatron_training:
   model: qwen25_7b

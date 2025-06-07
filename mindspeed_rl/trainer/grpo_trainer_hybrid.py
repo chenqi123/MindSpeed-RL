@@ -254,6 +254,7 @@ class RayGRPOTrainer(RayBaseTrainer):
             ref_sync_objs.append(ref.pre_ref_update.remote())
         list_data_parallel_global_ranks = ray.get(ref_sync_objs)
         list_dp0_rank = [ranks[0] for ranks in list_data_parallel_global_ranks]
+        list_dp0_rank = list(set(list_dp0_rank))
 
         #* Step 3 offer download command
         with Timer(name="sync ref", logger=None) as timer:

@@ -369,7 +369,7 @@ class ActorHybridWorkerBase(BaseWorker):
         peer_rank = ray.get(peer_handler.get_value.remote("_local_rank"))
         for i, (key, val) in enumerate(list_param):
             size = math.prod(val.shape) * val.dtype.itemsize / 1024 / 1024
-            logger.info(f"NPU: {self._local_rank} --> {peer_rank}, ({i:-4d} / {num_param:-4d}) {size:.2f} MB", key)
+            logger.debug(f"NPU: {self._local_rank} --> {peer_rank}, ({i:-4d} / {num_param:-4d}) {size:.2f} MB", key)
 
             ray.get(peer_handler.receive_from_actor.remote(key, val.cpu()))
 
