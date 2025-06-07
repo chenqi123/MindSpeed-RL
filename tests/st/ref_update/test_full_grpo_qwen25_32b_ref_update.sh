@@ -26,7 +26,7 @@ tp=4
 pp=2
 load_ckpt=/workspace/weight/Qwen2.5-32B-Instruct-tp4pp2
 
-YAML=test_grpo_trainer_qwen25_32b_ref_split
+YAML=test_grpo_trainer_qwen25_7b_ref_split #* modified in cmd
 
 NNODES=2
 NPUS_PER_NODE=16
