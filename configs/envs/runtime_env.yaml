@@ -18,13 +18,6 @@ env_vars:
   #设置 HYDRA 是否输出完整错误日志
   HYDRA_FULL_ERROR: '1'
 
-#指定 GLOO 框架通信网卡
-#  GLOO_SOCKET_IFNAME: "Your SOCKET IFNAME"
-#指定 TP 相关通信网卡
-#  TP_SOCKET_IFNAME: "Your SOCKET IFNAME"
-#指定 HCCL 通信网卡
-#  HCCL_SOCKET_IFNAME: "Your SOCKET IFNAME"
-
 # vLLM数据并行度（Data Parallelism）大小，控制数据分片数量，MOE模型建议和EP一致，稠密模型设置为1
 VLLM_DP_SIZE: '4'
 
@@ -48,3 +41,10 @@ HCCL_OP_EXPANSION_MODE: "AIV"
 
 # 使能vLLM TOPK性能优化
 VLLM_ENABLE_TOPK_OPTIMZE: "1"
+
+#指定 GLOO 框架通信网卡
+#  GLOO_SOCKET_IFNAME: "Your SOCKET IFNAME"
+#指定 TP 相关通信网卡
+#  TP_SOCKET_IFNAME: "Your SOCKET IFNAME"
+#指定 HCCL 通信网卡
+#  HCCL_SOCKET_IFNAME: "Your SOCKET IFNAME"
