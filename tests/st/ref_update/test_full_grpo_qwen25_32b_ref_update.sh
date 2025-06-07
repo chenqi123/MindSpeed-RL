@@ -13,10 +13,6 @@ rm -rf $PROFILER_DATA_PATH
 
 mkdir -p $PROJECT_PATH/logs
 
-export GLOO_SOCKET_IFNAME=ens3f0
-export TP_SOCKET_IFNAME=ens3f0
-export HCCL_SOCKET_IFNAME=ens3f0
-
 export HCCL_INTRA_ROCE_ENABLE=1
 # export RAY_DEBUG_POST_MORTEM=1
 export TASK_QUEUE_ENABLE=2
@@ -31,7 +27,7 @@ YAML=test_grpo_trainer_qwen25_7b_ref_split #* modified in cmd
 NNODES=2
 NPUS_PER_NODE=16
 #修改为对应主节点IP
-MASTER_ADDR="141.61.41.163"
+MASTER_ADDR="host ip"
 #获取当前机器IP
 CURRENT_IP=$(ip -4 addr show $(ip -o -4 route show to default | awk '{print $5}') | grep -oP '(?<=inet\s)\d+(\.\d+){3}')
 echo "CURRENT_IP: $CURRENT_IP"
