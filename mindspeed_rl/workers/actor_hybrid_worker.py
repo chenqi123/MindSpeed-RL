@@ -1,11 +1,13 @@
 # Copyright (c) 2025, HUAWEI CORPORATION.  All rights reserved.
 
+from multiprocessing.managers import ListProxy
 import time
 import dataclasses
 import copy
 from typing import Callable
 
 import ray
+import ray.actor
 from torch import nn
 import torch
 from transformers import AutoConfig
@@ -229,7 +231,7 @@ class ActorHybridWorkerBase(BaseWorker):
         actor_generate_profiler = profiler_start(self.profiler_config, role="actor_generate",
                                                  profiler_iteration=self.prof_iteration)
         MsProbe.debugger_start(self.inference_model.model, tag='actor_generate_sequences')
-        
+
         start_time_defined = False
         while self.all_consumed(experience_consumer_stage, sorted_indexes, use_vllm=True) > 0:
             batch_data, index = self.dispatch_transfer_dock_data(
@@ -349,6 +351,33 @@ class ActorHybridWorkerBase(BaseWorker):
 
         profiler_step(actor_compute_log_prob_profiler)
         MsProbe.debugger_stop('actor_compute_log_prob')
+
+    @mstx_timer_decorator
+    def sync_weight_to_ref(self, peer_handler: ray.actor.ActorHandle):
+        from mindspeed_rl.utils.loggers import Loggers
+        import logging
+        import math
+
+        logger = Loggers(f"sync_weight_to_ref_rank")
+
+        self.empty_cache()
+        self.sharding_manager.megatron_offloader.onload_param()
+
+        list_param = list(self.actor_hybrid.train_actor.model[0].named_parameters())
+        num_param = len(list_param)
+
+        peer_rank = ray.get(peer_handler.get_value.remote("_local_rank"))
+        peer_ip = ray.get(peer_handler._get_current_node_ip.remote())
+        local_ip = self._get_current_node_ip()
+
+        for i, (key, val) in enumerate(list_param):
+            size = math.prod(val.shape) * val.dtype.itemsize / 1024 / 1024
+            logger.debug(f"{local_ip} NPU: {self._local_rank} --> {peer_ip} NPU: {peer_rank}, ({i:-4d} / {num_param:-4d}) {size:.2f} MB", key)
+
+            ray.get(peer_handler.receive_from_actor.remote(key, val.cpu()))
+
+        logger.info(f"ActorHybridWorker (rank: {self._local_rank}) sync done")
+        self.sharding_manager.megatron_offloader.offload_param()
 
     def _build_model_optimizer(self):
         actor_module, optimizer, opt_param_scheduler = self.setup_model_and_optimizer(

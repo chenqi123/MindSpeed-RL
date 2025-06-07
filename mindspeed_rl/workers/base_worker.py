@@ -118,6 +118,9 @@ class BaseRayWorker:
     def get_master_addr_port(self):
         return self._master_addr, self._master_port
 
+    def get_value(self, key):
+        return getattr(self, key)
+
 
 class BaseWorker(BaseRayWorker, ABC):
     """基类，封装通用逻辑但保留子类接口和装饰器"""
@@ -202,6 +205,10 @@ class BaseWorker(BaseRayWorker, ABC):
 
     def init_transfer_dock(self, td):
         raise NotImplementedError("This method should be implemented by subclasses")
+
+    @property
+    def data_parallel_world_size(self):
+        return self.parallel_state.get_data_parallel_world_size()
 
     @property
     def td(self):

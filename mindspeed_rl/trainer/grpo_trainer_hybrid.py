@@ -95,7 +95,7 @@ class RayGRPOTrainer(RayBaseTrainer):
         self.set_actor_log_prob_skip_flag()
 
     def transfer_dock_init(self):
-        self.transfer_dock = GRPOTransferDock.remote(self.global_batch_size, self.n_samples_per_prompt,
+        self.transfer_dock: GRPOTransferDock = GRPOTransferDock.remote(self.global_batch_size, self.n_samples_per_prompt,
                                                      self.metrics, addition_columns=self.dataset_additional_keys)
         self.actor_worker.sync_init_transfer_dock(self.transfer_dock)
         self.ref_worker.sync_init_transfer_dock(self.transfer_dock)
@@ -156,7 +156,7 @@ class RayGRPOTrainer(RayBaseTrainer):
                     self.actor_worker.compute_log_prob(blocking=self.blocking)
 
                 self.actor_worker.wait_all_ref_objs_run_over()
-                
+
                 self.ref_worker.wait_all_ref_objs_run_over()
                 for reward in self.reward_list:
                     if hasattr(reward, 'wait_all_ref_objs_run_over'):
@@ -188,8 +188,13 @@ class RayGRPOTrainer(RayBaseTrainer):
                     self.tensorboard.add_scalar(f"train/{k}", v, iteration)
             if self.wandb is not None:
                 self.wandb.log_metrics(metrics.metric, iteration)
+            #* Sync reference weight
+            if self.sync_ref_model and (iteration + 1) % self.ref_model_sync_steps == 0:
+                self.update_ref(iteration)
             if iteration % self.save_interval == 0:
                 self.save_checkpoint(iteration)
+                if self.actor_worker.rl_config.ref_save is not None:
+                    self.save_ref_checkpoint(iteration)
 
         logger.info('after grpo training is done')
         ray.shutdown()
@@ -213,11 +218,11 @@ class RayGRPOTrainer(RayBaseTrainer):
         end_adv_time = time.time()
         ray.get(
             self.transfer_dock.update_metrics.remote(
-                "timing/adv", 
+                "timing/adv",
                 value=[round(end_adv_time, 4), round(start_adv_time, 4)],
                 cumulate=True
             )
-        ) 
+        )
         ray.get(
             self.transfer_dock.update_metrics.remote(
                 "end_time/end_adv_time",
@@ -228,3 +233,52 @@ class RayGRPOTrainer(RayBaseTrainer):
 
     def save_checkpoint(self, iteration: int):
         self.actor_worker.save_checkpoint(iteration)
+
+    def save_ref_checkpoint(self, iteration: int):
+        self.ref_worker.save_ref_checkpoint(iteration)
+
+    def update_ref(self, iteration=-1):
+        cur_iteration = iteration
+
+        logger = Loggers("update_ref")
+
+        logger.info(f"Start mixup ref and actor model with ratio={self.ref_model_mixup_alpha}")
+
+        #* Step 1 clean worker
+        self.actor_worker.wait_all_ref_objs_run_over()
+        self.ref_worker.wait_all_ref_objs_run_over()
+
+        #* Step 2 prepare weight
+        ref_sync_objs = []
+        for ref in self.ref_worker.actor_handlers:
+            ref_sync_objs.append(ref.pre_ref_update.remote())
+        list_data_parallel_global_ranks = ray.get(ref_sync_objs)
+        list_dp0_rank = [ranks[0] for ranks in list_data_parallel_global_ranks]
+        list_dp0_rank = sorted(list(set(list_dp0_rank)))
+
+        #* Step 3 offer download command
+        with Timer(name="sync ref", logger=None) as timer:
+            logger.info(f"Using DP rank list: {list_dp0_rank}")
+            list_main_actor_handlers = [self.actor_worker.actor_handlers[i] for i in list_dp0_rank]
+            list_main_ref_handlers = [self.ref_worker.actor_handlers[i] for i in list_dp0_rank]
+
+            #* transmit
+            actor_sync_objs = []
+            for actor, ref in zip(list_main_actor_handlers, list_main_ref_handlers):
+                actor_sync_objs.append(actor.sync_weight_to_ref.remote(ref))
+            ray.get(actor_sync_objs)
+
+        logger.info(f"Step {cur_iteration}, sync ref model with actor model, "
+                    f"alpha: {self.ref_model_mixup_alpha}, time: {timer.last:.2f}s.")
+
+        #* Step 4 Finish weight sync
+        logger.info(f"post ref update")
+        ref_sync_objs = []
+        for ref in self.ref_worker.actor_handlers:
+            ref_sync_objs.append(ref.post_ref_update.remote())
+        ray.get(ref_sync_objs)
+
+        #* Step 5 Clean worker
+        self.actor_worker.wait_all_ref_objs_run_over()
+        self.ref_worker.wait_all_ref_objs_run_over()
+        logger.info("Finished sync ref.")

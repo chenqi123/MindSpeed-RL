@@ -46,10 +46,10 @@ def train(config):
 
     MsProbe.config_init(msprobe_config)
     MsProbe.save_configs({
-        'actor': eval(str(actor_config.dict())), 
-        'ref': eval(str(ref_config.dict())), 
-        'reward': eval(str(reward_config.dict())), 
-        'rl': eval(str(rl_config.dict())), 
+        'actor': eval(str(actor_config.dict())),
+        'ref': eval(str(ref_config.dict())),
+        'reward': eval(str(reward_config.dict())),
+        'rl': eval(str(rl_config.dict())),
         'generate': eval(str(generate_config.dict()))
         })
 
@@ -87,6 +87,8 @@ def train(config):
             rl_config=rl_config,
             generate_config=generate_config,
             model_provider=gpt_model_provider,
+            profiler_config=profiler_config["actor"],
+            msprobe_config=msprobe_config,
             tokenizer=tokenizer,
             initialize_func=initialize_megatron,
             get_megatron_module=get_megatron_module,
@@ -100,6 +102,8 @@ def train(config):
             rl_config=rl_config,
             generate_config=generate_config,
             model_provider=gpt_model_provider,
+            profiler_config=profiler_config["reference"],
+            msprobe_config=msprobe_config,
             tokenizer=tokenizer,
             initialize_func=initialize_megatron,
             get_megatron_module=get_megatron_module,
@@ -226,6 +230,14 @@ def parse_training_config(config: Dict):
         "integrated": ProfilerConfig(
             config.get("profiler_config", {}).get("integrated", {}),
             role="integrated"
+        ),
+        "actor": ProfilerConfig(
+            config.get("profiler_config", {}).get("actor", {}),
+            role="actor"
+        ),
+        "reference": ProfilerConfig(
+            config.get("profiler_config", {}).get("reference", {}),
+            role="reference"
         ),
     })
     actor_config.max_prompt_length = rl_config.max_prompt_length

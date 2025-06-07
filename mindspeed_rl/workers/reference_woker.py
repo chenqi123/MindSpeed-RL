@@ -9,11 +9,12 @@ import torch
 
 from mindspeed_rl.config_cls.megatron_config import MegatronConfig
 from mindspeed_rl.config_cls.rl_config import RLConfig
-from mindspeed_rl.config_cls.generate_config import GenerateConfig  
+from mindspeed_rl.config_cls.generate_config import GenerateConfig
 from mindspeed_rl.models.reference import Reference
 from mindspeed_rl.utils.pad_process import truncate_rows
 from mindspeed_rl.utils.tokenizer import BaseTokenizer
 from mindspeed_rl.workers.base_worker import BaseWorker
+from mindspeed_rl.workers.resharding.megatron_sharding_manager import MegatronOffLoader
 from mindspeed_rl.utils.compute import get_parallel_state
 from mindspeed_rl.trainer.utils.parallel_state import is_pipeline_last_stage, get_tensor_model_parallel_rank
 from mindspeed_rl.utils.utils import mstx_timer_decorator
@@ -68,6 +69,8 @@ class ReferenceWorkerBase(BaseWorker):
             self.megatron_config.iteration = 0
             self.megatron_config.num_floating_point_operations_so_far = 0
 
+        self.megatron_offloader = MegatronOffLoader(self.model, wrap_with_ddp=False)
+
         self.reference = Reference(
             self.model,
             beta=self.rl_config.beta,
@@ -101,7 +104,7 @@ class ReferenceWorkerBase(BaseWorker):
                                                                  indexes=sorted_indexes.pop(
                                                                      0) if self.rl_config.guarantee_order else None,
                                                                  get_n_samples=False)
-            
+
             if not start_time_defined:
                 start_time = time.time()
                 start_time_defined = True
@@ -143,6 +146,41 @@ class ReferenceWorkerBase(BaseWorker):
             )
         logger.info("finish compute ref log prob")
         self.empty_cache()
+
+    def save_ref_ckpt(self, iteration: int):
+        from megatron.training import get_args
+        args = get_args()
+
+        original_save_path = args.save
+        args.save = self.rl_config.ref_save
+
+        self.save_checkpoint(iteration, self.model, None, None, None)
+
+        args.save = original_save_path
+
+    @torch.no_grad()
+    def pre_ref_update(self):
+        self.megatron_offloader.offload_param()
+
+        self.ref_params = dict(self.reference.model[0].named_parameters())
+
+        return get_parallel_state()._DATA_PARALLEL_GLOBAL_RANKS
+
+    @torch.no_grad()
+    def receive_from_actor(self, layer_name: str, tensor_weight: torch.Tensor):
+        ref_key = layer_name.replace("module.module.", "module.")
+
+        alpha = self.rl_config.ref_model_mixup_alpha
+        self.ref_params[ref_key].mul_(1 - alpha).add_(tensor_weight, alpha=alpha)
+
+    @torch.no_grad()
+    def post_ref_update(self):
+        self.megatron_offloader.onload_param()
+
+        if len(get_parallel_state()._DATA_PARALLEL_GLOBAL_RANKS) > 1:
+            rank_dp0 = get_parallel_state()._DATA_PARALLEL_GLOBAL_RANKS[0]
+            for _, v in self.ref_params.items():
+                torch.distributed.broadcast(v, src=rank_dp0, group=get_parallel_state()._DATA_PARALLEL_GROUP)
 
 
 @ray.remote(resources={"NPU": 0.3})

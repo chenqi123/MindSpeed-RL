@@ -297,6 +297,12 @@ class RayActorGroup:
             actor_train_objs.append(actor.save_ckpt.remote(iteration))
         return ray.get(actor_train_objs)
 
+    def save_ref_checkpoint(self, iteration):
+        actor_train_objs = []
+        for actor in self.actor_handlers:
+            actor_train_objs.append(actor.save_ref_ckpt.remote(iteration))
+        return ray.get(actor_train_objs)
+
     def initialize(self):
         for actor in self.actor_handlers:
             self.temp_actor_ref_objs.append(actor.initialize.remote())

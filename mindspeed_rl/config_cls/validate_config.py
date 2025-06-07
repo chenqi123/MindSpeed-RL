@@ -3,6 +3,7 @@ import os
 from mindspeed_rl.config_cls.rl_config import RLConfig
 from mindspeed_rl.config_cls.megatron_config import MegatronConfig
 from mindspeed_rl.config_cls.generate_config import GenerateConfig
+from mindspeed_rl.models import actor
 
 
 def validate_rl_args(
@@ -61,7 +62,7 @@ def validate_rl_args(
                            reward_config.pipeline_model_parallel_size,
                            reward_config.context_parallel_size,
                            "Reward")
-                           
+
     # 校验批次大小与微批次关系
     def _validate_batch_ratio(global_batch, micro_batch, n_samples, component):
         if (global_batch * n_samples) % micro_batch != 0:
@@ -92,7 +93,7 @@ def validate_rl_args(
             raise ValueError(
                 f"{component} global_batch_size {global_batch_size} "
                 f"must be divisible by data_parallel_size {data_parallel}")
-        
+
         if (global_batch_size // data_parallel * n_samples) % micro_batch_size != 0:
             raise ValueError(
                 f"{component} global_batch_size {actor_config.global_batch_size} "
@@ -211,7 +212,28 @@ def validate_rl_args(
         _validate_experience_ratio(reward_config.global_batch_size,
                                    rl_config.actor_update_dispatch_size,
                                    "Actor Update")
+    if rl_config.sync_ref_model:
+        if rl_config.ref_model_sync_steps <= 0:
+            raise ValueError(
+                f"Reference update steps {rl_config.ref_model_sync_steps} "
+                f"must greater than 0."
+            )
+        if rl_config.ref_model_mixup_alpha <= 0 or rl_config.ref_model_mixup_alpha > 1:
+            raise ValueError(
+                f"Reference update mixup ratio {rl_config.ref_model_mixup_alpha} "
+                f"make sure 0 < alpha <= 1"
+            )
 
+        if not rl_config.use_integrated_worker:
+            check_tp = actor_config.tensor_model_parallel_size == ref_config.tensor_model_parallel_size
+            check_pp = actor_config.pipeline_model_parallel_size == ref_config.pipeline_model_parallel_size
+            str_tp = "" if check_tp else f"Actor TP({actor_config.tensor_model_parallel_size}) \
+                mismatch Reference TP({ref_config.tensor_model_parallel_size})"
+            str_pp = "" if check_pp else f"Actor TP({actor_config.pipeline_model_parallel_size}) \
+                mismatch Reference TP({ref_config.pipeline_model_parallel_size})"
+            if not (check_tp and check_pp):
+                raise ValueError(str_tp + str_pp)
+            
     # 检查验证器参数匹配
     if len(rl_config.verifier_function) != len(rl_config.verifier_weight):
         raise ValueError(
