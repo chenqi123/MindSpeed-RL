@@ -123,7 +123,7 @@ bash examples/grpo/grpo_trainer_qwen25_7b.sh
 
 * 全共卡方案下总时间计算方式
 
-`timing/all` >= `timing/rollout` +`timing/old_log_p` + `timing/update`  +  `timing/reference` + `timing/reshard_to_train` + `timing/reshard_to_infer` - `timing/overlap_referece_model` - `timing/overlap_update` + `max(timing/non_overlap_rule_reward, timing/non_overlap_adv, timing/non_overlap_reference_model)`
+`timing/all` >= `timing/rollout` +`timing/old_log_p` + `timing/update`  +  `timing/reference` + `timing/reshard_to_train` + `timing/reshard_to_infer` - `timing/overlap_referece_model` - `timing/overlap_update` + `max(timing/non_overlap_rule_reward, timing/non_overlap_reference_model)`
 
 如果在rl_config中将td_timer_enabled参数设置为True，可以统计transfer dock存取数据耗时，但transfer dock相关的时间统计本身会带来额外的计算时间，非必要不开启
 
