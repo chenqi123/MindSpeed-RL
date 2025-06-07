@@ -224,11 +224,12 @@ def metrics_post_processing(metrics) -> Dict[str, Tensor]:
 
 
 def metrics_sort(metrics, time_all) -> Dict[str, Tensor]:
-    custom_order = ['timing/all', 'timing/update', 'timing/rollout', 'timing/old_log_p', 'timing/reference_model', 'timing/resharding_to_infer', 'timing/resharding_to_train', 'timing/adv']    
+    custom_order = ['timing/all', 'timing/update', 'timing/rollout', 'timing/old_log_p', 'timing/reference_model', 'timing/resharding_to_infer', 'timing/resharding_to_train', 'timing/adv', 'timing/non_overlap_reference_model']    
     special_keys = ['timing/non_overlap_rule_reward', 'timing/non_overlap_reward_model', 'timing/non_overlap_adv', 'timing/overlap_reference_model', 'timing/overlap_update', 'timing/rule_reward', 'timing/reward_model', \
                     'timing/rollout_dispatch', 'timing/rollout_collect', 'timing/old_log_p_dispatch', 'timing/old_log_p_collect', 'timing/update_dispatch', 'timing/ref_log_p_dispatch', 'timing/ref_log_p_collect', \
                     'timing/ref_onload', 'timing/ref_offload']
     
+    reference_start_time = metrics.pop('start_time/reference_model', None)
     reference_end_time = metrics.pop('end_time/reference', None)
     old_log_p_start_time = metrics.pop('start_time/old_log_p', None)
     old_log_p_end_time = metrics.pop('end_time/old_log_p', None)
@@ -238,6 +239,7 @@ def metrics_sort(metrics, time_all) -> Dict[str, Tensor]:
     if old_log_p_end_time is None:
         old_log_p_end_time = reference_end_time
         custom_order.remove('timing/old_log_p')
+    non_overlap_reference_model_time = max(reference_end_time - max(old_log_p_end_time, reference_start_time), 0)
     non_overlap_adv_time = max(max(old_log_p_end_time, end_adv_time) - old_log_p_end_time, 0)
     
     if old_log_p_start_time is not None and reference_end_time > old_log_p_start_time:
@@ -256,7 +258,8 @@ def metrics_sort(metrics, time_all) -> Dict[str, Tensor]:
         reward_end_time = metrics.pop('end_time/reward_model', None)
         non_overlap_reward_model_time = max(reward_end_time - max(old_log_p_end_time, reward_start_time), 0)  
         metrics["timing/non_overlap_reward_model"] = non_overlap_reward_model_time
- 
+    
+    metrics["timing/non_overlap_reference_model"] = non_overlap_reference_model_time 
     metrics["timing/non_overlap_adv"] = non_overlap_adv_time
     metrics["timing/all"] = time_all
 

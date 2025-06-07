@@ -106,6 +106,13 @@ class ReferenceWorkerBase(BaseWorker):
             if not start_time_defined:
                 start_time = time.time()
                 start_time_defined = True
+                ray.get(
+                    self.td.update_metrics.remote(
+                        "start_time/reference_model",
+                        value=[round(start_time, 4)],
+                        cumulate=True
+                    )
+                )
             if batch_data and index:
                 output, batch = self.reference.compute_log_prob(batch_data)
 
