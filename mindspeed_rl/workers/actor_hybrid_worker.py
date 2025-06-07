@@ -358,7 +358,7 @@ class ActorHybridWorkerBase(BaseWorker):
         import logging
         import math
 
-        logger = Loggers(f"sync_weight_to_ref_rank", logger_level=logging.DEBUG)
+        logger = Loggers(f"sync_weight_to_ref_rank")
 
         self.empty_cache()
         self.sharding_manager.megatron_offloader.onload_param()
@@ -367,9 +367,12 @@ class ActorHybridWorkerBase(BaseWorker):
         num_param = len(list_param)
 
         peer_rank = ray.get(peer_handler.get_value.remote("_local_rank"))
+        peer_ip = ray.get(peer_handler._get_current_node_ip.remote())
+        local_ip = self._get_current_node_ip()
+
         for i, (key, val) in enumerate(list_param):
             size = math.prod(val.shape) * val.dtype.itemsize / 1024 / 1024
-            logger.debug(f"NPU: {self._local_rank} --> {peer_rank}, ({i:-4d} / {num_param:-4d}) {size:.2f} MB", key)
+            logger.debug(f"{local_ip} NPU: {self._local_rank} --> {peer_ip} NPU: {peer_rank}, ({i:-4d} / {num_param:-4d}) {size:.2f} MB", key)
 
             ray.get(peer_handler.receive_from_actor.remote(key, val.cpu()))
 
