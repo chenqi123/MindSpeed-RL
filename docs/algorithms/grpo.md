@@ -167,8 +167,9 @@ bash examples/grpo/grpo_trainer_qwen25_7b.sh
 | `vllm_tps`                              | 推理的tokens/p/s指标                                         |
 
 * e2e_tps计算方式
+
 $$
-(\text{response_length_mean} + \text{prompt_length_mean}) \times \text{global_batch_size} \times \text{n_samples_per_prompt} / \text{world_size} \ / \text{time_all}
+(\text{response_length_mean} + \text{prompt_length_mean}) \times \text{global_batch_size} \times \text{n_samples_per_prompt} / \text{world_size} \ / \text{time_update}
 $$
 
 * update_tps计算方式
@@ -202,7 +203,5 @@ rl_config:
 ## 实践效果
 
 当前已成功复现DeepSeekR1-ZERO训练流程以及训练效果，详细的复现流程以及效果图展示在以下文档：
-
 [DeepSeekR1-ZERO-Qwen2.5-7B](../solutions/r1_zero_qwen25_7b.md)
-
 [DeepSeekR1-ZERO-Qwen2.5-32B](../solutions/r1_zero_qwen25_32b.md)
