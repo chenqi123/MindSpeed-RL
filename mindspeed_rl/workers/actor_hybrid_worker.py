@@ -21,7 +21,7 @@ from mindspeed_rl.utils.tokenizer import BaseTokenizer
 from mindspeed_rl.utils.utils import MsProbe
 from mindspeed_rl.workers.base_worker import BaseWorker
 from mindspeed_rl.workers.resharding.megatron_sharding_manager import MegatronShardingManager, MegatronOffLoader
-from mindspeed_rl.utils.utils import num_floating_point_operations, get_attr_wrapped_model, mstx_timer_decorator, profiler_start, profiler_step
+from mindspeed_rl.utils.utils import num_floating_point_operations, get_attr_wrapped_model, mstx_timer_decorator, profiler_start, profiler_step, td_timer
 from mindspeed_rl.utils.pad_process import remove_padding_and_split_to_list, truncate_rows
 
 
@@ -165,16 +165,24 @@ class ActorHybridWorkerBase(BaseWorker):
         start_time_defined = False
 
         while self.all_consumed(experience_consumer_stage, sorted_indexes) > 0:
-            batch_data, index = self.dispatch_transfer_dock_data(experience_consumer_stage,
-                                                                 experience_columns,
-                                                                 experience_count,
-                                                                 self.megatron_config.tensor_model_parallel_size,
-                                                                 indexes=sorted_indexes.pop(
-                                                                     0) if self.rl_config.guarantee_order else None,
-                                                                 get_n_samples=False)
+            with td_timer("update_dispatch", self.rl_config.td_timer_enabled, td=self.td, cumulate=True):
+                batch_data, index = self.dispatch_transfer_dock_data(experience_consumer_stage,
+                                                                    experience_columns,
+                                                                    experience_count,
+                                                                    self.megatron_config.tensor_model_parallel_size,
+                                                                    indexes=sorted_indexes.pop(
+                                                                        0) if self.rl_config.guarantee_order else None,
+                                                                    get_n_samples=False)
             if not start_time_defined:
                 start_time = time.time()
                 start_time_defined = True
+                ray.get(
+                    self.td.update_metrics.remote(
+                        "start_time/update",
+                        value=[round(start_time, 4)],
+                        cumulate=True
+                    )
+                )
             if batch_data and index:
                 metrics = self.actor_hybrid.update_actor(batch_data, kl_ctrl)
 
@@ -235,14 +243,15 @@ class ActorHybridWorkerBase(BaseWorker):
         
         start_time_defined = False
         while self.all_consumed(experience_consumer_stage, sorted_indexes, use_vllm=True) > 0:
-            batch_data, index = self.dispatch_transfer_dock_data(
-                experience_consumer_stage,
-                experience_columns,
-                experience_count,
-                tp_size=self.megatron_config.tensor_model_parallel_size,
-                indexes=sorted_indexes.pop(0) if self.rl_config.guarantee_order else None,
-                use_vllm=True
-            )
+            with td_timer("rollout_dispatch", self.rl_config.td_timer_enabled, td=self.td, cumulate=True):
+                batch_data, index = self.dispatch_transfer_dock_data(
+                    experience_consumer_stage,
+                    experience_columns,
+                    experience_count,
+                    tp_size=self.megatron_config.tensor_model_parallel_size,
+                    indexes=sorted_indexes.pop(0) if self.rl_config.guarantee_order else None,
+                    use_vllm=True
+                )
             if not start_time_defined:
                 start_time = time.time()
                 start_time_defined = True
@@ -274,7 +283,8 @@ class ActorHybridWorkerBase(BaseWorker):
                     'input_ids': input_ids_list,
                     'response_length': responses_length
                 }
-                self.collect_transfer_dock_data(outputs, index, use_vllm=True)
+                with td_timer("rollout_collect", self.rl_config.td_timer_enabled, td=self.td, cumulate=True):
+                    self.collect_transfer_dock_data(outputs, index, use_vllm=True)
                 end_time = time.time()
 
                 MsProbe.save_data({"responses": responses, "prompts": prompts})
@@ -315,16 +325,24 @@ class ActorHybridWorkerBase(BaseWorker):
         MsProbe.debugger_start(self.model[0], tag='actor_compute_log_prob')
         start_time_defined = False
         while self.all_consumed(experience_consumer_stage, sorted_indexes) > 0:
-            batch_data, index = self.dispatch_transfer_dock_data(experience_consumer_stage,
-                                                                 experience_columns,
-                                                                 experience_count,
-                                                                 tp_size=self.megatron_config.tensor_model_parallel_size,
-                                                                 indexes=sorted_indexes.pop(
-                                                                     0) if self.rl_config.guarantee_order else None,
-                                                                 get_n_samples=False)
+            with td_timer("old_log_p_dispatch", self.rl_config.td_timer_enabled, td=self.td, cumulate=True):
+                batch_data, index = self.dispatch_transfer_dock_data(experience_consumer_stage,
+                                                                    experience_columns,
+                                                                    experience_count,
+                                                                    tp_size=self.megatron_config.tensor_model_parallel_size,
+                                                                    indexes=sorted_indexes.pop(
+                                                                        0) if self.rl_config.guarantee_order else None,
+                                                                    get_n_samples=
             if not start_time_defined:
                 start_time = time.time()
                 start_time_defined = True
+                ray.get(
+                        self.td.update_metrics.remote(
+                            "start_time/old_log_p",
+                            value=[round(start_time, 4)],
+                            cumulate=True
+                        )
+                )
             if batch_data and index:
                 output, batch = self.actor_hybrid.compute_log_prob(batch_data)
                 if self.parallel_state.is_pipeline_last_stage(ignore_virtual=True):
@@ -333,7 +351,8 @@ class ActorHybridWorkerBase(BaseWorker):
                     log_probs = log_probs.to(torch.float32)
                     log_probs = truncate_rows(log_probs, batch['response_length'])
                     output = {'old_log_prob': log_probs}
-                    self.collect_transfer_dock_data(output, index)
+                    with td_timer("old_log_p_collect", self.rl_config.td_timer_enabled, td=self.td, cumulate=True):
+                        self.collect_transfer_dock_data(output, index)
                 end_time = time.time()
                 ray.get(
                         self.td.update_metrics.remote(
