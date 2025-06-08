@@ -169,7 +169,7 @@ bash examples/grpo/grpo_trainer_qwen25_7b.sh
 * e2e_tps计算方式
 
 $$
-(\text{response_length_mean} + \text{prompt_length_mean}) \times \text{global_batch_size} \times \text{n_samples_per_prompt} / \text{world_size} \ / \text{time_update}
+(\text{response_length_mean} + \text{prompt_length_mean}) \times \text{global_batch_size} \times \text{n_samples_per_prompt} / \text{world_size} \ / \text{time_all}
 $$
 
 * update_tps计算方式
