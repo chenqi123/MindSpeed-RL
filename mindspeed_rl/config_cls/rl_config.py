@@ -109,8 +109,6 @@ class RLConfig(BaseConfig):
         self.actor_update_dispatch_size = None
         self.use_remove_padding = False
 
-        self.is_multimodal = False
-
         self.update(config_dict)
 
         self.n_samples_per_prompt = config_dict.get('n_samples_per_prompt', 1)
