@@ -153,9 +153,6 @@ class RayPPOTrainer(RayBaseTrainer):
                 self.critic_worker.wait_all_ref_objs_run_over()
                 self.ref_worker.wait_all_ref_objs_run_over()
 
-                for reward in self.reward_list:
-                    if hasattr(reward, 'wait_all_ref_objs_run_over'):
-                        reward.wait_all_ref_objs_run_over()
                 # compute rm scores.
                 rule_reward = []
                 for reward_worker in self.reward_list:
@@ -163,6 +160,10 @@ class RayPPOTrainer(RayBaseTrainer):
                         reward_worker.compute_rm_score(blocking=self.blocking)
                     else:
                         rule_reward.append(reward_worker.compute_rm_score.remote())
+
+                for reward in self.reward_list:
+                    if hasattr(reward, 'wait_all_ref_objs_run_over'):
+                        reward.wait_all_ref_objs_run_over()
 
                 self.apply_kl_penalty(blocking=False, guarantee_order=self.guarantee_order)
 

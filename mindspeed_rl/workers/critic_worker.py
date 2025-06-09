@@ -81,7 +81,6 @@ class CriticWorkerBase(BaseWorker):
             forward_backward_func=self.forward_backward_func,
             micro_batch_size=self.megatron_config.micro_batch_size
         )
-        torch.cuda.empty_cache()
 
     def init_transfer_dock(self, td):
         self.td = td
@@ -132,8 +131,6 @@ class CriticWorkerBase(BaseWorker):
                             cumulate=True
                         )
                     )
-        self.critic_offloader.offload_param()
-        self.empty_cache()
         parallel_state = get_parallel_state()
         use_vllm = False
         if is_pipeline_last_stage(parallel_state, use_vllm) and get_tensor_model_parallel_rank(parallel_state, use_vllm) == 0:
@@ -147,7 +144,6 @@ class CriticWorkerBase(BaseWorker):
 
 
     def update(self, kl_ctrl=None):
-        self.critic_offloader.onload_param()
         self.critic_offloader.onload_optimizer()
         self.critic_offloader.onload_grad()
         self.args.curr_iteration = self.iteration
