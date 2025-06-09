@@ -9,8 +9,8 @@ class TestMultimodalDataset(DistributedTest):
     world_size = 1
 
     def test_prompt_dataset(self):
-        hf_directory = '/data/models/Qwen2_5-VL-3B-Instruct'
-        data_path = '/data/datasets/multimodal/multi_pic_dataset_100.parquet'
+        hf_directory = '/data/for_dt/weights/Qwen2.5-VL-3B-Instruct'
+        data_path = '/data/for_dt/datasets/multimodal/multi_pic_dataset_100.parquet'
         hf_tokenizer = get_tokenizer(hf_directory)
         processor = get_processor(model_path=hf_directory, usr_fast=True)
         dataset = MultiModalDataset(
