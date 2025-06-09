@@ -30,7 +30,6 @@ from mindspeed_rl.datasets.prompt_dataset import PromptDataset
 from mindspeed_rl.datasets.dataloader import PromptDataLoader
 from mindspeed_rl.workers.rule_reward import RuleReward
 from mindspeed_rl.trainer.grpo_trainer_hybrid import RayGRPOTrainer
-from mindspeed_rl.workers.scheduler.launcher import RayActorGroup
 from mindspeed_rl.workers.actor_hybrid_worker import ActorHybridWorker
 from mindspeed_rl.workers.reference_woker import ReferenceWorker
 from mindspeed_rl.workers.reward_woker import RewardWorker
@@ -43,13 +42,17 @@ logger = Loggers("grpo_train")
 @ray.remote
 def train(config):
     actor_config, ref_config, reward_config, rl_config, generate_config, profiler_config, msprobe_config = parse_training_config(config).values()
-
+    if hasattr(config['megatron_training'], "ai_framework") and config['megatron_training']['ai_framework'] == "mindspore":
+        from mindspeed_rl.workers.scheduler.launcher_ms import RayActorGroupMs as RayActorGroup
+    else:
+        from mindspeed_rl.workers.scheduler.launcher import RayActorGroup
+ 
     MsProbe.config_init(msprobe_config)
     MsProbe.save_configs({
-        'actor': eval(str(actor_config.dict())), 
-        'ref': eval(str(ref_config.dict())), 
-        'reward': eval(str(reward_config.dict())), 
-        'rl': eval(str(rl_config.dict())), 
+        'actor': eval(str(actor_config.dict())),
+        'ref': eval(str(ref_config.dict())),
+        'reward': eval(str(reward_config.dict())),
+        'rl': eval(str(rl_config.dict())),
         'generate': eval(str(generate_config.dict()))
         })
 
@@ -549,6 +552,7 @@ def main(config):
         rl_config = RLConfig(config.get("rl_config"))
         with open(os.path.join(cur_file_dir, rl_config.runtime_env_path)) as file:
             runtime_env = yaml.safe_load(file)
+        runtime_env["env_vars"]["IS_MULTIMODAL"] = str(rl_config.is_multimodal)
         logger.info(f"ray init with runtime_env: {runtime_env}")
         ray.init(runtime_env=runtime_env)
 
