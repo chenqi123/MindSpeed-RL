@@ -57,6 +57,7 @@ rl_config:
   blocking: true
   actor_forward_micro_batch_size: 8
   ref_forward_micro_batch_size: 8
+  use_remove_padding: true
   experience_count: 4
   gamma: 1.0
   lam: 0.95
