@@ -223,15 +223,3 @@ MODEL_MEGATRON_WEIGHT_LOADER_REGISTRY = {
     "CustomDeepseekV3ForCausalLM": deepseek_megatron_weight_loader,
     "Qwen2_5_VLForConditionalGeneration": qwen_vl_megatron_weight_loader
 }
-
-
-LAYER_WEIGHT_MEGATRON_LOADER_REGISTRY = {
-    ColumnParallelLinear: parallel_weight_loader,
-    MergedColumnParallelLinear: parallel_weight_loader,
-    QKVParallelLinear: parallel_weight_loader,
-    RowParallelLinear: parallel_weight_loader,
-    VocabParallelEmbedding: parallel_weight_loader,
-    ParallelLMHead: parallel_weight_loader,
-    ReplicatedLinear: parallel_weight_loader,
-    FusedMoE: parallel_weight_loader
-}
