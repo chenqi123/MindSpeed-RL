@@ -12,6 +12,18 @@ def validate_rl_args(
         rl_config: RLConfig,
         generate_config: GenerateConfig
     ):
+    
+    #检查后端参数设置
+    if hasattr(actor_config, "ai_framework"):
+        ai_framework = actor_config.ai_framework
+        if ai_framework is not None and ai_framework != "mindspore":
+            raise ValueError(f"Invalid value for ai_framework: '{ai_framework}'. Only None or mindspore are allowed")
+
+    #检查训推数据类型是否合规
+    if actor_config.bf16 is False or generate_config.dtype != "bfloat16":
+        raise ValueError(
+                f" megatron_config.bf16 should be true and generate_config.dtype should be bfloat16.")
+
 
     # 检查全共卡情况下参数设置
     if rl_config.use_integrated_worker:
@@ -28,6 +40,7 @@ def validate_rl_args(
         if rl_config.integrated_mode_config is not None:
             raise ValueError(
                 f"integrated_mode_config should not be set when use_integrated_worker mode is off.")
+
 
     # 校验序列长度与模型最大长度
     if generate_config.max_model_len < actor_config.seq_length:

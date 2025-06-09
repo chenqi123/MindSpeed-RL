@@ -1,7 +1,7 @@
-# 后训练方法 Ray GRPO
+# GRPO
 
 ## 简介
-[Group Relative Policy Optimization (GRPO) ](https://arxiv.org/pdf/2402.03300)是 Deepseek-Math中提出的训练方法，它移除了 PPO 中对 Critic 模型的依赖，而是通过计算同一prompt多次重复采样输出的相对奖励来估计优势函数，这一创新大大减少了显存占用，提高了算法在强化学习任务中的效率。MindSpeed RL 仓库复现 GRPO 训练方法，前期需要完成代码仓、环境、数据集以及权重等准备工作，再按照说明中的启动方式启动训练，以下为具体的操作说明。
+以 MindSpeed RL 仓库复现 [Group Relative Policy Optimization (GRPO) ](https://arxiv.org/pdf/2402.03300) 后训练方法为例来帮助用户快速入门，前期需要完成代码仓、环境、数据集以及权重等准备工作，再按照说明中的启动方式启动训练，以下为具体的操作说明。
 
 ## 环境配置
 配置 MindSpeed RL 基础环境以及准备代码: 参考 [安装指南](../install_guide.md)
@@ -83,6 +83,7 @@ bash examples/ckpt/ckpt_convert_qwen25_mcore2hf.sh
 1. 权重转换转回 Hugging Face 格式时，tp 和 pp 配置需配置为1；
 2. load-model-type 参数配置为 mg，save-model-type 参数配置为 hf ;
 3. save-dir 路径需要填入原始 HF 模型路径，新权重会存于 HF 原始权重文件下的 mg2hg 目录下，如/qwen2.5_7b_hf/mg2hg/
+
 ## 启动训练
 
 以 Qwen25 7B 模型为例,在启动训练之前，需要修改[ 启动脚本 ](../../examples/grpo/grpo_trainer_qwen25_7b.sh)的配置：
@@ -166,6 +167,7 @@ bash examples/grpo/grpo_trainer_qwen25_7b.sh
 | `vllm_tps`                              | 推理的tokens/p/s指标                                         |
 
 * e2e_tps计算方式
+
 $$
 (\text{response_length_mean} + \text{prompt_length_mean}) \times \text{global_batch_size} \times \text{n_samples_per_prompt} / \text{world_size} \ / \text{time_all}
 $$
@@ -181,6 +183,21 @@ $$
 $$
 (\text{response_length_mean} + \text{prompt_length_mean}) \times \text{global_batch_size} \times \text{n_samples_per_prompt} / \text{world_size} \ / \text{time_rollout}
 $$
+
+## 断点续训
+进行断点续训时，需要注意配置以下参数：
+  ```yaml
+actor_config:
+    finetune: false       <------- 断点续训时 finetune 参数设置为 false
+    load: ./ckpt-32b      <------- 断点续训时 load 路径应为之前保存的权重路径
+    save: ./ckpt
+    no_load_optim: false  <------- 断点续训时 no_load_optim 应为 false
+    no_load_rng: false    <------- 断点续训时 no_load_rng 应为 false
+  
+rl_config:
+    integrated_mode_config:
+      ref_model_load_path: ./Qwen2.5-7B-tp4 <------- 断点续训时，应在 ref_model_load_path 中配置原始模型权重路径，供 reference model 加载
+  ```
 
 ## 实践效果
 
