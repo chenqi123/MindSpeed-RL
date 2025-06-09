@@ -39,7 +39,8 @@ class RuleReward(object):
                     experience_consumer_stage,
                     experience_columns,
                     experience_count,
-                    indexes=sorted_indexes.pop(0) if self.rl_config.guarantee_order else None
+                    indexes=sorted_indexes.pop(0) if self.rl_config.guarantee_order else None,
+                    use_batch_seqlen_balance=self.rl_config.dp_response_balance
                 )
             )  # cpu数据
 
