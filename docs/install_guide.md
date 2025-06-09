@@ -98,16 +98,16 @@ pip install apex-0.1.dev*.whl
 ```shell
 git clone https://github.com/vllm-project/vllm.git
 cd vllm
-git checkout v0.7.3
+git checkout 5bc1ad6cee754405464a9957e86cf3a9302e4986
 pip install -r requirements-build.txt
 VLLM_TARGET_DEVICE=empty pip install .
 ```
 
 ### vllm_ascend安装
 ```shell
-git clone -b v0.7.3-dev https://github.com/vllm-project/vllm-ascend.git
+git clone -b main https://github.com/vllm-project/vllm-ascend.git
 cd vllm-ascend
-git checkout 0713836e95fe993feefe334945b5b273e4add1f1
+git checkout 908a851
 pip install -e .
 ```
 
@@ -155,7 +155,7 @@ git clone https://gitee.com/ascend/MindSpeed-RL.git
 
 git clone https://gitee.com/ascend/MindSpeed.git 
 cd MindSpeed
-git checkout 0dfa0035ec54d9a74b2f6ee2867367df897299df  # 参考MindSpeed-LLM依赖版本
+git checkout ca70c1338f1b3d1ce46a0ea426e5779ae1312e2e  # 参考MindSpeed-LLM依赖版本
 pip install -r requirements.txt 
 cp -r mindspeed ../MindSpeed-RL/
 cd ..
@@ -168,7 +168,7 @@ cd ..
 
 git clone https://gitee.com/ascend/MindSpeed-LLM.git
 cd MindSpeed-LLM
-git checkout 421ef7bcb83fb31844a1efb688cde71705c0526e
+git checkout 9930a5057acdd1976bce10f49d87b34b8d52c036
 cp -r mindspeed_llm ../MindSpeed-RL/
 cd ..
 
