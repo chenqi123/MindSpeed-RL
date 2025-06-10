@@ -301,7 +301,6 @@ def compute_grpo_data_metrics(
     experience_consumer_stage = "grpo_metrics"
     experience_columns = [
         "rm_scores",
-        "token_level_rewards",
         "responses",
         "advantages",
         "returns",
@@ -319,7 +318,6 @@ def compute_grpo_data_metrics(
         if batch and index:
             batch = pad_experience(batch, pad_token_id) # multiple, tp_size
             sequence_score = batch["rm_scores"].sum(-1)
-            sequence_reward = batch["token_level_rewards"].sum(-1)
             prompt_length = batch["prompt_length"]
             response_length = batch["response_length"]
 
@@ -328,10 +326,7 @@ def compute_grpo_data_metrics(
                 "grpo/score/mean": torch.mean(sequence_score).detach().item(),
                 "grpo/score/max": torch.max(sequence_score).detach().item(),
                 "grpo/score/min": torch.min(sequence_score).detach().item(),
-                # reward
-                "grpo/rewards/mean": torch.mean(sequence_reward).detach().item(),
-                "grpo/rewards/max": torch.max(sequence_reward).detach().item(),
-                "grpo/rewards/min": torch.min(sequence_reward).detach().item(),
+                # response
                 "response_length/mean": torch.mean(response_length, dtype=torch.float32).detach().item(),
                 "response_length/max": torch.max(response_length).detach().item(),
                 "response_length/min": torch.min(response_length).detach().item(),

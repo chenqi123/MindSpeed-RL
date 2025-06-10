@@ -235,7 +235,7 @@ def parse_training_config(config: Dict):
 
     generate_config = GenerateConfig(config.get("generate_config"))
 
-    validate_rl_args(actor_config, ref_config, reward_config, critic_config, rl_config, generate_config)
+    validate_rl_args(actor_config, ref_config, reward_config, rl_config, generate_config, critic_config)
 
     return actor_config, ref_config, reward_config, rl_config, generate_config, critic_config
 

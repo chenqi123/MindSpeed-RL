@@ -33,6 +33,7 @@ class BaseTrainingEngine(ABC):
         role: str The role of actor in the RLHF frameworker.
         micro_batch_size: int = 1 Micro batch size for actor rollout.
         forward_backward_func: Callable = None The forward-backward function for distributed training.
+        cliprange_value: float = 0.5 The clipping ratio threshold for PPO critic (limits the policy update range).
         **kwargs: Additional keyword arguments.
     """
 
@@ -52,6 +53,7 @@ class BaseTrainingEngine(ABC):
             micro_batch_size: int = 1,
             forward_backward_func: Callable = None,
             entropy_coeff: float = 0.0,
+            cliprange_value: float = 0.5,
             **kwargs):
         self.forward_backward_func = forward_backward_func
         self.micro_batch_size = micro_batch_size
@@ -67,6 +69,7 @@ class BaseTrainingEngine(ABC):
         self.kl_ctrl = kl_ctrl
         self.clip_ratio = clip_ratio
         self.entropy_coeff = entropy_coeff
+        self.cliprange_value = cliprange_value
         self.loss_func: BaseLossFunc = LossFuncFactory.get_instance(self.stage, self.role)
         self.kwargs = kwargs
 

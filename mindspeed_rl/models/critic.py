@@ -58,3 +58,9 @@ class Critic(BaseTrainingEngine):
         
     def update_critic(self, data: Dict, kl_ctrl) -> Tensor:
         return super().update(data, kl_ctrl)
+
+    def get_loss_meta_func(self):
+        meta_info = {}
+        if self.cliprange_value is not None:
+            meta_info["cliprange_value"] = self.cliprange_value
+        return meta_info

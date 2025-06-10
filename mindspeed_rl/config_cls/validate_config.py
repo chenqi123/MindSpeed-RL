@@ -9,9 +9,9 @@ def validate_rl_args(
         actor_config: MegatronConfig,
         ref_config: MegatronConfig,
         reward_config: MegatronConfig,
-        critic_config: MegatronConfig,
         rl_config: RLConfig,
-        generate_config: GenerateConfig
+        generate_config: GenerateConfig,
+        critic_config: MegatronConfig=None
     ):
 
     # 检查全共卡情况下参数设置
@@ -112,10 +112,11 @@ def validate_rl_args(
         generate_config.infer_pipeline_parallel_size
     )
 
-    critic_data_parallel_size = rl_config.critic_resource.num_npus // (
-        critic_config.tensor_model_parallel_size *
-        critic_config.pipeline_model_parallel_size *
-        critic_config.context_parallel_size)
+    if rl_config.critic_resource:
+        critic_data_parallel_size = rl_config.critic_resource.num_npus // (
+            critic_config.tensor_model_parallel_size *
+            critic_config.pipeline_model_parallel_size *
+            critic_config.context_parallel_size)
 
     ref_data_parallel_size = rl_config.reference_resource.num_npus // (
         ref_config.tensor_model_parallel_size *

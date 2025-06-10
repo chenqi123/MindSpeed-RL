@@ -18,6 +18,7 @@ class RLConfig(BaseConfig):
     max_prompt_length: Maximum prompt length (default: 512)
     epochs: Number of epochs (default: 1)
     clip_ratio: Clipping ratio (default: 0.2)
+    cliprange_value: Clipping ratio for critic (default: 0.5)
     entropy_coeff: Coefficient for entropy regularization (default: 0.001)
     gamma:  Discount factor for future rewards (used in reinforcement learning) (default: 1.0)
     lam: Lambda parameter for Generalized Advantage Estimation (GAE) (default: 0.95)
@@ -67,6 +68,7 @@ class RLConfig(BaseConfig):
         self.max_prompt_length = 512
         self.epochs = 1
         self.clip_ratio = 0.2
+        self.cliprange_value = 0.5
         self.entropy_coeff = 0.0
         self.gamma = 1.0
         self.lam = 0.95

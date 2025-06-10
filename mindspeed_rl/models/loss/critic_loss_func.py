@@ -14,11 +14,13 @@ from mindspeed_rl.utils.pad_process import truncate_middle_and_pad
 class CriticLossFunc(BaseLossFunc):
     def __init__(self):
         super(CriticLossFunc, self).__init__()
-        self.clip_ratio = 0.5
+        self.cliprange_value = 0.5
 
     def add_loss_meta_info(self, meta_info: Dict):
         if meta_info is None:
             return
+        if "cliprange_value" in meta_info.keys():
+            self.cliprange_value = float(meta_info["cliprange_value"])
 
     @staticmethod
     def _get_policy_loss_input(batch: Dict[str, torch.Tensor]):
@@ -53,7 +55,7 @@ class CriticLossFunc(BaseLossFunc):
                                                         returns=returns,
                                                         values=values,
                                                         response_mask=response_mask,
-                                                        cliprange_value=0.5) # TODO 硬编码要去除，critic和actor的ratio要分离
+                                                        cliprange_value=self.cliprange_value)
         value_loss = vf_loss
         stats = {
             'critic/vf_loss': abs(vf_loss.detach().item()),
