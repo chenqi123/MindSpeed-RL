@@ -233,6 +233,20 @@ class MegatronShardingManager:
         if self.train_param_offload:
             self.megatron_offloader.onload_param()
 
+    def exit_forward_mode(self):
+        """
+        Before:
+            Empty.
+
+        After:
+            With training param on NPU.
+
+        Process:
+            1. onload training param
+        """
+        if self.train_param_offload:
+            self.megatron_offloader.offload_param()
+
     def enter_train_mode(self):
         """
         Before:
@@ -249,6 +263,8 @@ class MegatronShardingManager:
             self.megatron_offloader.onload_optimizer()
         if self.grad_offload:
             self.megatron_offloader.onload_grad()
+        if self.train_param_offload:
+            self.megatron_offloader.onload_param()
 
     def exit_train_mode(self):
         """

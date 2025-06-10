@@ -166,7 +166,7 @@ def base_acc_worker(sequence, answer, timeout=False):
     format_correct = _validate_response_structure(sequence)
     ext_answer = extract_answer(pred_str=sequence, data_name="math")
     box_match = 0.0
-    if math_equal(prediction=ext_answer, reference=answer, timeout=False) and format_correct:
+    if math_equal(prediction=ext_answer, reference=answer, timeout=False):
         box_match = 1.0
     return box_match
 

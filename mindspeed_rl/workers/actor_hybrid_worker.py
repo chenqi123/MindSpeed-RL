@@ -110,8 +110,6 @@ class ActorHybridWorkerBase(BaseWorker):
         return self.args.consumed_train_samples
 
     def update(self, kl_ctrl=None, skip_actor_log_prob=False):
-        if skip_actor_log_prob:
-            self.sharding_manager.enter_forward_mode()
         start_sharding_enter_train = time.time()
         self.sharding_manager.enter_train_mode()
         sharding_train_interval = time.time() - start_sharding_enter_train
@@ -183,8 +181,10 @@ class ActorHybridWorkerBase(BaseWorker):
         )
 
     def save_ckpt(self, iteration: int):
+        self.sharding_manager.enter_train_mode()
         self.save_checkpoint(iteration, self.model, self.optimizer, self.opt_param_scheduler,
                              self.num_floating_point_operations_so_far)
+        self.sharding_manager.exit_train_mode()
 
     def generate_sequences(self):
         start_sharding_enter_infer = time.time()
@@ -253,6 +253,7 @@ class ActorHybridWorkerBase(BaseWorker):
 
         start_sharding_exit_infer = time.time()
         self.sharding_manager.exit_infer_mode()
+        torch.cuda.empty_cache()
         sharding_infer_interval += (time.time() - start_sharding_exit_infer)
         ray.get(
             self.td.update_metrics.remote(
@@ -307,6 +308,8 @@ class ActorHybridWorkerBase(BaseWorker):
                             cumulate=True
                         )
                 )
+        self.sharding_manager.exit_forward_mode()
+        torch.cuda.empty_cache()
 
     def _build_model_optimizer(self):
         actor_module, optimizer, opt_param_scheduler = self.setup_model_and_optimizer(

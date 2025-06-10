@@ -108,6 +108,7 @@ class IntegratedWorker(ActorHybridWorkerBase, ReferenceWorkerBase, RewardWorkerB
 
         start_offload_time = time.time()
         self.ref_manager.offload_param()
+        torch.cuda.empty_cache()
         end_offload_time = time.time()
         ray.get(
             self.td.update_metrics.remote(

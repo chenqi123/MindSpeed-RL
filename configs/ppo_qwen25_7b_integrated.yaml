@@ -60,7 +60,7 @@ critic_config:
   tensor_model_parallel_size: 4
   pipeline_model_parallel_size: 1
   micro_batch_size: 1
-  lr: 1e-5
+  lr: 5e-6
   lr_decay_style: constant
   min_lr: 0
   weight_decay: 0.01
@@ -85,14 +85,15 @@ rl_config:
   adv_estimator: gae
   kl_penalty: kl
   kl_ctrl_type: fixed
-  init_kl_coef: 0 # TODO GPU默认是不开kl
+  init_kl_coef: 0
   mini_batch_size: 32
   max_prompt_length: 2048
   epochs: 1 
-  clip_ratio: 0.2  
+  clip_ratio: 0.2
+  cliprange_value: 0.5
   entropy_coeff: 0
   shuffle_minibatch: false
-  n_samples_per_prompt: 1
+  n_samples_per_prompt: 8
   rule_reward: true
   verifier_function: ["base_acc"]
   verifier_weight: [1.0]
