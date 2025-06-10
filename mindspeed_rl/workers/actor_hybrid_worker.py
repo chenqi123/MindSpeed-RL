@@ -72,7 +72,7 @@ class ActorHybridWorkerBase(BaseWorker):
         self.actor_hybrid = None
         self.actor_offloader = None
         self.actor_profiler = None
-        self.prof_iteration = 1
+        self.actor_prof_iteration = 1
 
     def initialize(self):
         self.setup_distributed_rank()
@@ -160,7 +160,7 @@ class ActorHybridWorkerBase(BaseWorker):
         sorted_indexes = self.get_dp_range_indexes(experience_count,
                                                    use_vllm=False) if self.rl_config.guarantee_order else None
         actor_update_profiler = profiler_start(self.profiler_config, role="actor_update",
-                                               profiler_iteration=self.prof_iteration)
+                                               profiler_iteration=self.actor_prof_iteration)
         MsProbe.debugger_start(self.model[0], tag='actor_update')
         start_time_defined = False
 
@@ -195,7 +195,7 @@ class ActorHybridWorkerBase(BaseWorker):
         profiler_step(actor_update_profiler)
         MsProbe.debugger_stop(tag='actor_update')
         MsProbe.step()
-        self.prof_iteration += 1
+        self.actor_prof_iteration += 1
         start_sharding_exit_train = time.time()
         self.sharding_manager.exit_train_mode()
         sharding_train_interval += (time.time() - start_sharding_exit_train)
@@ -230,7 +230,7 @@ class ActorHybridWorkerBase(BaseWorker):
                                                    use_vllm=True) if self.rl_config.guarantee_order else None
 
         actor_generate_profiler = profiler_start(self.profiler_config, role="actor_generate",
-                                                 profiler_iteration=self.prof_iteration)
+                                                 profiler_iteration=self.actor_prof_iteration)
         MsProbe.debugger_start(self.inference_model.model, tag='actor_generate_sequences')
         
         start_time_defined = False
@@ -311,7 +311,7 @@ class ActorHybridWorkerBase(BaseWorker):
                                                    use_vllm=False) if self.rl_config.guarantee_order else None
 
         actor_compute_log_prob_profiler = profiler_start(self.profiler_config, role="actor_compute_log_prob",
-                                                         profiler_iteration=self.prof_iteration)
+                                                         profiler_iteration=self.actor_prof_iteration)
         MsProbe.debugger_start(self.model[0], tag='actor_compute_log_prob')
         start_time_defined = False
         while self.all_consumed(experience_consumer_stage, sorted_indexes) > 0:
