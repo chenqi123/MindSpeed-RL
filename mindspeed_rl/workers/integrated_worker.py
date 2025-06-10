@@ -4,6 +4,7 @@ import dataclasses
 from typing import Callable
 from contextlib import contextmanager
 
+import logging as logger
 import time
 import ray
 import torch
@@ -152,6 +153,30 @@ class IntegratedWorker(ActorHybridWorkerBase, ReferenceWorkerBase, RewardWorkerB
                 ActorHybridWorkerBase.compute_log_prob(self)
         else:
             ActorHybridWorkerBase.compute_log_prob(self)
+
+    def sync_ref(self, cur_iteration, copy_iteration, alpha):
+        if cur_iteration % copy_iteration == 0:  
+            begin = time.time()
+            ref_params = dict(self.ref_model[0].named_parameters())
+            
+            for key, val in self.actor_hybrid.train_actor.model[0].named_parameters():
+                ref_key = key.replace("module.module.", "module.")
+                device_param = val.data.to(ref_params[ref_key].device)
+                ref_params[ref_key].data.mul_(1.0 - alpha).add_(device_param, alpha=alpha)
+
+            torch.distributed.barrier()
+            logger.info(f'step {cur_iteration}, rank {torch.distributed.get_rank()} sync ref model with actor model, alpha: {alpha}, time: {time.time() - begin:.2f}s')
+    
+    def save_ref_ckpt(self, iteration: int):
+        from megatron.training import get_args
+        args = get_args()
+
+        original_save_path = args.save
+        args.save = self.rl_config.ref_save
+
+        self.save_checkpoint(iteration, self.ref_model, None, None, self.num_floating_point_operations_so_far) 
+
+        args.save = original_save_path
 
     def load_checkpoint_with_path(self, model, path, ckpt_only=False):
         """Load model checkpoint from a specified path with flexible control.

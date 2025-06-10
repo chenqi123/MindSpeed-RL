@@ -49,6 +49,12 @@ def validate_rl_args(
             f"Actor.seq_length={actor_config.seq_length} vs "
             f"GenerateConfig.max_model_len={generate_config.max_model_len}")
 
+    #检查切分不同时ref同步功能使能情况
+    if rl_config.sync_ref_model and rl_config.colocate_actor_and_ref:
+        if actor_config.tensor_model_parallel_size != ref_config.tensor_model_parallel_size or actor_config.pipeline_model_parallel_size != ref_config.pipeline_model_parallel_size:
+            raise ValueError(
+                f"Sync_ref_model should not be set when colocate_actor_and_ref mode is on and parrellel strategy is not equal.")
+
     # 校验资源分配合理性
     def _validate_resource(resource, t_size, p_size, c_size, component):
         product = t_size * p_size * c_size

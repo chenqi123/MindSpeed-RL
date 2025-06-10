@@ -76,6 +76,12 @@ class RLConfig(BaseConfig):
         self.kl_horizon = 1000
         self.kl_target = 100.0
         self.adv_estimator = 'group_norm'
+
+        self.sync_ref_model = False 
+        self.ref_model_sync_steps = 1
+        self.ref_model_mixup_alpha = 1.0
+        self.ref_save = None
+
         self.verifier_function = ["base_acc", ]
         self.verifier_weight = [1.0, ]
         self.verifier_parallel = 1
@@ -105,6 +111,7 @@ class RLConfig(BaseConfig):
         self.reward_dispatch_size = None
         self.adv_dispatch_size = None
         self.actor_update_dispatch_size = None
+        self.colocate_actor_and_ref = False        
 
         self.is_multimodal = False
 
