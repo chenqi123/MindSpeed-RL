@@ -10,6 +10,9 @@ import torch
 from mindspeed_rl.config_cls.megatron_config import MegatronConfig
 from mindspeed_rl.config_cls.rl_config import RLConfig
 from mindspeed_rl.config_cls.generate_config import GenerateConfig
+from mindspeed_rl.config_cls.generate_config import GenerateConfig  
+from mindspeed_rl.config_cls.mindstudio_config import ProfilerConfig
+from mindspeed_rl.utils.utils import mstx_timer_decorator, profiler_start, profiler_step
 from mindspeed_rl.models.reference import Reference
 from mindspeed_rl.utils.pad_process import truncate_rows
 from mindspeed_rl.utils.tokenizer import BaseTokenizer
@@ -34,6 +37,7 @@ class ReferenceWorkerBase(BaseWorker):
         initialize_func: Callable Function to initialize the model and environment.
         tokenizer: BaseTokenizer = None Object to retrieve the tokenizer.
         get_megatron_module: Callable = megatron_module from get_megatron_module.
+        profiler_config: ProfilerConfig, Configuration for profiling.
         **kwargs: Additional parameters for base class argument passing.
     """
 
@@ -46,6 +50,7 @@ class ReferenceWorkerBase(BaseWorker):
             initialize_func: Callable,
             tokenizer: BaseTokenizer = None,
             get_megatron_module: Callable = None,
+            profiler_config: ProfilerConfig = None,
             **kwargs
     ):
         super().__init__(
@@ -56,9 +61,11 @@ class ReferenceWorkerBase(BaseWorker):
             initialize_func=initialize_func,
             tokenizer=tokenizer,
             get_megatron_module=get_megatron_module,
+            profiler_config=profiler_config,
             **kwargs
         )
         self.reference = None
+        self.ref_prof_iteration = 1
 
     def initialize(self):
         self.setup_distributed_rank()
@@ -108,6 +115,8 @@ class ReferenceWorkerBase(BaseWorker):
         sorted_indexes = self.get_dp_range_indexes(experience_count,
                                                    use_vllm=False) if self.rl_config.guarantee_order else None
 
+        compute_log_prob_profiler = profiler_start(self.profiler_config, role="reference_compute_log_prob",
+                                    profiler_iteration=self.ref_prof_iteration)
         start_time_defined = False
         while self.all_consumed(experience_consumer_stage, sorted_indexes) > 0:
             batch_data, index = self.dispatch_transfer_dock_data(experience_consumer_stage,
@@ -148,7 +157,8 @@ class ReferenceWorkerBase(BaseWorker):
                             cumulate=True
                         )
                     )
-
+        profiler_step(compute_log_prob_profiler)
+        self.ref_prof_iteration += 1
         parallel_state = get_parallel_state()
         use_vllm = False
         if is_pipeline_last_stage(parallel_state, use_vllm) and get_tensor_model_parallel_rank(parallel_state, use_vllm) == 0 and self.parallel_state.get_context_parallel_rank() == 0:

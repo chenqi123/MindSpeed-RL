@@ -544,14 +544,20 @@ def get_grpo_profiler(profiler_config, role: str = None):
     return prof
 
 
-def mstx_timer_decorator(func):
-    @wraps(func)
-    def wrapper(*args, **kwargs):
-        range_id = torch_npu.npu.mstx.range_start(func.__qualname__)
-        result = func(*args, **kwargs)
-        torch_npu.npu.mstx.range_end(range_id)
-        return result
-    return wrapper
+def mstx_timer_decorator(_func=None, *, domain_name="default"):
+    def decorator(func):
+        @wraps(func)
+        def wrapper(*args, **kwargs):
+            range_id = torch_npu.npu.mstx.range_start(func.__qualname__, domain=domain_name)
+            result = func(*args, **kwargs)
+            torch_npu.npu.mstx.range_end(range_id, domain=domain_name)
+            return result
+        return wrapper
+
+    if _func is None:
+        return decorator
+    else:
+        return decorator(_func)
 
 
 def profiler_start(profiler_config, role="profiler_data", profiler_iteration=None):
@@ -561,9 +567,18 @@ def profiler_start(profiler_config, role="profiler_data", profiler_iteration=Non
             profiler_iteration < profiler_config.profile_step_start or
             profiler_iteration >= profiler_config.profile_step_end):
         return None
+    if profiler_config.stage != "all":
+        if isinstance(profiler_config.stage, str):
+            if role != profiler_config.stage:
+                return None
+        else:
+            try:
+                stages = list(profiler_config.stage)
+            except:
+                stages = []
+            if role not in stages:
+                return None
     if profiler_config.stage == "all" and role != profiler_config.role:
-        return None
-    if profiler_config.stage != "all" and role != profiler_config.stage:
         return None
     profiler = get_grpo_profiler(profiler_config, role)
     if not profiler:
