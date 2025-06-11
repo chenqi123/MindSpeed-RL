@@ -94,13 +94,15 @@ class ReferenceWorkerBase(BaseWorker):
 
         start_time_defined = False
         while self.all_consumed(experience_consumer_stage, sorted_indexes) > 0:
+            start_td_dispatch = time.time()
             batch_data, index = self.dispatch_transfer_dock_data(experience_consumer_stage,
-                                                                 experience_columns,
-                                                                 experience_count,
-                                                                 tp_size=self.megatron_config.tensor_model_parallel_size,
-                                                                 indexes=sorted_indexes.pop(
-                                                                     0) if self.rl_config.guarantee_order else None,
-                                                                 get_n_samples=False)
+                                                                experience_columns,
+                                                                experience_count,
+                                                                self.megatron_config.tensor_model_parallel_size,
+                                                                indexes=sorted_indexes.pop(
+                                                                    0) if self.rl_config.guarantee_order else None,
+                                                                get_n_samples=False)
+            end_td_dispatch = time.time()
             
             if not start_time_defined:
                 start_time = time.time()
@@ -121,7 +123,11 @@ class ReferenceWorkerBase(BaseWorker):
                     log_probs = log_probs.to(torch.float32)
                     log_probs = truncate_rows(log_probs, batch['response_length'])
                     output = {'ref_log_prob': log_probs}
-                    self.collect_transfer_dock_data(output, index)
+
+                    start_td_collect = time.time()
+                    self.collect_transfer_dock_data(output, index, use_vllm=True)
+                    end_td_collect = time.time()
+                    
                     end_time = time.time()
                     ray.get(
                         self.td.update_metrics.remote(
@@ -130,6 +136,21 @@ class ReferenceWorkerBase(BaseWorker):
                             cumulate=True
                         )
                     )
+                    if self.rl_config.td_timer_enabled:
+                        ray.get(
+                            self.td.update_metrics.remote(
+                                "td_time/ref_log_p_dispatch",
+                                value=[start_td_dispatch, end_td_dispatch],
+                                cumulate=True
+                            )
+                        )
+                        ray.get(
+                            self.td.update_metrics.remote(
+                                "td_time/ref_log_p_collect",
+                                value=[start_td_collect, end_td_collect],
+                                cumulate=True
+                            )
+                        )
 
         parallel_state = get_parallel_state()
         use_vllm = False

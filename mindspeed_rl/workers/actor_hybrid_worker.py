@@ -164,14 +164,17 @@ class ActorHybridWorkerBase(BaseWorker):
         MsProbe.debugger_start(self.model[0], tag='actor_update')
         start_time_defined = False
 
-        while self.all_consumed(experience_consumer_stage, sorted_indexes) > 0:
+        while self.all_consumed(experience_consumer_stage, sorted_indexes) > 0:            
+            start_td_dispatch = time.time()
             batch_data, index = self.dispatch_transfer_dock_data(experience_consumer_stage,
-                                                                 experience_columns,
-                                                                 experience_count,
-                                                                 self.megatron_config.tensor_model_parallel_size,
-                                                                 indexes=sorted_indexes.pop(
-                                                                     0) if self.rl_config.guarantee_order else None,
-                                                                 get_n_samples=False)
+                                                                experience_columns,
+                                                                experience_count,
+                                                                self.megatron_config.tensor_model_parallel_size,
+                                                                indexes=sorted_indexes.pop(
+                                                                    0) if self.rl_config.guarantee_order else None,
+                                                                get_n_samples=False)
+            end_td_dispatch = time.time()
+
             if not start_time_defined:
                 start_time = time.time()
                 start_time_defined = True
@@ -190,6 +193,14 @@ class ActorHybridWorkerBase(BaseWorker):
                             cumulate=True
                         )
                     )
+                    if self.rl_config.td_timer_enabled:
+                        ray.get(
+                            self.td.update_metrics.remote(
+                                "td_time/update_dispatch",
+                                value=[start_td_dispatch, end_td_dispatch],
+                                cumulate=True
+                            )
+                        )
 
         self.iteration += 1
         profiler_step(actor_update_profiler)
@@ -235,14 +246,16 @@ class ActorHybridWorkerBase(BaseWorker):
         
         start_time_defined = False
         while self.all_consumed(experience_consumer_stage, sorted_indexes, use_vllm=True) > 0:
-            batch_data, index = self.dispatch_transfer_dock_data(
-                experience_consumer_stage,
-                experience_columns,
-                experience_count,
-                tp_size=self.megatron_config.tensor_model_parallel_size,
-                indexes=sorted_indexes.pop(0) if self.rl_config.guarantee_order else None,
-                use_vllm=True
-            )
+            start_td_dispatch = time.time()
+            batch_data, index = self.dispatch_transfer_dock_data(experience_consumer_stage,
+                                                                experience_columns,
+                                                                experience_count,
+                                                                self.megatron_config.tensor_model_parallel_size,
+                                                                indexes=sorted_indexes.pop(
+                                                                    0) if self.rl_config.guarantee_order else None,
+                                                                get_n_samples=False)
+            end_td_dispatch = time.time()
+
             if not start_time_defined:
                 start_time = time.time()
                 start_time_defined = True
@@ -274,7 +287,11 @@ class ActorHybridWorkerBase(BaseWorker):
                     'input_ids': input_ids_list,
                     'response_length': responses_length
                 }
+
+                start_td_collect = time.time()
                 self.collect_transfer_dock_data(outputs, index, use_vllm=True)
+                end_td_collect = time.time()
+                
                 end_time = time.time()
 
                 MsProbe.save_data({"responses": responses, "prompts": prompts})
@@ -286,6 +303,23 @@ class ActorHybridWorkerBase(BaseWorker):
                             cumulate=True
                         )
                 )
+                
+                if self.rl_config.td_timer_enabled:
+                    ray.get(
+                        self.td.update_metrics.remote(
+                            "td_time/rollout_dispatch",
+                            value=[start_td_dispatch, end_td_dispatch],
+                            cumulate=True
+                        )
+                    )
+                    ray.get(
+                        self.td.update_metrics.remote(
+                            "td_time/rollout_collect",
+                            value=[start_td_collect, end_td_collect],
+                            cumulate=True
+                        )
+                    )
+
         profiler_step(actor_generate_profiler)
         MsProbe.debugger_stop('actor_generate_sequences')
 
@@ -315,13 +349,24 @@ class ActorHybridWorkerBase(BaseWorker):
         MsProbe.debugger_start(self.model[0], tag='actor_compute_log_prob')
         start_time_defined = False
         while self.all_consumed(experience_consumer_stage, sorted_indexes) > 0:
-            batch_data, index = self.dispatch_transfer_dock_data(experience_consumer_stage,
-                                                                 experience_columns,
-                                                                 experience_count,
-                                                                 tp_size=self.megatron_config.tensor_model_parallel_size,
-                                                                 indexes=sorted_indexes.pop(
-                                                                     0) if self.rl_config.guarantee_order else None,
-                                                                 get_n_samples=False)
+            if self.rl_config.td_timer_enabled:
+                start_td_dispatch = time.time()
+                batch_data, index = self.dispatch_transfer_dock_data(experience_consumer_stage,
+                                                                    experience_columns,
+                                                                    experience_count,
+                                                                    self.megatron_config.tensor_model_parallel_size,
+                                                                    indexes=sorted_indexes.pop(
+                                                                        0) if self.rl_config.guarantee_order else None,
+                                                                    get_n_samples=False)
+                end_td_dispatch = time.time()
+            else:
+                batch_data, index = self.dispatch_transfer_dock_data(experience_consumer_stage,
+                                                    experience_columns,
+                                                    experience_count,
+                                                    self.megatron_config.tensor_model_parallel_size,
+                                                    indexes=sorted_indexes.pop(
+                                                        0) if self.rl_config.guarantee_order else None,
+                                                    get_n_samples=False)
             if not start_time_defined:
                 start_time = time.time()
                 start_time_defined = True
@@ -333,7 +378,11 @@ class ActorHybridWorkerBase(BaseWorker):
                     log_probs = log_probs.to(torch.float32)
                     log_probs = truncate_rows(log_probs, batch['response_length'])
                     output = {'old_log_prob': log_probs}
-                    self.collect_transfer_dock_data(output, index)
+                    
+                    start_td_collect = time.time()
+                    self.collect_transfer_dock_data(output, index, use_vllm=True)
+                    end_td_collect = time.time()
+                
                 end_time = time.time()
                 ray.get(
                         self.td.update_metrics.remote(
@@ -349,6 +398,22 @@ class ActorHybridWorkerBase(BaseWorker):
                             cumulate=True
                         )
                 )
+
+                if self.rl_config.td_timer_enabled:
+                    ray.get(
+                        self.td.update_metrics.remote(
+                            "td_time/old_log_p_dispatch",
+                            value=[start_td_dispatch, end_td_dispatch],
+                            cumulate=True
+                        )
+                    )
+                    ray.get(
+                        self.td.update_metrics.remote(
+                            "td_time/old_log_p_collect",
+                            value=[start_td_collect, end_td_collect],
+                            cumulate=True
+                        )
+                    )
 
         profiler_step(actor_compute_log_prob_profiler)
         MsProbe.debugger_stop('actor_compute_log_prob')
