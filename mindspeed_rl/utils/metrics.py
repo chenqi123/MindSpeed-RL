@@ -111,7 +111,7 @@ class Metric(ABC):
         def pairwise_abs_diff_sum(arr):
             if len(arr) < 2:
                 return 0
-            return sum(abs(arr[i] - arr[i+1]) for i in range(0, len(arr) - 1, 2))
+            return sum(abs(arr[i] - arr[i + 1]) for i in range(0, len(arr) - 1, 2))
 
         result = 0
         if isinstance(value, torch.Tensor):
