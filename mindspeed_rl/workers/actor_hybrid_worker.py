@@ -349,24 +349,16 @@ class ActorHybridWorkerBase(BaseWorker):
         MsProbe.debugger_start(self.model[0], tag='actor_compute_log_prob')
         start_time_defined = False
         while self.all_consumed(experience_consumer_stage, sorted_indexes) > 0:
-            if self.rl_config.td_timer_enabled:
-                start_td_dispatch = time.time()
-                batch_data, index = self.dispatch_transfer_dock_data(experience_consumer_stage,
-                                                                    experience_columns,
-                                                                    experience_count,
-                                                                    self.megatron_config.tensor_model_parallel_size,
-                                                                    indexes=sorted_indexes.pop(
-                                                                        0) if self.rl_config.guarantee_order else None,
-                                                                    get_n_samples=False)
-                end_td_dispatch = time.time()
-            else:
-                batch_data, index = self.dispatch_transfer_dock_data(experience_consumer_stage,
-                                                    experience_columns,
-                                                    experience_count,
-                                                    self.megatron_config.tensor_model_parallel_size,
-                                                    indexes=sorted_indexes.pop(
-                                                        0) if self.rl_config.guarantee_order else None,
-                                                    get_n_samples=False)
+            start_td_dispatch = time.time()
+            batch_data, index = self.dispatch_transfer_dock_data(experience_consumer_stage,
+                                                                experience_columns,
+                                                                experience_count,
+                                                                self.megatron_config.tensor_model_parallel_size,
+                                                                indexes=sorted_indexes.pop(
+                                                                    0) if self.rl_config.guarantee_order else None,
+                                                                get_n_samples=False)
+            end_td_dispatch = time.time()
+
             if not start_time_defined:
                 start_time = time.time()
                 start_time_defined = True
