@@ -49,10 +49,12 @@ class BaseTrainingEngine(ABC):
             stage: str = None,
             kl_ctrl: float = 0.0,
             clip_ratio: float = 0.1,
+            temperature: float = 1.0,
             role: str = None,
             micro_batch_size: int = 1,
             forward_backward_func: Callable = None,
             entropy_coeff: float = 0.0,
+            kl_penalty: str = "low_var_kl",
             cliprange_value: float = 0.5,
             **kwargs):
         self.forward_backward_func = forward_backward_func
@@ -67,8 +69,10 @@ class BaseTrainingEngine(ABC):
         self.stage = stage
         self.role = role
         self.kl_ctrl = kl_ctrl
+        self.kl_penalty = kl_penalty
         self.clip_ratio = clip_ratio
         self.entropy_coeff = entropy_coeff
+        self.temperature = temperature
         self.cliprange_value = cliprange_value
         self.loss_func: BaseLossFunc = LossFuncFactory.get_instance(self.stage, self.role)
         self.kwargs = kwargs
@@ -91,18 +95,22 @@ class BaseTrainingEngine(ABC):
                                       shuffle_mini_batch=self.shuffle_mini_batch)
         n_micro_batch = len(batches)
         seq_len = batches[0]['input_ids'].shape[1]
+        data_iter = iter(batches)
+        if len(self.model) > 1:
+            data_iter = [iter(batches) for _ in self.model]
 
         self.loss_func.add_loss_meta_info(self.get_loss_meta_func())
 
         def forward_step(batch_iter, model):
             input_ids, attention_mask, position_ids, process_batch = self._get_forward_batch_info(batch_iter)
             output = model(input_ids=input_ids, attention_mask=attention_mask, position_ids=position_ids)
+            output.div_(self.temperature)
             return output, partial(self.loss_func.compute_loss, batch=process_batch, forward_only=forward_only)
 
         # batch should be a list of batches inside micro-batches
         losses_reduced = self.forward_backward_func(
             forward_step_func=forward_step,
-            data_iterator=iter(batches),
+            data_iterator=data_iter,
             model=self.model,
             num_microbatches=n_micro_batch,
             seq_length=seq_len,
@@ -180,7 +188,8 @@ class BaseTrainingEngine(ABC):
                 update_successful, grad_norm, num_zeros_in_grad = self.optimizer.step()
 
                 if update_successful:
-                    increment = self.mini_batch_size_per_dp
+                    data_parallel_world_size = get_parallel_state().get_data_parallel_world_size()
+                    increment = self.mini_batch_size_per_dp * data_parallel_world_size
                     self.opt_param_scheduler.step(increment=increment)
                 grad_norm_list.append(grad_norm) 
 

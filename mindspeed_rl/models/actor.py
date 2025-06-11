@@ -6,6 +6,7 @@ import torch
 from torch import Tensor
 
 from mindspeed_rl.models.base.base_training_engine import BaseTrainingEngine
+from mindspeed_rl.utils.utils import mstx_timer_decorator
 
 
 class Actor(BaseTrainingEngine):
@@ -35,6 +36,7 @@ class Actor(BaseTrainingEngine):
             shuffle_mini_batch: bool = False,
             stage: str = None,
             clip_ratio: float = 0.1,
+            temperature: float = 1.0,
             forward_backward_func: Callable = None,
             **kwargs
     ):
@@ -48,6 +50,7 @@ class Actor(BaseTrainingEngine):
             shuffle_mini_batch=shuffle_mini_batch,
             stage=stage,
             clip_ratio=clip_ratio,
+            temperature=temperature,
             role='actor',
             forward_backward_func=forward_backward_func,
             **kwargs)
@@ -62,14 +65,18 @@ class Actor(BaseTrainingEngine):
             meta_info["kl_ctrl"] = self.kl_ctrl
         if self.entropy_coeff is not None:
             meta_info["entropy_coeff"] = self.entropy_coeff
+        if self.kl_penalty is not None:
+            meta_info["kl_penalty"] = self.kl_penalty
         return meta_info
 
     def post_process_forward_backward_output(self, output: torch.Tensor,
                                              batch: Dict[str, torch.Tensor]) -> (Tensor, Dict):
         return output, batch
 
+    @mstx_timer_decorator
     def compute_log_prob(self, data: Dict) -> (Tensor, Dict):
         return super().forward(data)
 
+    @mstx_timer_decorator
     def update_actor(self, data: Dict, kl_ctrl=None) -> Dict[str, torch.Tensor]:
         return super().update(data, kl_ctrl)

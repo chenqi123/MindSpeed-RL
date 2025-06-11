@@ -3,10 +3,12 @@
 
 import os
 import sys
+import json
 
 import time
 import math
 import random
+from functools import wraps
 from typing import Dict, List
 
 import omegaconf
@@ -95,7 +97,7 @@ def append_to_dict(data: Dict, new_data: Dict):
 def num_floating_point_operations(args, batch_size):
     """
     Calculate the number of floating-point operations for a given model configuration and batch size.
-    
+
     Args:
         args (object): An object containing various model configuration parameters, including:
             - kv_channels: The number of key-value channels in attention layers.
@@ -158,7 +160,7 @@ def get_batch_metrices_mean(metrics_list: List[Dict]) -> Dict[str, Tensor]:
         metrics_list: A list of dictionaries, where each dictionary contains metrics as key-value pairs.
 
     Returns:
-        metrics_mean: A dictionary where each key is a metric name and 
+        metrics_mean: A dictionary where each key is a metric name and
                       each value is the mean of that metric across all batches.
     """
     batch_metrics = {}
@@ -177,7 +179,7 @@ def metrics_post_processing(metrics) -> Dict[str, Tensor]:
         metrics_list: A list of dictionaries, where each dictionary contains metrics as key-value pairs.
 
     Returns:
-        metrics_mean: A dictionary where each key is a metric name and 
+        metrics_mean: A dictionary where each key is a metric name and
                       each value is the mean of that metric across all batches.
     """
     new_metrics = {}
@@ -212,7 +214,7 @@ def metrics_sort(metrics, time_all) -> Dict[str, Tensor]:
 
     reference_start_time = metrics.pop('start_time/reference_model', None)
     reference_end_time = metrics.pop('end_time/reference', None)
-    
+
     if old_log_p_end_time is None:
         old_log_p_end_time = reference_end_time
         custom_order.remove('timing/old_log_p')
@@ -222,14 +224,14 @@ def metrics_sort(metrics, time_all) -> Dict[str, Tensor]:
     if "timing/rule_reward" in metrics.keys():
         reward_start_time = metrics.pop('start_time/rule_reward', None)
         reward_end_time = metrics.pop('end_time/rule_reward', None)
-        non_overlap_rule_reward_time = max(reward_end_time - max(old_log_p_end_time, reward_start_time), 0)   
+        non_overlap_rule_reward_time = max(reward_end_time - max(old_log_p_end_time, reward_start_time), 0)
         metrics["timing/non_overlap_rule_reward"] = non_overlap_rule_reward_time
     if "timing/reward_model" in metrics.keys():
         reward_start_time = metrics.pop('start_time/reward_model', None)
         reward_end_time = metrics.pop('end_time/reward_model', None)
-        non_overlap_reward_model_time = max(reward_end_time - max(old_log_p_end_time, reward_start_time), 0)  
+        non_overlap_reward_model_time = max(reward_end_time - max(old_log_p_end_time, reward_start_time), 0)
         metrics["timing/non_overlap_reward_model"] = non_overlap_reward_model_time
- 
+
 
     metrics["timing/non_overlap_reference_model"] = non_overlap_reference_model_time
     metrics["timing/non_overlap_adv"] = non_overlap_adv_time
@@ -248,7 +250,7 @@ def metrics_sort(metrics, time_all) -> Dict[str, Tensor]:
 
 
 def compute_tps(compute_kwargs, metrics_result, gbs, n_samples, time_all):
-    
+
     actor_resource = compute_kwargs.get('actor_resource', {})
     reference_resource = compute_kwargs.get('reference_resource', {})
     reward_resource = compute_kwargs.get('reward_resource', None)
@@ -311,6 +313,102 @@ def parse_args_from_config(config):
             sys.argv.append(f"--{key.replace('_', '-')}={value}")
 
 
+class MsProbe:
+    config = None
+    enabled = False
+    debugger = None
+    saver = None
+    hooked_model = []
+
+    @classmethod
+    def config_init(cls, msprobe_config):
+        if not msprobe_config.msprobe:
+            return
+        cls.config = msprobe_config
+
+        try:
+            from msprobe.core import SingleSave
+            from msprobe.pytorch import PrecisionDebugger
+        except Exception as e:
+            print("import msprobe error, msprobe not enabled")
+            return
+
+        cls.saver = SingleSave(cls.config.dump_path)
+        if cls.need_debugger():
+            step = [f"{cls.config.step_start}-{cls.config.step_end}"]
+            cls.debugger = PrecisionDebugger(task="statistics", level="L0", step=step, dump_path=cls.config.dump_path)
+
+        cls.enabled = True
+        print("msprobe enabled")
+
+    @classmethod
+    def save_configs(cls, data):
+        if not cls.enabled:
+            return
+        if not cls.config.configurations_dump:
+            return
+        cls.saver.save_config(data)
+
+    @classmethod
+    def save_data(cls, data):
+        if not cls.enabled:
+            return
+        if not cls.config.key_data_dump:
+            return
+        cls.saver.save(data)
+
+    @classmethod
+    def need_debugger(cls):
+        if cls.config.reference_dump or cls.config.actor_train_dump or cls.config.actor_infer_dump:
+            return True
+        return False
+
+    @classmethod
+    def need_debugger_start(cls, tag):
+        if tag == "reference_compute_log_prob" and cls.config.reference_dump:
+            return True
+        if tag == "actor_update" and cls.config.actor_train_dump:
+            return True
+        if tag == "actor_compute_log_prob" and cls.config.actor_train_dump:
+            return True
+        if tag == "actor_generate_sequences" and cls.config.actor_infer_dump:
+            return True
+        return False
+
+    @classmethod
+    def debugger_start(cls, model=None, tag=None):
+        if not cls.enabled:
+            return
+        if not cls.debugger:
+            return
+        if not cls.need_debugger_start(tag):
+            return
+        cls.debugger.service.first_start = True if model not in cls.hooked_model else False
+        cls.debugger.service.config.dump_path = os.path.join(cls.config.dump_path, tag)
+        cls.debugger.start(model=model)
+        if model not in cls.hooked_model:
+            cls.hooked_model.append(model)
+
+    @classmethod
+    def debugger_stop(cls, tag=None):
+        if not cls.enabled:
+            return
+        if not cls.debugger:
+            return
+        if not cls.need_debugger_start(tag):
+            return
+        cls.debugger.stop()
+        cls.debugger.service.reset_status()
+
+    @classmethod
+    def step(cls):
+        if not cls.enabled:
+            return
+        cls.saver.step()
+        if cls.debugger and cls.need_debugger():
+            cls.debugger.step()
+
+
 def get_attr_wrapped_model(model, attr, allow_none=True, return_model_obj=False):
     if isinstance(model, list):
         raise RuntimeError("_get_attr_wrapped_model given a list of models")
@@ -334,3 +432,116 @@ def get_attr_wrapped_model(model, attr, allow_none=True, return_model_obj=False)
     if return_model_obj:
         return model
     return getattr(model, attr)
+
+
+def get_grpo_profiler(profiler_config, role: str = None):
+    args = profiler_config
+    if not args or not args.profile:
+        return None
+
+    profiler_this_rank = False
+    if args.profile_ranks == "all":
+        profiler_this_rank = True
+    else:
+        try:
+            ranks = list(args.profile_ranks)
+        except (TypeError, AttributeError):
+            ranks = [0]
+        if (torch.distributed.get_rank() in ranks):
+            profiler_this_rank = True
+    if not profiler_this_rank:
+        return None
+
+    if args.profile_level == 'level_none':
+        profiler_level = torch_npu.profiler.ProfilerLevel.Level_none
+    elif args.profile_level == 'level0':
+        profiler_level = torch_npu.profiler.ProfilerLevel.Level0
+    elif args.profile_level == 'level1':
+        profiler_level = torch_npu.profiler.ProfilerLevel.Level1
+    elif args.profile_level == 'level2':
+        profiler_level = torch_npu.profiler.ProfilerLevel.Level2
+    else:
+        raise ValueError(f"profiler_level only supports level0,"
+                         f" 1, 2, and level_none, but gets {args.profile_level}")
+
+    if args.profile_export_type == 'text':
+        profile_export_type = torch_npu.profiler.ExportType.Text
+    elif args.profile_export_type == 'db':
+        profile_export_type = torch_npu.profiler.ExportType.Db
+    else:
+        raise ValueError(f"profile_export_type only supports text or db,"
+                         f"but gets {args.export_type}")
+
+    base_path = args.profile_save_path
+    if role:
+        profile_save_path = os.path.join(base_path, role)
+    else:
+        profile_save_path = base_path
+
+    experimental_config = torch_npu.profiler._ExperimentalConfig(
+        aic_metrics=torch_npu.profiler.AiCMetrics.PipeUtilization,
+        profiler_level=profiler_level,
+        export_type=profile_export_type,
+        data_simplification=True,
+        msprof_tx=args.mstx
+    )
+    if args.stage == "all":
+        skip_first = args.profile_step_start - 1
+        active = args.profile_step_end - args.profile_step_start
+    else:
+        skip_first = 0
+        active = 1
+
+    activites = []
+    if args.profile_with_npu:
+        activites.append(torch_npu.profiler.ProfilerActivity.NPU)
+    if args.profile_with_cpu:
+        activites.append(torch_npu.profiler.ProfilerActivity.CPU)
+
+    prof = torch_npu.profiler.profile(
+        with_modules=args.profile_with_module,
+        record_shapes=args.profile_record_shapes,
+        profile_memory=args.profile_with_memory,
+        activities=activites,
+        schedule=torch_npu.profiler.schedule(wait=0, warmup=0, active=active, repeat=1, skip_first=skip_first),
+        on_trace_ready=torch_npu.profiler.tensorboard_trace_handler(profile_save_path, analyse_flag=args.profile_analysis),
+        experimental_config=experimental_config)
+
+    return prof
+
+
+def mstx_timer_decorator(func):
+    @wraps(func)
+    def wrapper(*args, **kwargs):
+        range_id = torch_npu.npu.mstx.range_start(func.__qualname__)
+        result = func(*args, **kwargs)
+        torch_npu.npu.mstx.range_end(range_id)
+        return result
+    return wrapper
+
+
+def profiler_start(profiler_config, role="profiler_data", profiler_iteration=None):
+    if not profiler_config:
+        return None
+    if profiler_iteration is not None and (
+            profiler_iteration < profiler_config.profile_step_start or
+            profiler_iteration >= profiler_config.profile_step_end):
+        return None
+    if profiler_config.stage == "all" and role != profiler_config.role:
+        return None
+    if profiler_config.stage != "all" and role != profiler_config.stage:
+        return None
+    profiler = get_grpo_profiler(profiler_config, role)
+    if not profiler:
+        return None
+    profiler.start()
+    return profiler
+
+
+def profiler_step(profiler):
+    if profiler:
+        profiler.step()
+
+
+def is_multimodal():
+    return eval(os.getenv("IS_MULTIMODAL", "False"))

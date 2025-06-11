@@ -25,6 +25,7 @@ import mindspeed_rl.utils.torch_functional as F
 from mindspeed_rl.utils.pad_process import truncate_rows
 from mindspeed_rl.utils.utils import generate_mask, get_current_dp_range_indexes
 from mindspeed_rl.trainer.utils.transfer_dock import pad_experience
+from mindspeed_rl.utils.utils import mstx_timer_decorator
 
 
 class AdaptiveKLController:
@@ -175,7 +176,6 @@ def compute_gae_advantage_return(
 
         returns = advantages + values
         advantages = F.masked_whiten(advantages, eos_mask)
-        # advantages = torch.masked_fill(advantages, ~eos_mask, 0)
     return advantages, returns
 
 
@@ -198,7 +198,7 @@ def compute_group_norm_advantage_return(token_level_rewards: torch.Tensor, eos_m
     scores = token_level_rewards.reshape(-1, n_sample_per_prompt)
     scores = (scores - scores.mean(dim=1, keepdim=True)) / (scores.std(dim=1, keepdim=True) + 1e-8)
     scores = scores.reshape(response_length.shape)
-    new_token_level_rewards = scores.repeat(1, eos_mask.shape[1]) # bs * 1 --> 
+    new_token_level_rewards = scores.repeat(1, eos_mask.shape[1]) # bs * 1 -->
     new_token_level_rewards = new_token_level_rewards * eos_mask
     advantages = deepcopy(new_token_level_rewards)
     returns = deepcopy(advantages)
@@ -207,6 +207,7 @@ def compute_group_norm_advantage_return(token_level_rewards: torch.Tensor, eos_m
 
 
 @ray.remote
+@mstx_timer_decorator
 def compute_advantage(td, gamma, lam, adv_estimator, experience_count, tokenizer, global_batch_size, guarantee_order, n_sample_per_prompt):
     """
     Compute the advantage function based on different adv_estimator
