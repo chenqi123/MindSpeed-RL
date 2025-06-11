@@ -943,8 +943,6 @@ def pack_experience_columns(experience_dict, experience_count):
     for key, value in experience_dict.items():
         if len(value) != experience_count:
             raise ValueError(f"ERROR: when pack, experience '{key}' number does not match experience_count")
-        packed_experience = []
-        data_length = []
 
         # 判断是一维张量还是二维张量
         is_2d = len(value[0].shape) > 1
@@ -1275,7 +1273,7 @@ def unpack_mm_experience(batch_data: Dict[str, Tensor]) -> Dict[str, Tensor]:
                                                                          batch_data["image_grid_thw"], mm_data_num)
         batch_data["image_grid_thw"] = restore_split_data(batch_data["image_grid_thw"], mm_data_num)
 
-    if vit_embeds_keys.issubset(batch_data.keys()):``
+    if vit_embeds_keys.issubset(batch_data.keys()):
         mm_data_num = batch_data["image_num"] if torch.sum(batch_data["image_num"]).item() else batch_data["video_num"]
         batch_data["vit_embeds"] = restore_pixel_valaues_from_flattend(batch_data["vit_embeds"],
                                                                        batch_data["image_grid_thw"], mm_data_num,
