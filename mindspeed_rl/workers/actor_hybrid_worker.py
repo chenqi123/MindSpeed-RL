@@ -14,10 +14,11 @@ from mindspeed_rl.config_cls.megatron_config import MegatronConfig
 from mindspeed_rl.utils.optimizer_module import OptimizerConfig
 from mindspeed_rl.config_cls.rl_config import RLConfig
 from mindspeed_rl.config_cls.generate_config import GenerateConfig
-from mindspeed_rl.config_cls.profiler_config import ProfilerConfig
+from mindspeed_rl.config_cls.mindstudio_config import ProfilerConfig, MsprobeConfig
 from mindspeed_rl.models.actor_rollout_hybrid import ActorRolloutHybrid
 from mindspeed_rl.models.rollout.vllm_engine import VLLMInferEngine
 from mindspeed_rl.utils.tokenizer import BaseTokenizer
+from mindspeed_rl.utils.utils import MsProbe
 from mindspeed_rl.workers.base_worker import BaseWorker
 from mindspeed_rl.workers.resharding.megatron_sharding_manager import MegatronShardingManager, MegatronOffLoader
 from mindspeed_rl.utils.utils import num_floating_point_operations, get_attr_wrapped_model, mstx_timer_decorator, profiler_start, profiler_step
@@ -37,6 +38,7 @@ class ActorHybridWorkerBase(BaseWorker):
         tokenizer: BaseTokenizer = None Object to retrieve the tokenizer.
         get_megatron_module: Callable = megatron_module from get_megatron_module.
         profiler_config: ProfilerConfig, Configuration for profiling.
+        msprobe_config: MsprobeConfig, Configuration for msprobe.
         **kwargs: Additional parameters for base class argument passing.
     """
 
@@ -50,6 +52,7 @@ class ActorHybridWorkerBase(BaseWorker):
             tokenizer: BaseTokenizer = None,
             get_megatron_module: Callable = None,
             profiler_config: ProfilerConfig = None,
+            msprobe_config: MsprobeConfig = None,
             **kwargs
     ):
         super().__init__(
@@ -61,6 +64,7 @@ class ActorHybridWorkerBase(BaseWorker):
             tokenizer=tokenizer,
             get_megatron_module=get_megatron_module,
             profiler_config=profiler_config,
+            msprobe_config=msprobe_config,
             **kwargs
         )
 
@@ -84,6 +88,9 @@ class ActorHybridWorkerBase(BaseWorker):
 
         self.inference_model = self._build_rollout()
         self.sharding_manager = self._build_sharding_manager()
+        
+        if self.generate_config.offload_train_param:
+            self.actor_offloader.onload_param()
 
         self.actor_hybrid = ActorRolloutHybrid(
             self.model,
@@ -109,6 +116,7 @@ class ActorHybridWorkerBase(BaseWorker):
         )
         self.empty_cache()
         self.actor_profiler = profiler_start(self.profiler_config, self.profiler_config.role)
+        MsProbe.config_init(self.msprobe_config)
 
     def init_transfer_dock(self, td):
         self.td = td
@@ -155,6 +163,7 @@ class ActorHybridWorkerBase(BaseWorker):
                                                    use_vllm=False) if self.rl_config.guarantee_order else None
         actor_update_profiler = profiler_start(self.profiler_config, role="actor_update",
                                                profiler_iteration=self.prof_iteration)
+        MsProbe.debugger_start(self.model[0], tag='actor_update')
         start_time_defined = False
 
         while self.all_consumed(experience_consumer_stage, sorted_indexes) > 0:
@@ -174,7 +183,7 @@ class ActorHybridWorkerBase(BaseWorker):
                 self.args.consumed_train_samples += self.megatron_config.global_batch_size // self.rl_config.n_samples_per_prompt
                 self.num_floating_point_operations_so_far += num_floating_point_operations(self.args,
                                                                                            self.megatron_config.global_batch_size)
-                if self.parallel_state.is_pipeline_last_stage() and self.parallel_state.get_tensor_model_parallel_rank() == 0:
+                if self.parallel_state.is_pipeline_last_stage(ignore_virtual=True) and self.parallel_state.get_tensor_model_parallel_rank() == 0:
                     ray.get(self.td.update_metrics.remote(value=metrics, cumulate=True))
                     ray.get(
                         self.td.update_metrics.remote(
@@ -186,6 +195,8 @@ class ActorHybridWorkerBase(BaseWorker):
 
         self.iteration += 1
         profiler_step(actor_update_profiler)
+        MsProbe.debugger_stop(tag='actor_update')
+        MsProbe.step()
         self.prof_iteration += 1
         start_sharding_exit_train = time.time()
         self.sharding_manager.exit_train_mode()
@@ -200,8 +211,10 @@ class ActorHybridWorkerBase(BaseWorker):
         profiler_step(self.actor_profiler)
 
     def save_ckpt(self, iteration: int):
+        self.sharding_manager.enter_train_mode()
         self.save_checkpoint(iteration, self.model, self.optimizer, self.opt_param_scheduler,
                              self.num_floating_point_operations_so_far)
+        self.sharding_manager.exit_train_mode()
 
     @mstx_timer_decorator
     def generate_sequences(self):
@@ -220,6 +233,8 @@ class ActorHybridWorkerBase(BaseWorker):
 
         actor_generate_profiler = profiler_start(self.profiler_config, role="actor_generate",
                                                  profiler_iteration=self.prof_iteration)
+        MsProbe.debugger_start(self.inference_model.model, tag='actor_generate_sequences')
+        
         start_time_defined = False
         while self.all_consumed(experience_consumer_stage, sorted_indexes, use_vllm=True) > 0:
             batch_data, index = self.dispatch_transfer_dock_data(
@@ -263,6 +278,9 @@ class ActorHybridWorkerBase(BaseWorker):
                 }
                 self.collect_transfer_dock_data(outputs, index, use_vllm=True)
                 end_time = time.time()
+
+                MsProbe.save_data({"responses": responses, "prompts": prompts})
+
                 ray.get(
                         self.td.update_metrics.remote(
                             "timing/rollout",
@@ -271,6 +289,8 @@ class ActorHybridWorkerBase(BaseWorker):
                         )
                 )
         profiler_step(actor_generate_profiler)
+        MsProbe.debugger_stop('actor_generate_sequences')
+
         start_sharding_exit_infer = time.time()
         self.sharding_manager.exit_infer_mode()
         sharding_infer_interval += (time.time() - start_sharding_exit_infer)
@@ -294,6 +314,7 @@ class ActorHybridWorkerBase(BaseWorker):
 
         actor_compute_log_prob_profiler = profiler_start(self.profiler_config, role="actor_compute_log_prob",
                                                          profiler_iteration=self.prof_iteration)
+        MsProbe.debugger_start(self.model[0], tag='actor_compute_log_prob')
         start_time_defined = False
         while self.all_consumed(experience_consumer_stage, sorted_indexes) > 0:
             batch_data, index = self.dispatch_transfer_dock_data(experience_consumer_stage,
@@ -332,6 +353,7 @@ class ActorHybridWorkerBase(BaseWorker):
                 )
 
         profiler_step(actor_compute_log_prob_profiler)
+        MsProbe.debugger_stop('actor_compute_log_prob')
 
     def _build_model_optimizer(self):
         actor_module, optimizer, opt_param_scheduler = self.setup_model_and_optimizer(
@@ -354,6 +376,7 @@ class ActorHybridWorkerBase(BaseWorker):
             train_tensor_parallel_size=self.megatron_config.tensor_model_parallel_size,
             train_pipeline_parallel_size=self.megatron_config.pipeline_model_parallel_size,
             train_expert_parallel_size=self.megatron_config.expert_model_parallel_size,
+            train_context_parallel_size=self.megatron_config.context_parallel_size,
             infer_tensor_parallel_size=self.generate_config.infer_tensor_parallel_size,
             infer_pipeline_parallel_size=self.generate_config.infer_pipeline_parallel_size,
             infer_expert_parallel_size=self.generate_config.infer_expert_parallel_size,
@@ -365,9 +388,9 @@ class ActorHybridWorkerBase(BaseWorker):
             max_model_len=self.generate_config.max_model_len,
             dtype=self.generate_config.dtype,
             gpu_memory_utilization=self.generate_config.gpu_memory_utilization,
-            trust_remote_code=self.generate_config.trust_remote_code
+            trust_remote_code=self.generate_config.trust_remote_code,
+            enforce_eager=self.generate_config.enforce_eager,
         )
-
         return rollout
 
     def _build_sharding_manager(self):
@@ -387,7 +410,8 @@ class ActorHybridWorkerBase(BaseWorker):
             grad_offload=self.generate_config.offload_train_grad,
             train_param_offload=self.generate_config.offload_train_param,
             enable_validate=self.rl_config.enable_sharding_validate,
-            megatron_offloader=self.actor_offloader
+            megatron_offloader=self.actor_offloader,
+            noop_layers=self.megatron_config.noop_layers
         )
         return sharding_manager
 

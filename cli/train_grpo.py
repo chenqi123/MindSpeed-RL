@@ -19,17 +19,17 @@ from mindspeed_rl.config_cls.validate_config import validate_rl_args
 from mindspeed_rl.utils import get_tokenizer
 from mindspeed_rl.datasets.build_dataset import build_train_valid_test_datasets
 from mindspeed_rl.utils import seed_all
+from mindspeed_rl.utils.utils import MsProbe
 from mindspeed_rl.utils.loggers import Loggers
 from mindspeed_rl.utils.utils import parse_args_from_config
 from mindspeed_rl.config_cls.megatron_config import MegatronConfig
 from mindspeed_rl.config_cls.rl_config import RLConfig
 from mindspeed_rl.config_cls.generate_config import GenerateConfig
-from mindspeed_rl.config_cls.profiler_config import ProfilerConfig
+from mindspeed_rl.config_cls.mindstudio_config import ProfilerConfig, MsprobeConfig
 from mindspeed_rl.datasets.prompt_dataset import PromptDataset
 from mindspeed_rl.datasets.dataloader import PromptDataLoader
 from mindspeed_rl.workers.rule_reward import RuleReward
 from mindspeed_rl.trainer.grpo_trainer_hybrid import RayGRPOTrainer
-from mindspeed_rl.workers.scheduler.launcher import RayActorGroup
 from mindspeed_rl.workers.actor_hybrid_worker import ActorHybridWorker
 from mindspeed_rl.workers.reference_woker import ReferenceWorker
 from mindspeed_rl.workers.reward_woker import RewardWorker
@@ -41,7 +41,20 @@ logger = Loggers("grpo_train")
 
 @ray.remote
 def train(config):
-    actor_config, ref_config, reward_config, rl_config, generate_config, profiler_config = parse_training_config(config).values()
+    actor_config, ref_config, reward_config, rl_config, generate_config, profiler_config, msprobe_config = parse_training_config(config).values()
+    if hasattr(config['megatron_training'], "ai_framework") and config['megatron_training']['ai_framework'] == "mindspore":
+        from mindspeed_rl.workers.scheduler.launcher_ms import RayActorGroupMs as RayActorGroup
+    else:
+        from mindspeed_rl.workers.scheduler.launcher import RayActorGroup
+ 
+    MsProbe.config_init(msprobe_config)
+    MsProbe.save_configs({
+        'actor': eval(str(actor_config.dict())),
+        'ref': eval(str(ref_config.dict())),
+        'reward': eval(str(reward_config.dict())),
+        'rl': eval(str(rl_config.dict())),
+        'generate': eval(str(generate_config.dict()))
+        })
 
     tokenizer = get_tokenizer(tokenizer_model=actor_config.tokenizer_name_or_path,
                               prompt_type=actor_config.prompt_type, prompt_type_path=actor_config.prompt_type_path)
@@ -59,6 +72,7 @@ def train(config):
             generate_config=generate_config,
             model_provider=gpt_model_provider,
             profiler_config=profiler_config["integrated"],
+            msprobe_config=msprobe_config,
             tokenizer=tokenizer,
             initialize_func=initialize_megatron,
             get_megatron_module=get_megatron_module,
@@ -183,7 +197,7 @@ def parse_training_config(config: Dict):
     解析训练配置，提取 actor、ref、reward、rl、generate、profiler 的配置。
 
     :param config: 输入的全局配置字典。
-    :return: 包含 actor_config、ref_config、reward_config、rl_config、generate_config、profiler_config 的字典。
+    :return: 包含 actor_config、ref_config、reward_config、rl_config、generate_config、profiler_config、msprobe_config 的字典。
     """
     actor_config = MegatronConfig({**config.get("megatron_training"), **config.get("actor_config")},
                                   config.get('model'))
@@ -217,6 +231,12 @@ def parse_training_config(config: Dict):
             role="integrated"
         ),
     })
+    actor_config.max_prompt_length = rl_config.max_prompt_length
+
+    msprobe_config = MsprobeConfig(
+            config.get("msprobe_config", {}),
+            role="integrated"
+        )
 
     return {
         "actor_config": actor_config,
@@ -224,7 +244,8 @@ def parse_training_config(config: Dict):
         "reward_config": reward_config,
         "rl_config": rl_config,
         "generate_config": generate_config,
-        "profiler_config": profiler_config
+        "profiler_config": profiler_config,
+        "msprobe_config": msprobe_config
     }
 
 
@@ -523,7 +544,7 @@ def _initialize_distributed():
                 )
 
 
-@hydra.main(config_path='../configs', config_name='grpo_trainer_qwen25_7b', version_base=None)
+@hydra.main(config_path='../configs', config_name='grpo_qwen25_7b_A3', version_base=None)
 def main(config):
     if not ray.is_initialized():
         # this is for local ray cluster
@@ -531,6 +552,7 @@ def main(config):
         rl_config = RLConfig(config.get("rl_config"))
         with open(os.path.join(cur_file_dir, rl_config.runtime_env_path)) as file:
             runtime_env = yaml.safe_load(file)
+        runtime_env["env_vars"]["IS_MULTIMODAL"] = str(rl_config.is_multimodal)
         logger.info(f"ray init with runtime_env: {runtime_env}")
         ray.init(runtime_env=runtime_env)
 
