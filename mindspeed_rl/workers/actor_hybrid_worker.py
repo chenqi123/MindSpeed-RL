@@ -145,6 +145,8 @@ class ActorHybridWorkerBase(BaseWorker):
                              'ref_log_prob', 'input_ids', 'response_length', 'prompt_length']
 
         if self.rl_config.use_integrated_worker:
+            if self.rl_config.guarantee_order:
+                experience_columns = [col for col in experience_columns if col not in self.batch_from_reference]
             experience_count = (
                 self.megatron_config.global_batch_size //
                 self.parallel_state.get_data_parallel_world_size()
@@ -175,6 +177,7 @@ class ActorHybridWorkerBase(BaseWorker):
                                                                  indexes=sorted_indexes.pop(
                                                                      0) if self.rl_config.guarantee_order else None,
                                                                  get_n_samples=False)
+            batch_data = batch_data | self.batch_from_reference
             if not start_time_defined:
                 start_time = time.time()
                 start_time_defined = True
