@@ -4,11 +4,13 @@ import copy
 import time
 import threading
 from abc import ABC
-from typing import List, Dict, Union, Optional
+from typing import List, Dict, Union, Optional, Tuple
 from operator import itemgetter
 
 import ray
 import torch
+import torchvision.transforms as transforms
+from PIL import Image
 from torch import Tensor
 from torch.nn import functional as F
 from torch.nn.utils.rnn import pad_sequence
@@ -279,6 +281,7 @@ class GRPOTransferDock(TransferDock):
             "attention_mask",
             "labels",
             "input_ids",
+            "input_ids_length",
             "actor_rollout",
             "rm_scores",
             "token_level_rewards",
@@ -631,6 +634,120 @@ class GRPOTransferDock(TransferDock):
         return sampled_indexes
 
 
+@ray.remote(max_concurrency=100, num_cpus=10)
+class MMGRPOTransferDock(TransferDock):
+    def __init__(self, prompts_num: int,
+                 n_samples_per_prompt: int,
+                 reuse_image_embeds: bool = False,
+                 timeout: Union[int, None] = None,
+                 timeout_interval: Union[int, None] = None) -> None:
+        self.experience_columns = [
+            'image',
+            'pixel_values',  # 'pixel_values_videos'
+            'image_grid_thw',  # 'video_grid_thw
+            'image_shape',
+            'labels',
+            'vit_embeds',
+            'position_ids',
+            'image_num',
+            'video',
+            'video_shape',
+            'video_fps',
+            'video_num'
+        ]
+        super().__init__(
+            prompts_num,
+            1,
+            self.experience_columns,
+            timeout,
+            timeout_interval
+            )
+
+        self.n_samples_per_prompt = n_samples_per_prompt
+        self.consumer_columns = {
+            "actor_rollout": ["image", "image_shape", "image_num", "video", "video_shape", "video_fps", "video_num"],
+            "actor_log_prob": ["pixel_values", "image_grid_thw", "image_num", "video_num"],
+            "ref_log_prob": ["pixel_values", "image_grid_thw", "image_num", "video_num"],
+            "actor_train": ["pixel_values", "image_grid_thw", "image_num", "video_num"],
+            "rule_reward": ["labels"],
+        }
+
+        if reuse_image_embeds:
+            self.consumer_columns["actor_image_embeds"] = ["pixel_values", "image_grid_thw", "image_num", "video_num"]
+            self.consumer_columns["actor_rollout"] = ["vit_embeds", "image_grid_thw", "image_num", "video_num"]
+            self.consumer_columns["actor_log_prob"] = ["vit_embeds", "image_grid_thw", "image_num", "video_num"]
+            self.consumer_columns["ref_log_prob"] = ["vit_embeds", "image_grid_thw", "image_num", "video_num"]
+            self.consumer_columns["actor_train"] = ["vit_embeds", "image_grid_thw", "image_num", "video_num"]
+
+    def get_columns(self, consumer: str):
+        if consumer not in self.consumer_columns:
+            return []
+
+        for column in self.consumer_columns[consumer]:
+            if all(data is None for data in self.experience_data[column]):
+                return []
+
+        return self.consumer_columns[consumer]
+
+    def get_experience(
+            self,
+            experience_columns: List[str],
+            indexes: List[int] = None,
+            get_n_samples: bool = True,
+    ):
+        """Get multimodal experience data from GRPOTransferDock.
+
+        Args:
+            experience_columns: Columns from which to get data.
+            indexes: Rows from which to get data.
+
+        Returns: Data dict.
+
+        """
+        if indexes is None:
+            return {}
+
+        if get_n_samples:
+            indexes = indexes[::self.n_samples_per_prompt]
+
+        indexes = [i // self.n_samples_per_prompt for i in indexes]
+        experience = []
+        for single_column in experience_columns:
+            if len(indexes) == 1:
+                experience.append([self.experience_data[single_column][indexes[0]]])
+            else:
+                experience.append(list(itemgetter(*indexes)(self.experience_data[single_column])))
+
+        return trans_mm_experience_to_output(experience, experience_columns)
+
+    def put_experience(
+            self,
+            batch: Dict[str, Tensor],
+            indexes: List[int] = None,
+    ):
+        """Put data into specified columns and rows.
+
+        Args:
+            data_dict: Data dict to put in GRPOTransferDock.
+            indexes: Rows to put data in.
+
+        Returns: None
+
+        """
+        for experience_column, experience_list in batch.items():
+            if experience_column in self.experience_columns:
+                for i in range(len(experience_list)):
+                    self.experience_data[experience_column][indexes[i]] = experience_list[i]
+
+    def clear(self):
+        """Reset consumer status.Clear data and data status in GRPOTransferDock.
+
+        Returns: None
+
+        """
+        self._clear_experience_data_and_status()
+
+
 def pad_experience(
         experience_batch: Dict[str, List[Tensor]],
         pad_id: int,
@@ -641,14 +758,14 @@ def pad_experience(
     Args:
         experience_batch: Dict
             {
-                'prompts': [ tensor([1, 1, 1, 1]), 
+                'prompts': [ tensor([1, 1, 1, 1]),
                              tensor([2, 2, 2, 2]),
-                             tensor([3, 3, 3, 3]), 
-                             tensor([4, 4, 4, 4])], 
-                'attention_mask': [ tensor([1]), 
-                                    tensor([2, 2]), 
-                                    tensor([3, 3, 3]), 
-                                    tensor([4, 4, 4, 4])], 
+                             tensor([3, 3, 3, 3]),
+                             tensor([4, 4, 4, 4])],
+                'attention_mask': [ tensor([1]),
+                                    tensor([2, 2]),
+                                    tensor([3, 3, 3]),
+                                    tensor([4, 4, 4, 4])],
             }
         pad_id: Pad token.
             0.0
@@ -694,12 +811,43 @@ def pad_experience(
         for experience_column, experience in experience_batch.items():
             if experience_column in ["prompt_length", "response_length"]:
                 padded = torch.cat(experience).reshape(-1, 1)
+            elif experience_column in ["position_ids"]:
+                padded = pad_sequence(experience, batch_first=True, padding_value=pad_id)
             elif experience[0].is_floating_point():
                 padded = pad_multiples(experience, pad_id=0.0, multiple=multiple)
             else:
                 padded = pad_multiples(experience, pad_id=pad_id, multiple=multiple)
 
             batch[experience_column] = padded
+
+    return batch
+
+
+def trans_mm_experience_to_output(
+        experience: List[Union[Tensor, str]],
+        experience_columns: List[str],
+):
+    """Merge and pad multimodal data into dict.
+
+    Args:
+        experience: Data list.
+        experience_columns: Columns for the corresponding data.
+
+    Returns: Merged data dict.
+
+    """
+    batch = {}
+    for i, experience_column in enumerate(experience_columns):
+        if experience_column == 'labels':
+            data = experience[i]
+        elif experience_column in ['image_num', 'video_num', 'video_fps']:
+            data = torch.tensor(experience[i]).reshape(-1, 1)
+        elif experience_column == 'image':
+            data = torch.concat(experience[i], dim=1)
+        else:
+            data = torch.concat(experience[i])
+
+        batch[experience_column] = data
 
     return batch
 
@@ -761,18 +909,18 @@ def trans_input_to_experience(experience_dict: Dict[str, Union[Tensor, List[Tens
 
 
 def pack_experience_columns(experience_dict, experience_count):
-    """ 
+    """
     Compress experiences by packing tensors into ONE.
     from experience_dict
         {
-            'prompts': [ tensor([1, 1, 1]), 
+            'prompts': [ tensor([1, 1, 1]),
                             tensor([2, 2, 2, 2]),
-                            tensor([3, 3, 3]), 
-                            tensor([4, 4, 4, 4])], 
-            'attention_mask': [ tensor([1]), 
-                                tensor([2, 2]), 
-                                tensor([3, 3, 3]), 
-                                tensor([4, 4, 4, 4])], 
+                            tensor([3, 3, 3]),
+                            tensor([4, 4, 4, 4])],
+            'attention_mask': [ tensor([1]),
+                                tensor([2, 2]),
+                                tensor([3, 3, 3]),
+                                tensor([4, 4, 4, 4])],
         }
     To batch_data
         {
@@ -781,7 +929,7 @@ def pack_experience_columns(experience_dict, experience_count):
         }
         batch_data_length
         {
-            'prompts': tensor([3, 4, 3, 4]), 
+            'prompts': tensor([3, 4, 3, 4]),
             'attention_mask': tensor([1, 2, 3, 4])
         }
     """
@@ -797,12 +945,40 @@ def pack_experience_columns(experience_dict, experience_count):
             raise ValueError(f"ERROR: when pack, experience '{key}' number does not match experience_count")
         packed_experience = []
         data_length = []
-        for i in range(experience_count):
-            packed_experience.extend(value[i].tolist())
-            data_length.append(len(value[i]))
 
-        batch_data[key] = torch.tensor(packed_experience, dtype=value[0].dtype)
-        batch_data_length[key] = torch.tensor(data_length, dtype=torch.int32)
+        # 判断是一维张量还是二维张量
+        is_2d = len(value[0].shape) > 1
+        if is_2d:
+            # 处理二维张量，如position_ids
+            first_dim = value[0].shape[0]
+            # 确保所有张量的第一维相同
+            for i in range(experience_count):
+                if value[i].shape[0] != first_dim:
+                    raise ValueError(f"ERROR: when pack 2D tensor, first dimension must be the same for all experiences")
+
+            # 准备存储连接后的二维张量
+            packed_data = []
+            for dim_idx in range(first_dim):
+                dim_data = []
+                for i in range(experience_count):
+                    dim_data.extend(value[i][dim_idx].tolist())
+                packed_data.append(dim_data)
+
+            batch_data[key] = torch.tensor(packed_data, dtype=value[0].dtype)
+
+            # 仅记录第二维的长度
+            data_length = [value[i].shape[1] for i in range(experience_count)]
+            batch_data_length[key] = torch.tensor(data_length, dtype=torch.int32)
+        else:
+            # 原有的一维张量处理逻辑
+            packed_experience = []
+            data_length = []
+            for i in range(experience_count):
+                packed_experience.extend(value[i].tolist())
+                data_length.append(len(value[i]))
+
+            batch_data[key] = torch.tensor(packed_experience, dtype=value[0].dtype)
+            batch_data_length[key] = torch.tensor(data_length, dtype=torch.int32)
 
     return batch_data, batch_data_length
 
@@ -853,28 +1029,257 @@ def unpack_pad_experience(batch_data, batch_data_length, pad_id, multiple):
 
         lengths = length_list.to(data_device)
 
-        # 计算最大长度
-        max_row_len = torch.max(lengths).item()
-        if multiple > 1:
-            max_row_len = ((max_row_len + multiple - 1) // multiple) * multiple
+        # 判断是一维还是二维张量
+        is_2d = len(data.shape) > 1
+        if is_2d:
+            # 处理二维张量，如position_ids
+            first_dim = data.shape[0]
 
-        # 预分配张量
-        if data[0].is_floating_point():
-            padded_tensor = torch.full((len(lengths), max_row_len), 0.0,
-                                       dtype=data_dtype, device=data_device)
+            # 计算最大长度
+            max_row_len = torch.max(lengths).item()
+            if multiple > 1:
+                max_row_len = ((max_row_len + multiple - 1) // multiple) * multiple
+
+            # 创建结果张量，每个样本是一个单独的2D张量
+            sample_count = len(lengths)
+            result = []
+
+            # 预分配张量
+            if data[0].is_floating_point():
+                padded_tensor = torch.full((sample_count, first_dim, max_row_len), 0.0,
+                                          dtype=data_dtype, device=data_device)
+            else:
+                padded_tensor = torch.full((sample_count, first_dim, max_row_len), pad_id,
+                                          dtype=data_dtype, device=data_device)
+
+            # 计算累积长度
+            cum_length = torch.cat([torch.tensor([0], device=data_device),
+                                   torch.cumsum(lengths, 0)])
+
+            # 填充每个样本
+            for i in range(sample_count):
+                seq_len = lengths[i]
+                for dim_idx in range(first_dim):
+                    start_idx = cum_length[i]
+                    end_idx = cum_length[i] + seq_len
+                    padded_tensor[i, dim_idx, :seq_len] = data[dim_idx, start_idx:end_idx]
+
+            padded_batch_data[key] = padded_tensor
         else:
-            padded_tensor = torch.full((len(lengths), max_row_len), pad_id,
+            # 原有的一维张量处理逻辑
+            # 计算最大长度
+            max_row_len = torch.max(lengths).item()
+            if multiple > 1:
+                max_row_len = ((max_row_len + multiple - 1) // multiple) * multiple
+
+            # 预分配张量
+            if data.is_floating_point():
+                padded_tensor = torch.full((len(lengths), max_row_len), 0.0,
+                                       dtype=data_dtype, device=data_device)
+            else:
+                padded_tensor = torch.full((len(lengths), max_row_len), pad_id,
                                        dtype=data_dtype, device=data_device)
 
-        # 向量化填充
-        cum_length = torch.cat([torch.tensor([0], device=data_device
+            # 向量化填充
+            cum_length = torch.cat([torch.tensor([0], device=data_device
                                              ), torch.cumsum(lengths, 0)])
 
-        for i, _ in enumerate(lengths):
-            seq_len = lengths[i]
-            padded_tensor[i, :seq_len] = data[cum_length[i]:cum_length[i + 1]]
-        padded_batch_data[key] = padded_tensor
+            for i, _ in enumerate(lengths):
+                seq_len = lengths[i]
+                padded_tensor[i, :seq_len] = data[cum_length[i]:cum_length[i + 1]]
+            padded_batch_data[key] = padded_tensor
 
     return padded_batch_data
 
 
+def calculate_split_indices(tensor_shapes: Tensor, merge_shape: bool=False) -> Tuple[List[int], List[int]]:
+    """
+    Calculate tensor sizes and split indices based on tensor shapes.
+
+    Args:
+        tensor_shapes: A tensor shape
+
+    Returns:
+        A tuple containing:
+            - tensor_sizes: A list of total elements in each tensor
+            - split_indices: A list of indices to split the flattened tensor
+    """
+    if merge_shape:
+        from megatron.training import get_args
+        merge_size = get_args().mm.model.image_encoder.vision_encoder.spatial_merge_size
+
+    if isinstance(tensor_shapes, List):
+        tensor_shapes = torch.cat(tensor_shapes)
+
+    tensor_sizes = []
+    for shape in tensor_shapes:
+        size = shape.prod()
+        if merge_shape:
+            size //= (merge_size * merge_size)
+        tensor_sizes.append(size.item())
+
+    split_indices = [0]
+    for size in tensor_sizes:
+        split_indices.append(split_indices[-1] + size)
+
+    return tensor_sizes, split_indices
+
+
+def restore_images_from_tensors(flattened_tensors: Tensor, tensor_shapes: Tensor, image_num: Tensor) -> List:
+    """
+    Restore PIL images from tensor shapes and flattened tensors.
+
+    Args:
+        flattened_tensors: A list of flattened tensors, each representing a flattened image.
+        tensor_shapes: A tensor of shape [num_images, 3] where each row contains [channels, height, width]
+                      for each image.
+        image_num: image nums in prompt
+
+    Returns:
+        A list of PIL Image objects reconstructed from the flattened_tensors.
+    """
+    tensor_sizes, split_indices = calculate_split_indices(tensor_shapes)
+
+    reconstructed_images = []
+    to_pil = transforms.ToPILImage()
+
+    flattened_tensors = flattened_tensors.squeeze(0)
+    for i in range(len(tensor_sizes)):
+        start_idx = split_indices[i]
+        end_idx = split_indices[i+1]
+        flat_tensor = flattened_tensors[start_idx:end_idx]
+
+        reconstructed_tensor = flat_tensor.reshape(tensor_shapes[i].tolist())
+        reconstructed_image = to_pil(reconstructed_tensor)
+        reconstructed_images.append(reconstructed_image)
+
+    res_images = []
+    start_idx = 0
+    image_num = image_num.squeeze(0)
+    for i in image_num:
+        res_images.append(reconstructed_images[start_idx: start_idx + i.item()])
+        start_idx += i.item()
+    return res_images
+
+
+def restore_videos_from_tensors(flattened_tensors: Tensor, tensor_shapes: Tensor, video_num: Tensor) -> List:
+    tensor_sizes, split_indices = calculate_split_indices(tensor_shapes)
+
+    reconstructed_videos = []
+    flattened_tensors = flattened_tensors.squeeze(0)
+    for i in range(len(tensor_sizes)):
+        start_idx = split_indices[i]
+        end_idx = split_indices[i + 1]
+        flat_tensor = flattened_tensors[start_idx:end_idx]
+
+        reconstructed_videos.append(flat_tensor.reshape(tensor_shapes[i].tolist()))
+
+    res_video = []
+    start_idx = 0
+    video_num = video_num.squeeze(0)
+    for i in video_num:
+        res_video.append(reconstructed_videos[start_idx: start_idx + i.item()])
+        start_idx += i.item()
+    return res_video
+
+
+def restore_pixel_valaues_from_flattend(flattened_tensors: Tensor, tensor_shapes: Tensor, image_num: Tensor=None, merge_shape: bool=False) -> List[Tensor]:
+    """
+    Restore Ppixel_valaues from tensor shapes and flattened tensors.
+
+    Args:
+        flattened_tensors: A list of flattened tensors, each representing a flattened pixel_values.
+        tensor_shapes: A tensor_shapes of original pixel_values
+
+    Returns:
+        reconstructed_pixel_values: A list of pixel_values reconstructed from the flattened_tensors.
+        reconstructed_tensor_shapes: tensor_shapes repeat n at dim 0
+    """
+    tensor_sizes, split_indices = calculate_split_indices(tensor_shapes, merge_shape=merge_shape)
+
+    reconstructed_pixel_values = []
+    for i in range(len(tensor_sizes)):
+        start_idx = split_indices[i]
+        end_idx = split_indices[i+1]
+
+        reconstructed_tensor = flattened_tensors[start_idx:end_idx, :]
+        reconstructed_pixel_values.append(reconstructed_tensor)
+
+    if image_num is None:
+        return reconstructed_pixel_values
+
+    # multi image pixel value process
+    res_pixel_values = []
+    start_idx = 0
+    image_num = image_num.squeeze(0)
+    for i in image_num:
+        res_pixel_values.append(torch.cat(reconstructed_pixel_values[start_idx: start_idx + i.item()]))
+        start_idx += i.item()
+
+    return res_pixel_values
+
+
+def restore_split_data(data_tensor: Tensor, split_num: Tensor):
+    """
+    reconstruct data like image_grid_thw, video_fps:
+        [[1,30,40],[1,20,20]]    data1
+        [[1,30,40],[1,20,20]]    data2
+    will concat like [[1,30,40],[1,20,20],[1,30,40],[1,20,20]] -> [[[1,30,40],[1,20,20]], [[1,30,40],[1,20,20]] ]
+    this func used to reconstruct by split_num recorded in data
+    """
+    res = []
+    start_idx = 0
+    split_num = split_num.squeeze(0)
+    for i in split_num:
+        res.append(data_tensor[start_idx: start_idx + i.item()])
+        start_idx += i.item()
+    return res
+
+
+def restore_image_grid_thw(image_grid_thw_tensor: Tensor, image_num: Tensor):
+    res_image_grid_thw = []
+    start_idx = 0
+    image_num = image_num.squeeze(0)
+    for i in image_num:
+        res_image_grid_thw.append(image_grid_thw_tensor[start_idx: start_idx + i.item()])
+        start_idx += i.item()
+    return res_image_grid_thw
+
+
+def unpack_mm_experience(batch_data: Dict[str, Tensor]) -> Dict[str, Tensor]:
+    """
+    Handles multimodal data by restoring images and pixel values from flattened tensors.
+
+    Args:
+        batch_data (Dict[str, Tensor]): A dictionary containing the batch data.
+        n_samples_per_prompt (int): The number of samples per prompt.
+
+    Returns:
+        Dict[str, Tensor]: The processed batch data with restored images and pixel values."
+    """
+    image_keys = {"image", "image_shape", "video", "video_shape"}
+    pixel_values_keys = {"pixel_values", "image_grid_thw"}
+    vit_embeds_keys = {"vit_embeds", "image_grid_thw"}
+
+    if image_keys.issubset(batch_data.keys()):
+        # not support hybrid image&video dataset
+        if torch.sum(batch_data["image_num"]).item() > 0:
+            batch_data["image"] = restore_images_from_tensors(batch_data["image"], batch_data["image_shape"], batch_data["image_num"])
+        else:
+            batch_data["video"] = restore_videos_from_tensors(batch_data["video"], batch_data["video_shape"], batch_data["video_num"])
+            batch_data["video_fps"] = restore_split_data(batch_data["video_fps"], batch_data["video_num"])
+
+    if pixel_values_keys.issubset(batch_data.keys()):
+        mm_data_num = batch_data["image_num"] if torch.sum(batch_data["image_num"]).item() else batch_data["video_num"]
+        batch_data["pixel_values"] = restore_pixel_valaues_from_flattend(batch_data["pixel_values"],
+                                                                         batch_data["image_grid_thw"], mm_data_num)
+        batch_data["image_grid_thw"] = restore_split_data(batch_data["image_grid_thw"], mm_data_num)
+
+    if vit_embeds_keys.issubset(batch_data.keys()):``
+        mm_data_num = batch_data["image_num"] if torch.sum(batch_data["image_num"]).item() else batch_data["video_num"]
+        batch_data["vit_embeds"] = restore_pixel_valaues_from_flattend(batch_data["vit_embeds"],
+                                                                       batch_data["image_grid_thw"], mm_data_num,
+                                                                       merge_shape=True)
+        batch_data["image_grid_thw"] = restore_split_data(batch_data["image_grid_thw"], mm_data_num)
+
+    return batch_data
