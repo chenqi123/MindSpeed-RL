@@ -6,6 +6,7 @@ from tests.test_tools.dist_test import DistributedTest
 
 class TestClipByValue(DistributedTest):
     world_size = 1
+    is_dist_test = False
 
     def test_clip_by_value(self):
         from mindspeed_rl.utils.torch_functional import clip_by_value
@@ -18,6 +19,7 @@ class TestClipByValue(DistributedTest):
 
 class TestMaskedMean(DistributedTest):
     world_size = 1
+    is_dist_test = False
     
     def test_masked_mean_1d(self):
         from mindspeed_rl.utils.torch_functional import masked_mean
@@ -29,6 +31,7 @@ class TestMaskedMean(DistributedTest):
 
 class TestMaskedVar(DistributedTest):
     world_size = 1
+    is_dist_test = False
     
     def test_masked_var_unbiased_true(self):
         from mindspeed_rl.utils.torch_functional import masked_var
@@ -41,6 +44,7 @@ class TestMaskedVar(DistributedTest):
 
 class TestMaskedWhiten(DistributedTest):
     world_size = 1
+    is_dist_test = False
     
     def test_masked_whiten_shift_mean_true(self):
         from mindspeed_rl.utils.torch_functional import masked_whiten
