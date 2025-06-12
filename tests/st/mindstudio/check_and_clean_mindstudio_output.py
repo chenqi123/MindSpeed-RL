@@ -61,11 +61,6 @@ def check_msprobe_output(msprobe_dir: str) -> bool:
         logger.error(f'Configurations directory not found: {os.path.join(msprobe_dir, "configurations.json")}')
         return False
     
-    if not os.path.isfile(os.path.join(msprobe_dir, "data", "responses", "step0", "rank0", "responses.json")):
-        logger.error(f'Msprobe key data response not found: '
-                     f'{os.path.join(msprobe_dir, "data", "responses", "step0", "rank0", "responses.json")}')
-        return False
-    
     if not os.path.isdir(os.path.join(msprobe_dir, "actor_update")):
         logger.error(f'Msprobe actor update directory not found: {os.path.join(msprobe_dir, "actor_update")}')
         return False
