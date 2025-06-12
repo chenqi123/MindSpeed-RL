@@ -13,7 +13,6 @@ import torch_npu
 from torch_npu.contrib import transfer_to_npu
 from torch.nn.utils.rnn import pad_sequence
 from transformers import AutoConfig
-import mindspeed_rl.models.rollout.vllm_adapter.patch
 
 
 def dummy_compile(*compile_args, **compile_kwargs):
@@ -40,6 +39,7 @@ from mindspeed_rl.models.rollout.vllm_adapter.megatron_weight_loaders import (
 )
 from mindspeed_rl.utils import get_tokenizer
 from mindspeed_rl.utils.utils import is_multimodal
+
 
 logger = Loggers("vllm_engine")
 
@@ -129,7 +129,8 @@ class VLLMInferEngine(BaseInferEngine):
                 top_k=sampling_config.get('top_k', 50),
                 min_p=sampling_config.get('min_p', 0.0),
                 temperature=sampling_config.get('temperature', 0.2),
-                detokenize=sampling_config.get('detokenize', False)
+                detokenize=sampling_config.get('detokenize', False),
+                seed=sampling_config.get('seed', None)
             )
         except Exception as e:
             raise ValueError(f"Error creating SamplingParams from dictionary") from e
@@ -167,7 +168,6 @@ class VLLMInferEngine(BaseInferEngine):
 
         # Initialize the LLM engine
         self.llm = LLM(
-            seed=1234,
             model=tokenizer_name_or_path,
             trust_remote_code=trust_remote_code,
             tensor_parallel_size=infer_tensor_parallel_size,
@@ -279,7 +279,7 @@ class VLLMInferEngine(BaseInferEngine):
                 if hasattr(attn_impl, "key_cache"):
                     attn_impl.key_cache = None
                     attn_impl.value_cache = None
-        elif hasattr(self.model,'language_model') and hasattr(self.model.language_model.model.layers[0].self_attn, "attn"):
+        elif hasattr(self.model, 'language_model') and hasattr(self.model.language_model.model.layers[0].self_attn, "attn"):
             for i in range(self.model.language_model.model.start_layer, self.model.language_model.model.end_layer):
                 attn_impl = self.model.language_model.model.layers[i].self_attn.attn.impl
                 if hasattr(attn_impl, "key_cache"):
@@ -329,8 +329,10 @@ class VLLMInferEngine(BaseInferEngine):
         self.init_cache_engine()
         if is_multimodal():
             images = kwargs.pop("extra_info")
-            prompts = [{"prompt_token_ids": prompt, "multi_modal_data": {"image": image}} for prompt, image in
-                           zip(idx_list, images['image'])]
+            prompts = [
+                {"prompt_token_ids": prompt, "multi_modal_data": {"image": image}}
+                for prompt, image in zip(idx_list, images['image'])
+            ]
             idx_list = None
         else:
             prompts = None
