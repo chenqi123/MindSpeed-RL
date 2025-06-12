@@ -4,6 +4,7 @@
 import os
 import sys
 import json
+from contextlib import contextmanager
 
 import time
 import math
@@ -11,6 +12,7 @@ import random
 from functools import wraps
 from typing import Dict, List
 
+import ray
 import omegaconf
 import numpy as np
 import torch
@@ -171,6 +173,21 @@ def get_batch_metrices_mean(metrics_list: List[Dict]) -> Dict[str, Tensor]:
     return metrics_mean
 
 
+@contextmanager
+def td_timer(name, td_timer_enabled, td, cumulate=True):
+    if td_timer_enabled:
+        start_time = time.time()
+        yield
+        end_time = time.time()
+        ray.get(td.update_metrics.remote(
+            f"timing/{name}",
+            value=[round(end_time, 4), round(start_time, 4)],
+            cumulate=cumulate
+        ))
+    else:
+        yield
+
+
 def metrics_post_processing(metrics) -> Dict[str, Tensor]:
     """
     Calculate the mean of each metric across a list of metric dictionaries.
@@ -207,14 +224,24 @@ def metrics_post_processing(metrics) -> Dict[str, Tensor]:
 
 
 def metrics_sort(metrics, time_all) -> Dict[str, Tensor]:
-    custom_order = ['timing/all', 'timing/update', 'timing/resharding_to_train', 'timing/rollout', 'timing/resharding_to_infer', 'timing/old_log_p', 'timing/reference_model', 'timing/non_overlap_reference_model']
-    special_keys = ['timing/non_overlap_rule_reward', 'timing/non_overlap_reward_model', 'timing/rule_reward', 'timing/reward_model', 'timing/adv', 'timing/non_overlap_adv', 'timing/onload', 'timing/offload']
-    old_log_p_end_time = metrics.pop('end_time/old_log_p', None)
-    end_adv_time = metrics.pop('end_time/end_adv_time', None)
-
+    custom_order = ['timing/all', 'timing/update', 'timing/rollout', 'timing/old_log_p', 'timing/reference_model', 'timing/resharding_to_infer', 'timing/resharding_to_train', 'timing/adv', 'timing/non_overlap_reference_model']    
+    special_keys = ['timing/non_overlap_rule_reward', 'timing/non_overlap_reward_model', 'timing/non_overlap_adv', 'timing/overlap_reference_model', 'timing/overlap_update', 'timing/rule_reward', 'timing/reward_model', \
+                    'timing/rollout_dispatch', 'timing/rollout_collect', 'timing/old_log_p_dispatch', 'timing/old_log_p_collect', 'timing/update_dispatch', 'timing/ref_log_p_dispatch', 'timing/ref_log_p_collect', \
+                    'timing/ref_onload', 'timing/ref_offload']
+    
     reference_start_time = metrics.pop('start_time/reference_model', None)
     reference_end_time = metrics.pop('end_time/reference', None)
+    old_log_p_start_time = metrics.pop('start_time/old_log_p', None)
+    old_log_p_end_time = metrics.pop('end_time/old_log_p', None)
+    end_adv_time = metrics.pop('end_time/end_adv_time', None)
+    update_start_time = metrics.pop('start_time/update', None)
 
+    if old_log_p_start_time is not None and reference_end_time > old_log_p_start_time:
+        metrics["timing/overlap_reference_model"] = reference_end_time - old_log_p_start_time
+
+    if old_log_p_end_time > update_start_time:
+        metrics["timing/overlap_update"] = old_log_p_end_time - update_start_time
+    
     if old_log_p_end_time is None:
         old_log_p_end_time = reference_end_time
         custom_order.remove('timing/old_log_p')
@@ -250,7 +277,6 @@ def metrics_sort(metrics, time_all) -> Dict[str, Tensor]:
 
 
 def compute_tps(compute_kwargs, metrics_result, gbs, n_samples, time_all):
-
     actor_resource = compute_kwargs.get('actor_resource', {})
     reference_resource = compute_kwargs.get('reference_resource', {})
     reward_resource = compute_kwargs.get('reward_resource', None)
@@ -276,7 +302,7 @@ def compute_vllm_throughput(compute_kwargs, metrics_result, gbs, n_samples, time
     reward_npus = reward_resource.get('num_npus', 0) if reward_resource is not None else 0
 
     world_size = actor_npus + reference_npus + reward_npus if not actor_resource_only else actor_npus
-    vllm_throughput = metrics_result['response_length/mean'] * gbs * n_samples / world_size / time_rollout
+    vllm_throughput = (metrics_result['response_length/mean'] + metrics_result['prompt_length/mean']) * gbs * n_samples / world_size / time_rollout
     return vllm_throughput
 
 
