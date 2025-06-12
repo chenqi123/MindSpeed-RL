@@ -199,6 +199,11 @@ def metrics_post_processing(metrics) -> Dict[str, Tensor]:
                 new_metrics[key] = metrics.compute_max(key, value)
             else:
                 new_metrics[key] = value
+        elif "td_time" in key:
+            if isinstance(value, list):
+                new_metrics[key] = metrics.compute_pair_sum(key, value)
+            else:
+                new_metrics[key] = value
         elif isinstance(value, list):
             new_metrics[key] = metrics.compute_mean(key, value)
         else:
@@ -207,13 +212,15 @@ def metrics_post_processing(metrics) -> Dict[str, Tensor]:
 
 
 def metrics_sort(metrics, time_all) -> Dict[str, Tensor]:
-    custom_order = ['timing/all', 'timing/update', 'timing/resharding_to_train', 'timing/rollout', 'timing/resharding_to_infer', 'timing/old_log_p', 'timing/reference_model', 'timing/non_overlap_reference_model']
-    special_keys = ['timing/non_overlap_rule_reward', 'timing/non_overlap_reward_model', 'timing/rule_reward', 'timing/reward_model', 'timing/adv', 'timing/non_overlap_adv', 'timing/onload', 'timing/offload']
-    old_log_p_end_time = metrics.pop('end_time/old_log_p', None)
-    end_adv_time = metrics.pop('end_time/end_adv_time', None)
-
+    custom_order = ['timing/all', 'timing/update', 'timing/rollout', 'timing/old_log_p', 'timing/reference_model', 'timing/resharding_to_infer', 'timing/resharding_to_train', 'timing/adv', 'timing/non_overlap_reference_model']    
+    special_keys = ['timing/non_overlap_rule_reward', 'timing/non_overlap_reward_model', 'timing/non_overlap_adv', 'timing/rule_reward', 'timing/reward_model',  \
+                    'td_time/rollout_dispatch', 'td_time/rollout_collect', 'td_time/old_log_p_dispatch', 'td_time/old_log_p_collect', 'td_time/update_dispatch', 'td_time/ref_log_p_dispatch', 'td_time/ref_log_p_collect' \
+                    'timing/ref_onload', 'timing/ref_offload']
+    
     reference_start_time = metrics.pop('start_time/reference_model', None)
     reference_end_time = metrics.pop('end_time/reference', None)
+    old_log_p_end_time = metrics.pop('end_time/old_log_p', None)
+    end_adv_time = metrics.pop('end_time/end_adv_time', None)
 
     if old_log_p_end_time is None:
         old_log_p_end_time = reference_end_time
@@ -237,16 +244,22 @@ def metrics_sort(metrics, time_all) -> Dict[str, Tensor]:
     metrics["timing/non_overlap_adv"] = non_overlap_adv_time
     metrics["timing/all"] = time_all
 
-    sort_metrics = dict(sorted(metrics.items()))
+    all_keys = list(metrics.keys())
+    ordered_metrics = {}
 
-    keys_to_move = [key for key in sort_metrics.keys() if key in special_keys]
-    remaining_keys = []
-    for key in sort_metrics:
-        if key not in custom_order and key not in special_keys:
-            remaining_keys.append(key)
-    new_order = custom_order + keys_to_move + remaining_keys
-    sorted_metric = {key: sort_metrics[key] for key in new_order}
-    return sorted_metric
+    for key in custom_order:
+        if key in metrics:
+            ordered_metrics[key] = metrics[key]
+
+    for key in special_keys:
+        if key in metrics:
+            ordered_metrics[key] = metrics[key]
+
+    remaining_keys = sorted([k for k in metrics if k not in ordered_metrics])
+    for key in remaining_keys:
+        ordered_metrics[key] = metrics[key]
+
+    return ordered_metrics
 
 
 def compute_tps(compute_kwargs, metrics_result, gbs, n_samples, time_all):
@@ -263,21 +276,6 @@ def compute_tps(compute_kwargs, metrics_result, gbs, n_samples, time_all):
     world_size = actor_npus + reference_npus + reward_npus if not actor_resource_only else actor_npus
     tps = (metrics_result['response_length/mean'] + metrics_result['prompt_length/mean']) * gbs * n_samples / world_size / time_all
     return tps
-
-
-def compute_vllm_throughput(compute_kwargs, metrics_result, gbs, n_samples, time_rollout):
-    actor_resource = compute_kwargs.get('actor_resource', {})
-    reference_resource = compute_kwargs.get('reference_resource', {})
-    reward_resource = compute_kwargs.get('reward_resource', None)
-    actor_resource_only = compute_kwargs.get('use_integrated_worker', False)
-
-    actor_npus = actor_resource.get('num_npus', 0)
-    reference_npus = reference_resource.get('num_npus', 0)
-    reward_npus = reward_resource.get('num_npus', 0) if reward_resource is not None else 0
-
-    world_size = actor_npus + reference_npus + reward_npus if not actor_resource_only else actor_npus
-    vllm_throughput = metrics_result['response_length/mean'] * gbs * n_samples / world_size / time_rollout
-    return vllm_throughput
 
 
 def seed_all(seed=1234):

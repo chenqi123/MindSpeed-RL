@@ -104,6 +104,34 @@ class Metric(ABC):
 
         return value_min
 
+    def compute_pair_sum(self, key, value, axis=0):
+        """
+        将输入值两两成组，计算每组元素之差的绝对值，并求和。
+        """
+        def pairwise_abs_diff_sum(arr):
+            if len(arr) < 2:
+                return 0
+            return sum(abs(arr[i] - arr[i + 1]) for i in range(0, len(arr) - 1, 2))
+
+        result = 0
+        if isinstance(value, torch.Tensor):
+            arr = value.detach().cpu().flatten().tolist()
+            result = pairwise_abs_diff_sum(arr)
+        elif isinstance(value, np.ndarray):
+            arr = value.flatten().tolist()
+            result = pairwise_abs_diff_sum(arr)
+        elif isinstance(value, list):
+            filtered_data = [x for x in value if isinstance(x, (int, float))]
+            result = pairwise_abs_diff_sum(filtered_data)
+        elif isinstance(value, tuple):
+            filtered_data = [x for x in value if isinstance(x, (int, float))]
+            result = pairwise_abs_diff_sum(filtered_data)
+        elif isinstance(value, dict):
+            filtered_data = [x for x in value.values() if isinstance(x, (int, float))]
+            result = pairwise_abs_diff_sum(filtered_data)
+        
+        return result
+
     def reset(self):
         """
         重置指标状态。
