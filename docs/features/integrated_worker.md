@@ -64,7 +64,7 @@ rl_config:
 ![sharding_process](../../sources/images/integrated_worker/sharding_process.jpg)
 
 当前框架会自动启用训推共卡式 Actor，在配置文件中，可以对共卡情况下的训练态和推理态模型的切分策略进行分别配置，并设定在推理时是否需要对训练相关权重、梯度和优化器进行卸载。
-以 `grpo_trainer_qwen25_7b.yaml` 为例，
+以 `grpo_qwen25_7b_A3.yaml` 为例，
 
 ```yaml
 actor_config:
@@ -81,5 +81,4 @@ generate_config:
   offload_train_grad: true          # 设置为 true 可以使能在推理时卸载训练态梯度
   offload_train_param: true         # 设置为 true 可以使能在推理时卸载训练态权重
 ```
-
 
