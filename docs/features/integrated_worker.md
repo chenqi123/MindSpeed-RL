@@ -7,7 +7,7 @@ MindSpeed-RL 仓库目前主推的部署方式为`全共卡部署`，即 Actor, 
 
 ![pipeline](../../sources/images/integrated_worker/pipeline.png)
 
-目前只支持全共卡配置方案，在全共卡配置中，Actor部分会进一步使用训推共卡的部署方案来节约资源，下一节还会对训推共卡技术部分进行进一步展开描述。
+目前仓库只支持全共卡配置方案，在全共卡配置中，Actor部分会进一步使用训推共卡的部署方案来节约资源，下一节还会对训推共卡技术部分进行进一步展开描述。
 
 ### 配置方法
 全共卡情况下， ref_config 和 reward_config 会被自动忽略，复用 actor_config，因此在 config 中不应给出 ref_config 和 reward_config 。

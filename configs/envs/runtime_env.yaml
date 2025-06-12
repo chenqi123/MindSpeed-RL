@@ -29,8 +29,6 @@ env_vars:
   VLLM_ENABLE_GRAPH_MODE: '0'
   # 启用vLLM的通算融合算子调度策略
   VLLM_ENABLE_MC2: '0'
-  # HCCL算子扩展模式（AIV=AI向量模式），启用高级通信优化
-  HCCL_OP_EXPANSION_MODE: "AIV"
   # 使能vLLM TOPK性能优化
   VLLM_ENABLE_TOPK_OPTIMZE: "1"
 
