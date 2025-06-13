@@ -196,9 +196,19 @@ def compute_group_norm_advantage_return(token_level_rewards: torch.Tensor, eos_m
         Returns: `(torch.Tensor)`
             shape: (bs, response_length)
     """
-    scores = token_level_rewards.reshape(-1, n_sample_per_prompt)
-    scores = (scores - scores.mean(dim=1, keepdim=True)) / (scores.std(dim=1, keepdim=True) + 1e-8)
+    scores = torch.tensor(
+        token_level_rewards,
+        dtype=torch.float64,
+        device=response_length.device
+    )
+    scores = scores.reshape(-1, n_sample_per_prompt)
+    scores = (scores - scores.mean(dim=1, keepdim=True)) / (scores.std(dim=1, keepdim=True) + 1e-6)
     scores = scores.reshape(response_length.shape)
+    scores = torch.tensor(
+        scores,
+        dtype=torch.float32,
+        device=response_length.device
+    )
     new_token_level_rewards = scores.repeat(1, eos_mask.shape[1]) # bs * 1 -->
     new_token_level_rewards = new_token_level_rewards * eos_mask
     advantages = deepcopy(new_token_level_rewards)

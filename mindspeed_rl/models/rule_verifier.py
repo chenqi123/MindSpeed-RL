@@ -105,25 +105,12 @@ def compute_verifier_score(batch, megatron_config, rl_config, tokenizer, ignore_
 
     scores, metrics = verifier(str_responses, extra_data, rl_config)
 
-    scores = torch.tensor(
-        scores,
-        dtype=torch.float64,
-        device=reward_index.device
-    )
-
     scores = scores.reshape(reward_index.shape)
-
-    scores = torch.tensor(
-        scores,
-        dtype=torch.float32,
-        device=reward_index.device
-    )
 
     end_time = time.time()
     metrics["timing/rule_reward"] = [round(end_time, 4), round(start_time, 4)]
     metrics["start_time/rule_reward"] = [round(start_time, 4)]
     metrics["end_time/rule_reward"] = [round(end_time, 4)]
-
 
     return scores, metrics
 
@@ -144,12 +131,14 @@ def verifier(responses, data, config, **kwargs):
     Return:
         scores(List[`float`]): Final scores.
     """
+    logger.info(f"compute_verifier_score: verifier start")
     rule_verifier_function = {
         "acc": accuracy_reward,
         "format": format_reward,
         "step": reasoning_steps_reward,
         "strict_format": strict_format_reward,
         "base_acc": base_model_accuracy_reward,
+        "acc_for_ppo": ppo_accuracy_reward
     }
 
     labels = data["labels"]
@@ -162,12 +151,12 @@ def verifier(responses, data, config, **kwargs):
     for idx, fun_verifier in enumerate(verifier_function):
         if fun_verifier not in rule_verifier_function:
             continue
-        scores = rule_verifier_function[fun_verifier](sequences=responses, answers=labels)
+        scores = rule_verifier_function[fun_verifier](queue=None, sequences=responses, answers=labels)
 
         metrics[f'grpo/{fun_verifier}_rewards/mean'] = scores
         rewards = [all_score + tmp_score * verifier_weight[idx]
                   for all_score, tmp_score in zip(rewards, scores)]
-
+    logger.info(f"compute_verifier_score: verifier end")
     return rewards, metrics
 
 
@@ -199,6 +188,16 @@ def base_model_accuracy_reward(sequences, answers, *args, **kwargs):
 
     return scores
 
+def ppo_accuracy_reward(queue, sequences, answers, *args, **kwargs):
+    scores = []
+    for sequence, answer in zip(sequences, answers):
+        box_match = math_acc_reward(sequence, answer)
+        scores.append(box_match)
+
+    if queue is not None:
+        queue.put(scores)
+
+    return scores
 
 def acc_worker(sequence, answer, timeout=False):
     model_output = re.sub(r'^.*?<\|im_start\|>assistant', '<|im_start|>assistant', sequence, flags=re.DOTALL,

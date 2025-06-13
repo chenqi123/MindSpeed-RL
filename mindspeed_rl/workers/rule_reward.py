@@ -59,13 +59,13 @@ class RuleReward(object):
                             use_verifier_mask[::self.n_samples_per_prompt]] for key, value in batch_data.items()}
                     ignore_token = self.tokenizer.pad if self.tokenizer.pad else self.tokenizer.eod
 
-                    token_level_rewards, metrics = compute_verifier_score(batch_data, self.megatron_config, self.rl_config,
+                    rm_scores, metrics = compute_verifier_score(batch_data, self.megatron_config, self.rl_config,
                                                                         self.hf_tokenizer, ignore_token)
 
                     for key, value in metrics.items():
                         ray.get(self.td.update_metrics.remote(key, value=value, cumulate=True))
 
-                    output = {"rm_scores": token_level_rewards}
+                    output = {"rm_scores": rm_scores}
                 else:
                     mm_columns = ray.get(self.mm_td.get_columns.remote(experience_consumer_stage))
                     batch_mm_data = ray.get(self.mm_td.get_experience.remote(mm_columns, index))

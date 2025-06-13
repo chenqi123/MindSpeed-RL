@@ -19,7 +19,7 @@ megatron_training:
   tokenizer_name_or_path: ./Qwen2.5-7B-Instruct
   global_batch_size: 32
   seq_length: 2048
-  save_interval: 20000
+  save_interval: 200
   train_iters: 20000
   stage: ray_ppo
   attention_dropout: 0.0
@@ -33,8 +33,8 @@ megatron_training:
   split: 100,0,0
   no_shuffle: true
   full_shuffle_instruction_dataset: false
-  use_deter_comp: true
-  seed: 1234
+#  use_deter_comp: true
+#  seed: 1234
 
 actor_config:
   model: qwen25_7b
@@ -68,7 +68,6 @@ critic_config:
   clip_grad: 1.0
   adam_beta1: 0.9
   adam_beta2: 0.95
-  initial_loss_scale: 4096
   finetune: true
   no_load_optim: True
   no_load_rng: True
@@ -95,11 +94,9 @@ rl_config:
   shuffle_minibatch: false
   n_samples_per_prompt: 8
   rule_reward: true
-  verifier_function: ["base_acc"]
+  verifier_function: ["acc_for_ppo"]
   verifier_weight: [1.0]
   num_cpus_for_local_task: 1.0
-  colocate_actor_ref: false
-  colocate_all_models: false
   use_tensorboard: true
   actor_resource:
     num_npus: 8
@@ -133,4 +130,4 @@ generate_config:
     min_p: 0.0
     temperature: 1.0
     detokenize: false
-    seed: 1234
+#    seed: 1234
