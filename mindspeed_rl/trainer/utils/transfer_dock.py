@@ -736,8 +736,8 @@ class MMGRPOTransferDock(TransferDock):
         """
         for experience_column, experience_list in batch.items():
             if experience_column in self.experience_columns:
-                for i in range(len(experience_list)):
-                    self.experience_data[experience_column][indexes[i]] = experience_list[i]
+                for i, experience in enumerate(experience_list):
+                    self.experience_data[experience_column][indexes[i]] = experience
 
     def clear(self):
         """Reset consumer status.Clear data and data status in GRPOTransferDock.
@@ -1090,7 +1090,7 @@ def unpack_pad_experience(batch_data, batch_data_length, pad_id, multiple):
     return padded_batch_data
 
 
-def calculate_split_indices(tensor_shapes: Tensor, merge_shape: bool=False) -> Tuple[List[int], List[int]]:
+def calculate_split_indices(tensor_shapes: Tensor, merge_shape: bool = False) -> Tuple[List[int], List[int]]:
     """
     Calculate tensor sizes and split indices based on tensor shapes.
 
@@ -1144,7 +1144,7 @@ def restore_images_from_tensors(flattened_tensors: Tensor, tensor_shapes: Tensor
     flattened_tensors = flattened_tensors.squeeze(0)
     for i in range(len(tensor_sizes)):
         start_idx = split_indices[i]
-        end_idx = split_indices[i+1]
+        end_idx = split_indices[i + 1]
         flat_tensor = flattened_tensors[start_idx:end_idx]
 
         reconstructed_tensor = flat_tensor.reshape(tensor_shapes[i].tolist())
@@ -1181,7 +1181,7 @@ def restore_videos_from_tensors(flattened_tensors: Tensor, tensor_shapes: Tensor
     return res_video
 
 
-def restore_pixel_valaues_from_flattend(flattened_tensors: Tensor, tensor_shapes: Tensor, image_num: Tensor=None, merge_shape: bool=False) -> List[Tensor]:
+def restore_pixel_valaues_from_flattend(flattened_tensors: Tensor, tensor_shapes: Tensor, image_num: Tensor = None, merge_shape: bool = False) -> List[Tensor]:
     """
     Restore Ppixel_valaues from tensor shapes and flattened tensors.
 
@@ -1198,7 +1198,7 @@ def restore_pixel_valaues_from_flattend(flattened_tensors: Tensor, tensor_shapes
     reconstructed_pixel_values = []
     for i in range(len(tensor_sizes)):
         start_idx = split_indices[i]
-        end_idx = split_indices[i+1]
+        end_idx = split_indices[i + 1]
 
         reconstructed_tensor = flattened_tensors[start_idx:end_idx, :]
         reconstructed_pixel_values.append(reconstructed_tensor)

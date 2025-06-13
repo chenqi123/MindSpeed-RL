@@ -295,6 +295,8 @@ class BaseWorker(BaseRayWorker, ABC):
                                                     dtype=torch.int64, device=torch.cuda.current_device())
 
                 # 添加维度信息
+                if key not in batch_data.keys():
+                    raise KeyError(f'{key} is missing!')
                 batch_data_ndim = torch.tensor(len(batch_data[key].shape),
                                                dtype=torch.int64, device=torch.cuda.current_device())
             else:
@@ -388,6 +390,8 @@ class BaseWorker(BaseRayWorker, ABC):
         for key in mm_columns:
             if get_tensor_model_parallel_rank(self.parallel_state, use_vllm) == 0 and \
                     get_pipeline_model_parallel_rank(self.parallel_state, use_vllm) == 0:
+                if key not in batch_mm_data.keys():
+                    raise KeyError(f'{key} is missing!')
                 batch_data_shape = torch.tensor(batch_mm_data[key].shape,
                                                 dtype=torch.int64, device=torch.cuda.current_device())
 
@@ -454,7 +458,7 @@ class BaseWorker(BaseRayWorker, ABC):
                 padded_batch_data = unpack_pad_experience(batch_data, batch_data_length, pad_id, 1)
                 batch_mm_data = unpack_mm_experience(batch_mm_data)
                 padded_batch_data.update(batch_mm_data)
-                return padded_batch_data, index_without_pad
+            return padded_batch_data, index_without_pad
         else:
             return {}, []
 
