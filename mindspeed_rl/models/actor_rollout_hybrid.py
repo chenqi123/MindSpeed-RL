@@ -6,6 +6,7 @@ from typing import Dict, List, Callable
 from torch import Tensor
 
 from mindspeed_rl.models.actor import Actor
+from mindspeed_rl.utils.utils import mstx_timer_decorator
 
 
 class ActorRolloutHybrid(ABC):
@@ -42,6 +43,7 @@ class ActorRolloutHybrid(ABC):
             shuffle_mini_batch: bool = False,
             stage: str = None,
             clip_ratio: float = 0.1,
+            temperature: float = 1.0,
             forward_backward_func: Callable = None,
             micro_batch_size: int = 1,
             **kwargs
@@ -56,6 +58,7 @@ class ActorRolloutHybrid(ABC):
             epochs=epochs,
             shuffle_mini_batch=shuffle_mini_batch,
             clip_ratio=clip_ratio,
+            temperature=temperature,
             stage=stage,
             forward_backward_func=forward_backward_func,
             micro_batch_size=micro_batch_size,
@@ -64,12 +67,15 @@ class ActorRolloutHybrid(ABC):
         self.inference_actor = inference_model
         self.sharding_manager = sharding_manager
 
+    @mstx_timer_decorator
     def generate_sequences(self, prompts_list: List[List[int]]) -> Tensor:
         responses = self.inference_actor.generate_sequences(prompts_list)[0]
         return responses
 
+    @mstx_timer_decorator
     def compute_log_prob(self, data: Dict) -> Tensor:
         return self.train_actor.compute_log_prob(data)
 
+    @mstx_timer_decorator
     def update_actor(self, data: Dict, kl_ctrl=None) -> Dict[str, Tensor]:
         return self.train_actor.update_actor(data, kl_ctrl)

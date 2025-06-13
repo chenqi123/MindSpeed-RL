@@ -8,6 +8,7 @@ megatron_training:
   use_mcore_models: true
   sequence_parallel: true
   use_flash_attn: true
+  reset_position_ids: true
   no_masked_softmax_fusion: true
   attention_softmax_in_fp32: true
   no_gradient_accumulation_fusion: true
@@ -34,7 +35,7 @@ megatron_training:
 
 actor_config:
   model: qwen25_7b
-  micro_batch_size: 2
+  micro_batch_size: 1
   tensor_model_parallel_size: 4
   pipeline_model_parallel_size: 1
   lr: 5e-7
@@ -55,6 +56,9 @@ actor_config:
 rl_config:
   use_integrated_worker: true
   blocking: true
+  actor_forward_micro_batch_size: 8
+  ref_forward_micro_batch_size: 8
+  use_remove_padding: true
   experience_count: 4
   gamma: 1.0
   lam: 0.95
@@ -83,6 +87,7 @@ rl_config:
     num_npus: 8
 
 generate_config:
+  enforce_eager: True
   gen_micro_batch_size: 16
   trust_remote_code: true
   offload_train_optimizer: true
@@ -104,9 +109,37 @@ generate_config:
   # 采样配置
   sampling_config:
     logprobs: 1
-    max_tokens: 2048
+    max_tokens: 64
     top_p: 0.9
     top_k: 50
     min_p: 0.01
     temperature: 0.8
     detokenize: false
+
+profiler_config:
+  integrated:
+    profile: true
+    mstx: false
+    stage: actor_update
+    profile_save_path: ./profiler_data
+    profile_export_type: db
+    profile_step_start: 1
+    profile_step_end: 2
+    profile_level: level1
+    profile_with_memory: false
+    profile_record_shapes: false
+    profile_with_cpu: true
+    profile_with_npu: true
+    profile_with_module: false
+    profile_analysis: true
+    profile_ranks: [0, 1]
+
+msprobe_config:
+  msprobe: true
+  dump_path: "./msprobe_dump"
+  key_data_dump: true
+  configurations_dump: true
+  actor_train_dump: true
+  reference_dump: true
+  step_start: 0
+  step_end: 0

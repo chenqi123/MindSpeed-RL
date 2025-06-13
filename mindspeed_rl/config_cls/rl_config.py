@@ -40,6 +40,14 @@ class RLConfig(BaseConfig):
     critic_update_dispatch_size: experience count every forward step for critic update (default: same as experience_count_all)
     critic_value_dispatch_size: experience count every forward step for critic value (default: same as experience_count_all)
     kl_dispatch_size: experience count every forward step for apply_kl_penalty (default: same as experience_count_all)
+    actor_forward_micro_batch_size: micro batch size for actor log_p calculation
+    ref_forward_micro_batch_size: micro batch size for ref log_p calculation
+    actor_rollout_dispatch_size: experience count every forward step for generate (default: same as experience_count_all)
+    actor_logprob_dispatch_size: experience count every forward step for actor_logprob (default: same as experience_count_all)
+    ref_dispatch_size: experience count every forward step for reference (default: same as experience_count_all)
+    reward_dispatch_size: experience count every forward step for reward (default: same as experience_count_all)
+    adv_dispatch_size: experience count every forward step for advantages (default: same as experience_count_all)
+    actor_update_dispatch_size: experience count every forward step for actor update (default: same as experience_count_all)
 
     shuffle_mini_batch: Whether to shuffle minibatch (default: False)
     n_samples_per_prompt: Number of samples per prompt (default: 1)
@@ -53,7 +61,11 @@ class RLConfig(BaseConfig):
     blocking: Whether to enable blocking mode (default: False)
     num_cpus_for_local_task: Number of CPUs for local ray task (default: 1)
     num_cpus_for_placement_group: Number of CPUs for ray worker placement group
+
+    is_multimodal: Whether base model is a multimodal model or not (default: False)
     # Default values can still be defined if no config is provided
+
+    use_remove_padding: Whether to use packed sequences for forward (default: False)
     '''
 
     def __init__(self, config_dict):
@@ -73,12 +85,12 @@ class RLConfig(BaseConfig):
         self.gamma = 1.0
         self.lam = 0.95
         self.advantage_whiten = True
+        self.kl_penalty = "low_var_kl"
         self.kl_ctrl_type = 'fixed'
         self.init_kl_coef = 0.01
         self.kl_horizon = 1000
         self.kl_target = 100.0
         self.adv_estimator = 'group_norm'
-        self.kl_penalty = 'kl'
         self.verifier_function = ["base_acc", ]
         self.verifier_weight = [1.0, ]
         self.verifier_parallel = 1
@@ -94,12 +106,13 @@ class RLConfig(BaseConfig):
         self.wandb_project = ""
         self.wandb_exp_name = ""
         self.wandb_save_dir = ""
-        self.blocking = False
+        self.blocking = True
         self.guarantee_order = False
         self.num_cpus_for_local_task = 1
         self.num_cpus_for_placement_group = 8
-        self.use_integrated_worker = False
-        self.update_micro_batch_size = None
+        self.use_integrated_worker = True
+        self.ref_forward_micro_batch_size = None
+        self.actor_forward_micro_batch_size = None
 
         self.actor_rollout_dispatch_size = None
         self.actor_logprob_dispatch_size = None
@@ -110,6 +123,9 @@ class RLConfig(BaseConfig):
         self.critic_update_dispatch_size = None
         self.critic_value_dispatch_size = None
         self.kl_dispatch_size = None
+
+        self.is_multimodal = False
+        self.use_remove_padding = False
 
         self.update(config_dict)
 

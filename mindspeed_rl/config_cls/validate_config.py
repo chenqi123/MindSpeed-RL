@@ -13,6 +13,18 @@ def validate_rl_args(
         generate_config: GenerateConfig,
         critic_config: MegatronConfig=None
     ):
+    
+    #检查后端参数设置
+    if hasattr(actor_config, "ai_framework"):
+        ai_framework = actor_config.ai_framework
+        if ai_framework is not None and ai_framework != "mindspore":
+            raise ValueError(f"Invalid value for ai_framework: '{ai_framework}'. Only None or mindspore are allowed")
+
+    #检查训推数据类型是否合规
+    if actor_config.bf16 is False or generate_config.dtype != "bfloat16":
+        raise ValueError(
+                f" megatron_config.bf16 should be true and generate_config.dtype should be bfloat16.")
+
 
     # 检查全共卡情况下参数设置
     if rl_config.use_integrated_worker:
@@ -30,13 +42,26 @@ def validate_rl_args(
             raise ValueError(
                 f"integrated_mode_config should not be set when use_integrated_worker mode is off.")
 
+
     # 校验序列长度与模型最大长度
     if generate_config.max_model_len < actor_config.seq_length:
         raise ValueError(
             f"Sequence length exceeds vLLM max_model_len! "
             f"Actor.seq_length={actor_config.seq_length} vs "
             f"GenerateConfig.max_model_len={generate_config.max_model_len}")
+        
+    # 校验移除填充特性相关配置
+    if rl_config.use_remove_padding:
+        if actor_config.pipeline_model_parallel_size > 1 and not actor_config.variable_seq_lengths:
+            raise ValueError(
+                "'use_remove_padding' feature requires 'variable_seq_lengths=True' when using pipeline parallelism!"
+                "If you want to use context parallelism under this premise and encounter the mindspeed_llm validation error about variable_seq_lengths, "
+                "you just need to delete the validation code of mindspeed_llm, and it will not cause problems.")
 
+        if not actor_config.reset_position_ids:
+            raise ValueError(
+                "'use_remove_padding' feature requires 'reset_position_ids=True'! ")
+     
     # 校验资源分配合理性
     def _validate_resource(resource, t_size, p_size, c_size, component):
         product = t_size * p_size * c_size
