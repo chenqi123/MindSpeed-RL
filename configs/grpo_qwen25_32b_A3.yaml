@@ -74,6 +74,7 @@ rl_config:
   verifier_weight: [1.0]
   num_cpus_for_local_task: 1.0
   use_tensorboard: true
+  dp_response_balance: false
   actor_resource:
     num_npus: 16
   guarantee_order: true
