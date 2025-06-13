@@ -18,6 +18,7 @@ class RLConfig(BaseConfig):
     max_prompt_length: Maximum prompt length (default: 512)
     epochs: Number of epochs (default: 1)
     clip_ratio: Clipping ratio (default: 0.2)
+    cliprange_value: Clipping ratio for critic (default: 0.5)
     entropy_coeff: Coefficient for entropy regularization (default: 0.001)
     gamma:  Discount factor for future rewards (used in reinforcement learning) (default: 1.0)
     lam: Lambda parameter for Generalized Advantage Estimation (GAE) (default: 0.95)
@@ -30,12 +31,15 @@ class RLConfig(BaseConfig):
     kl_penalty: Type of KL penalty to apply (e.g., 'kl', 'reverse_kl') (default: 'kl')
 
     update_micro_batch_size: micro batch size for actor train
-    actor_rollout_dispatch_size: micro batch size for actor generate
-    actor_logprob_dispatch_size: experience count of origin prompts every forward step for actor
-    ref_dispatch_size: experience count of origin prompts every forward step for reference
-    reward_dispatch_size: experience count of origin prompts every forward step for reward
-    adv_dispatch_size: experience count of origin prompts every forward step for advantages
-    actor_update_dispatch_size: experience count every forward step for update
+    actor_rollout_dispatch_size: experience count every forward step for generate (default: same as experience_count_all)
+    actor_logprob_dispatch_size: experience count every forward step for actor_logprob (default: same as experience_count_all)
+    ref_dispatch_size: experience count every forward step for reference (default: same as experience_count_all)
+    reward_dispatch_size: experience count every forward step for reward (default: same as experience_count_all)
+    adv_dispatch_size: experience count every forward step for advantages (default: same as experience_count_all)
+    actor_update_dispatch_size: experience count every forward step for actor update (default: same as experience_count_all)
+    critic_update_dispatch_size: experience count every forward step for critic update (default: same as experience_count_all)
+    critic_value_dispatch_size: experience count every forward step for critic value (default: same as experience_count_all)
+    kl_dispatch_size: experience count every forward step for apply_kl_penalty (default: same as experience_count_all)
 
     shuffle_mini_batch: Whether to shuffle minibatch (default: False)
     n_samples_per_prompt: Number of samples per prompt (default: 1)
@@ -59,11 +63,13 @@ class RLConfig(BaseConfig):
         self.actor_resource = None
         self.reference_resource = None
         self.reward_resource = None
+        self.critic_resource = None
         self.num_samples_per_step = 1
         self.max_prompt_length = 512
         self.epochs = 1
         self.clip_ratio = 0.2
-        self.entropy_coeff = 0.001
+        self.cliprange_value = 0.5
+        self.entropy_coeff = 0.0
         self.gamma = 1.0
         self.lam = 0.95
         self.advantage_whiten = True
@@ -101,6 +107,9 @@ class RLConfig(BaseConfig):
         self.reward_dispatch_size = None
         self.adv_dispatch_size = None
         self.actor_update_dispatch_size = None
+        self.critic_update_dispatch_size = None
+        self.critic_value_dispatch_size = None
+        self.kl_dispatch_size = None
 
         self.update(config_dict)
 
