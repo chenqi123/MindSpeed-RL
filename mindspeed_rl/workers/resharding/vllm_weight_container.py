@@ -641,6 +641,10 @@ class MegatronStyleVllmWeightContainer:
         return param_list[infer_tp_rank_in_group]
 
     def allgather_tp_param(self, param, name):
+        # if "mlp.shared_experts" in name:
+        #     gathered_param = [torch.empty_like(param) for _ in range(self._tp_size)]
+        #     torch.distributed.all_gather(gathered_param, param, group=self._tp_group)
+        #     return self._default_tp_concat_fn(name, param, gathered_param)
         if self._tp_size <= self._infer_tp_size:
             return param
         tp_allgather_size = get_tp_allgather_world_size()
