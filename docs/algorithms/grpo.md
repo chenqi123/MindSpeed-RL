@@ -111,6 +111,38 @@ rl_config:
     integrated_mode_config:
       ref_model_load_path: ./Qwen2.5-7B-tp4 <------- 断点续训时，应在 ref_model_load_path 中配置原始模型权重路径，供 reference model 加载
   ```
+### 模型性能
+
+<table>
+  <thead>
+    <tr>
+      <th>适用模型</th>
+      <th>机器型号</th>
+      <th>性能（tps）</th>
+    </tr>
+  </thead>
+  <tbody>
+  <td rowspan="2">Qwen2.5-7B</td>
+      <td>Atlas A2</td>
+      <td  rowspan="1">
+        104 TPS <br>
+      </td>
+    </tr>
+    <tr>
+      <td>Atlas A3</td>
+      <td  rowspan="1">
+        376 TPS <br>
+      </td>
+    </tr>
+
+  </tbody>
+
+</table>
+
+注：模型 token/p/s 性能数据会打印在日志中, 当前计算公式下，A3单卡性能需要将日志打印的token/p/s性能指数*2。
+
+具体计算公式如下：
+token/p/s = response_length/mean + prompt_length/mean* gbs * n_samples / world_size / time_all
 
 ## 日志打点指标说明
 
