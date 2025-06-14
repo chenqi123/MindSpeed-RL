@@ -69,6 +69,13 @@ class VLLMInferEngine(BaseInferEngine):
             enforce_eager: bool = False,
             limit_mm_image_per_prompt: int = 1,
             limit_mm_video_per_prompt: int = 0,
+            enable_expert_parallel: bool = False,
+            torchair_graph: bool = False,
+            chunked_prefill_enabled: bool = False,
+            enable_multistream_mla: bool = False,
+            enable_multistream_moe: bool = False,
+            enable_view_optimize: bool = True,
+            enable_kv_nz: bool = False,
             **kwargs
     ):
         """
@@ -191,11 +198,18 @@ class VLLMInferEngine(BaseInferEngine):
             max_model_len=max_model_len,
             seed=self.sampling_params.seed,
             limit_mm_per_prompt=limit_mm_per_prompt_dict,
+            enable_expert_parallel=enable_expert_parallel,
             additional_config={
                 'expert_tensor_parallel_size': infer_expert_tensor_parallel_size,
-                'enable_graph_mode': int(os.environ.get('VLLM_ENABLE_GRAPH_MODE', '0')),
                 'ascend_scheduler_config': {},
-            }
+                'torchair_graph_config': {
+                    'enabled': torchair_graph,
+                    'enable_multistream_mla': enable_multistream_mla,
+                    'enable_multistream_moe': enable_multistream_moe,
+                    'enable_view_optimize': enable_view_optimize,
+                    'enable_kv_nz': enable_kv_nz,
+                },
+            },
         )
 
         self.model = self.llm.llm_engine.model_executor.driver_worker.worker.model_runner.get_model()
