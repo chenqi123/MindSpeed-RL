@@ -197,6 +197,12 @@ class MegatronConfig(BaseConfig):
                        '2) block: the number of individual Transformer layers '
                        'to recompute within each pipeline stage.'  (default: None)
     swap_attention: switch to open swap-attention feature (default: False)
+
+    use_ascend_coc: switch to open CoC feature (default: False)
+    coc_mode: 0=original, 1=rewrite, 2=coc default
+    coc_parallel_num: number of parallel in CoC features (default: 1)
+    coc_fused_kernel: switch to use fused kernel in CoC (default: False)
+
     reuse_fp32_param: The distributed training optimizer frees up 'param copies of FP32 to save memory. (default: False)
     moe_tp_extend_ep: use tp group to extend experts parallelism instead of sharding weight tensor of experts in tp group
     moe_alltoall_overlap_comm: moe_alltoall_overlap_comm
@@ -365,5 +371,10 @@ class MegatronConfig(BaseConfig):
         self.swap_attention = False
         self.ai_framework = None
         self.noop_layers = None
+
+        self.use_ascend_coc = False
+        self.coc_mode = -1
+        self.coc_parallel_num = 1
+        self.coc_fused_kernel = False
 
         self.update(training_config, model_config)
