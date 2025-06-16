@@ -8,6 +8,7 @@ import torch
 from codetiming import Timer
 from torch.utils.data import DataLoader
 
+from mindspeed_rl.fault_mng.fault_process import ClusterManager
 from mindspeed_rl.utils.tokenizer import BaseTokenizer
 from mindspeed_rl.workers.rule_reward import RuleReward
 from mindspeed_rl.trainer.base import RayBaseTrainer
@@ -64,6 +65,7 @@ class RayGRPOTrainer(RayBaseTrainer):
             blocking: bool = False,
             guarantee_order: bool = False,
             num_cpus_for_local_task: int = 1,
+            cluster_manager: ClusterManager = None,
             **kwargs
     ):
         super().__init__(
@@ -85,12 +87,15 @@ class RayGRPOTrainer(RayBaseTrainer):
             blocking=blocking,
             guarantee_order=guarantee_order,
             num_cpus_for_local_task=num_cpus_for_local_task,
+            cluster_manager=cluster_manager,
             **kwargs
         )
 
         self.transfer_dock = None
         self.metrics = Metric()
         self.transfer_dock_init()
+        if self.cluster_manager:
+            self.cluster_manage_init()
         self.kwargs = kwargs
         self.set_actor_log_prob_skip_flag()
 
@@ -104,6 +109,15 @@ class RayGRPOTrainer(RayBaseTrainer):
                 reward.sync_init_transfer_dock(self.transfer_dock)
             else:
                 reward.init_transfer_dock.remote(self.transfer_dock)
+
+    def cluster_manage_init(self):
+        self.actor_worker.sync_init_cluster_manager(self.cluster_manager)
+        self.ref_worker.sync_init_cluster_manager(self.cluster_manager)
+        for reward in self.reward_list:
+            if hasattr(reward, 'sync_init_cluster_manager'):
+                reward.sync_init_cluster_manager(self.cluster_manager)
+            else:
+                reward.init_cluster_manager.remote(self.cluster_manager)
 
     def set_actor_log_prob_skip_flag(self):
         global_batch_size = self.actor_worker.megatron_config.global_batch_size

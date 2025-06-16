@@ -9,7 +9,8 @@ import torch
 
 from mindspeed_rl.config_cls.megatron_config import MegatronConfig
 from mindspeed_rl.config_cls.rl_config import RLConfig
-from mindspeed_rl.config_cls.generate_config import GenerateConfig  
+from mindspeed_rl.config_cls.generate_config import GenerateConfig
+from mindspeed_rl.fault_mng.fault_process import catch_except
 from mindspeed_rl.models.reference import Reference
 from mindspeed_rl.utils.pad_process import truncate_rows
 from mindspeed_rl.utils.tokenizer import BaseTokenizer
@@ -95,6 +96,10 @@ class ReferenceWorkerBase(BaseWorker):
     def init_transfer_dock(self, td):
         self.td = td
 
+    def init_cluster_manager(self, cm):
+        self.cm = cm
+
+    @catch_except
     @mstx_timer_decorator
     def compute_ref_log_prob(self):
         experience_consumer_stage = 'ref_log_prob'

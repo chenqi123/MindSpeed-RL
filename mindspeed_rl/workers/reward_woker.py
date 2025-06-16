@@ -9,6 +9,7 @@ import torch
 from mindspeed_rl.config_cls.megatron_config import MegatronConfig
 from mindspeed_rl.config_cls.rl_config import RLConfig
 from mindspeed_rl.config_cls.generate_config import GenerateConfig
+from mindspeed_rl.fault_mng.fault_process import catch_except
 from mindspeed_rl.models.reward import Reward
 from mindspeed_rl.trainer.utils.compute_utils import get_last_reward
 from mindspeed_rl.utils.tokenizer import BaseTokenizer
@@ -86,6 +87,10 @@ class RewardWorkerBase(BaseWorker):
     def init_transfer_dock(self, td):
         self.td = td
 
+    def init_cluster_manager(self, cm):
+        self.cm = cm
+
+    @catch_except
     def compute_rm_score(self):
         experience_consumer_stage = 'reward_scores'
         experience_columns = ['input_ids', 'prompt_length', "responses", "response_length",

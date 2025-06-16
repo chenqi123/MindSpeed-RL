@@ -83,6 +83,7 @@ class RLConfig(BaseConfig):
         self.verifier_parallel = 1
         self.verifier_timeout = 30
         self.integrated_mode_config = None
+        self.enable_rescheduling = False
 
         self.shuffle_mini_batch = False
         self.enable_sharding_validate = False

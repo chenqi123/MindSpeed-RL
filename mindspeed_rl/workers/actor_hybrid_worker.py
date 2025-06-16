@@ -11,6 +11,8 @@ import torch
 from transformers import AutoConfig
 
 from mindspeed_rl.config_cls.megatron_config import MegatronConfig
+from mindspeed_rl.fault_mng.fault_process import catch_except
+from mindspeed_rl.utils import Loggers
 from mindspeed_rl.utils.optimizer_module import OptimizerConfig
 from mindspeed_rl.config_cls.rl_config import RLConfig
 from mindspeed_rl.config_cls.generate_config import GenerateConfig
@@ -23,6 +25,8 @@ from mindspeed_rl.workers.base_worker import BaseWorker
 from mindspeed_rl.workers.resharding.megatron_sharding_manager import MegatronShardingManager, MegatronOffLoader
 from mindspeed_rl.utils.utils import num_floating_point_operations, get_attr_wrapped_model, mstx_timer_decorator, profiler_start, profiler_step
 from mindspeed_rl.utils.pad_process import remove_padding_and_split_to_list, truncate_rows
+
+logger = Loggers('actor_hybrid_worker')
 
 
 class ActorHybridWorkerBase(BaseWorker):
@@ -89,7 +93,7 @@ class ActorHybridWorkerBase(BaseWorker):
         self.inference_model = self._build_rollout()
         self.sharding_manager = self._build_sharding_manager()
         megatron_module = self.get_megatron_module()
-        
+
         if self.generate_config.offload_train_param:
             self.actor_offloader.onload_param()
 
@@ -127,12 +131,16 @@ class ActorHybridWorkerBase(BaseWorker):
         self.td = td
         self.empty_cache()
 
+    def init_cluster_manager(self, cm):
+        self.cm = cm
+
     def get_iteration(self):
         return self.args.iteration
 
     def get_consumed_train_samples(self):
         return self.args.consumed_train_samples
 
+    @catch_except
     @mstx_timer_decorator
     def update(self, kl_ctrl=None, skip_actor_log_prob=False):
         if skip_actor_log_prob:
@@ -190,7 +198,7 @@ class ActorHybridWorkerBase(BaseWorker):
                 self.args.consumed_train_samples += self.megatron_config.global_batch_size // self.rl_config.n_samples_per_prompt
                 self.num_floating_point_operations_so_far += num_floating_point_operations(self.args,
                                                                                            self.megatron_config.global_batch_size)
-                if self.parallel_state.is_pipeline_last_stage(ignore_virtual=True) and self.parallel_state.get_tensor_model_parallel_rank() == 0 and self.parallel_state.get_context_parallel_rank() == 0: 
+                if self.parallel_state.is_pipeline_last_stage(ignore_virtual=True) and self.parallel_state.get_tensor_model_parallel_rank() == 0 and self.parallel_state.get_context_parallel_rank() == 0:
                     ray.get(self.td.update_metrics.remote(value=metrics, cumulate=True))
                     ray.get(
                         self.td.update_metrics.remote(
@@ -223,6 +231,7 @@ class ActorHybridWorkerBase(BaseWorker):
                              self.num_floating_point_operations_so_far)
         self.sharding_manager.exit_train_mode()
 
+    @catch_except
     @mstx_timer_decorator
     def generate_sequences(self):
         start_sharding_enter_infer = time.time()
@@ -241,7 +250,7 @@ class ActorHybridWorkerBase(BaseWorker):
         actor_generate_profiler = profiler_start(self.profiler_config, role="actor_generate",
                                                  profiler_iteration=self.prof_iteration)
         MsProbe.debugger_start(self.inference_model.model, tag='actor_generate_sequences')
-        
+
         start_time_defined = False
         while self.all_consumed(experience_consumer_stage, sorted_indexes, use_vllm=True) > 0:
             batch_data, index = self.dispatch_transfer_dock_data(
@@ -311,6 +320,7 @@ class ActorHybridWorkerBase(BaseWorker):
             )
         )
 
+    @catch_except
     @mstx_timer_decorator
     def compute_log_prob(self):
         self.sharding_manager.enter_forward_mode()

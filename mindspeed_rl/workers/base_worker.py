@@ -159,6 +159,7 @@ class BaseWorker(BaseRayWorker, ABC):
         self.model_type = None
         self.model = None
         self.td = None
+        self.cm = None
         self.args = None
 
     @mstx_timer_decorator
@@ -217,6 +218,9 @@ class BaseWorker(BaseRayWorker, ABC):
         raise NotImplementedError("This method should be implemented by subclasses")
 
     def init_transfer_dock(self, td):
+        raise NotImplementedError("This method should be implemented by subclasses")
+
+    def init_cluster_manager(self, cm):
         raise NotImplementedError("This method should be implemented by subclasses")
 
     @property

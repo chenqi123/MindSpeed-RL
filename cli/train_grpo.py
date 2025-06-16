@@ -34,13 +34,14 @@ from mindspeed_rl.workers.actor_hybrid_worker import ActorHybridWorker
 from mindspeed_rl.workers.reference_woker import ReferenceWorker
 from mindspeed_rl.workers.reward_woker import RewardWorker
 from mindspeed_rl.workers.integrated_worker import IntegratedWorker
+from mindspeed_rl.fault_mng.fault_process import rescheduling, start_fault_processes, post_train_fault_process
 
 cur_file_dir = Path(__file__).absolute().parent.parent
 logger = Loggers("grpo_train")
 
 
 @ray.remote
-def train(config):
+def train(config, cluster_manager=None):
     actor_config, ref_config, reward_config, rl_config, generate_config, profiler_config, msprobe_config = parse_training_config(config).values()
     if hasattr(config['megatron_training'], "ai_framework") and config['megatron_training']['ai_framework'] == "mindspore":
         from mindspeed_rl.workers.scheduler.launcher_ms import RayActorGroupMs as RayActorGroup
@@ -185,6 +186,7 @@ def train(config):
         train_iters=actor_config.train_iters,
         save_interval=actor_config.save_interval,
         dataset_additional_keys=actor_config.dataset_additional_keys,
+        cluster_manager=cluster_manager,
         **rl_config.dict()
     )
 
@@ -547,18 +549,24 @@ def _initialize_distributed():
 
 
 @hydra.main(config_path='../configs', config_name='grpo_qwen25_7b_A3', version_base=None)
+@rescheduling
 def main(config):
+    rl_config = RLConfig(config.get("rl_config"))
     if not ray.is_initialized():
         # this is for local ray cluster
         logger.info('start initializing local ray cluster')
-        rl_config = RLConfig(config.get("rl_config"))
         with open(os.path.join(cur_file_dir, rl_config.runtime_env_path)) as file:
             runtime_env = yaml.safe_load(file)
         runtime_env["env_vars"]["IS_MULTIMODAL"] = str(rl_config.is_multimodal)
         logger.info(f"ray init with runtime_env: {runtime_env}")
         ray.init(runtime_env=runtime_env)
 
-    ray.get(train.remote(config))
+    cluster_manager = start_fault_processes() if rl_config.enable_rescheduling else None
+    result_ref = train.remote(config, cluster_manager)
+    if rl_config.enable_rescheduling:
+        post_train_fault_process(result_ref, cluster_manager)
+    else:
+        ray.get(result_ref)
 
 
 if __name__ == '__main__':

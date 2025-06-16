@@ -547,3 +547,16 @@ def profiler_step(profiler):
 
 def is_multimodal():
     return eval(os.getenv("IS_MULTIMODAL", "False"))
+
+
+def get_model_iteration(model_path):
+    tracker_filename = os.path.join(model_path, 'latest_checkpointed_iteration.txt')
+    if not os.path.exists(tracker_filename):
+        return None
+    with open(tracker_filename, 'r') as f:
+        meta_string = f.read().strip()
+        try:
+            iteration = int(meta_string)
+        except ValueError:
+            return None
+    return iteration

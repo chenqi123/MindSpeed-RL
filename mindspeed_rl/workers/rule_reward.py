@@ -3,6 +3,7 @@ import ray
 import torch
 from transformers import AutoTokenizer
 
+from mindspeed_rl.fault_mng.fault_process import catch_except
 from mindspeed_rl.models.rule_verifier import compute_verifier_score, math_compute_score
 from mindspeed_rl.utils.loggers import Loggers
 from mindspeed_rl.trainer.utils.transfer_dock import pad_experience
@@ -21,11 +22,16 @@ class RuleReward(object):
         self.tokenizer = tokenizer
         self.hf_tokenizer = AutoTokenizer.from_pretrained(megatron_config.tokenizer_name_or_path,
                                                           trust_remote_code=True)
+        self.cm = None
 
     def init_transfer_dock(self, td, mm_td=None):
         self.td = td
         self.mm_td = mm_td
 
+    def init_cluster_manager(self, cm):
+        self.cm = cm
+
+    @catch_except
     def compute_rm_score(self):
         experience_consumer_stage = 'rule_reward'
         experience_columns = ['prompts', 'responses', 'response_length', *self.megatron_config.dataset_additional_keys]

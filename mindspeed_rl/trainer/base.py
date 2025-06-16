@@ -4,6 +4,7 @@ from typing import List, Union
 from torch.utils.data import DataLoader
 from torch.utils.tensorboard import SummaryWriter
 
+from mindspeed_rl.fault_mng.fault_process import ClusterManager
 from mindspeed_rl.utils.tokenizer import BaseTokenizer
 from mindspeed_rl.workers.rule_reward import RuleReward
 from mindspeed_rl.trainer.utils.compute_utils import FixedKLController, AdaptiveKLController
@@ -39,6 +40,7 @@ class RayBaseTrainer(object):
                  blocking: bool = False,
                  guarantee_order: bool = False,
                  num_cpus_for_local_task: float = 0.1,
+                 cluster_manager: ClusterManager = None,
                  **kwargs):
 
         self.actor_worker = actor_worker
@@ -63,6 +65,7 @@ class RayBaseTrainer(object):
         self.blocking = blocking
         self.guarantee_order = guarantee_order
         self.num_cpus_for_local_task = num_cpus_for_local_task
+        self.cluster_manager = cluster_manager
         self.kwargs = kwargs
 
         # define KL control
