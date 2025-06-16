@@ -19,8 +19,8 @@ megatron_training:
   tokenizer_name_or_path: ./Qwen2.5-7B
   global_batch_size: 32
   seq_length: 2048
-  save_interval: 200
-  train_iters: 1000
+  save_interval: 100
+  train_iters: 500
   stage: ray_grpo
   attention_dropout: 0.0
   init_method_std: 0.01
@@ -35,9 +35,9 @@ megatron_training:
 
 actor_config:
   model: qwen25_7b
-  micro_batch_size: 1
-  tensor_model_parallel_size: 4
-  pipeline_model_parallel_size: 1
+  micro_batch_size: 4
+  tensor_model_parallel_size: 2
+  pipeline_model_parallel_size: 2
   lr: 1e-6
   lr_decay_style: constant
   min_lr: 0
@@ -58,8 +58,8 @@ rl_config:
   blocking: true
   gamma: 1.0
   lam: 0.95
-  actor_forward_micro_batch_size: 1
-  ref_forward_micro_batch_size: 1
+  actor_forward_micro_batch_size: 4
+  ref_forward_micro_batch_size: 4
   adv_estimator: group_norm
   kl_penalty: low_var_kl
   kl_ctrl_type: fixed
@@ -87,7 +87,7 @@ generate_config:
   offload_train_param: true
 
   # 推理时的并行配置
-  infer_tensor_parallel_size: 4 
+  infer_tensor_parallel_size: 1 
   infer_pipeline_parallel_size: 1
   infer_expert_parallel_size: 1
 
