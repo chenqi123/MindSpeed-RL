@@ -301,6 +301,8 @@ class ActorHybridWorkerBase(BaseWorker):
                 cumulate=True
             )
         )
+        import logging as logger
+        logger.info("finish generate_sequences")
 
     @mstx_timer_decorator
     def compute_log_prob(self):
@@ -356,6 +358,8 @@ class ActorHybridWorkerBase(BaseWorker):
 
         profiler_step(actor_compute_log_prob_profiler)
         MsProbe.debugger_stop('actor_compute_log_prob')
+        import logging as logger
+        logger.info("finish compute_log_prob")
 
     def _build_model_optimizer(self):
         actor_module, optimizer, opt_param_scheduler = self.setup_model_and_optimizer(

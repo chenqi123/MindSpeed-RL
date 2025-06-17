@@ -64,7 +64,7 @@ class RuleReward(object):
 
                     for key, value in metrics.items():
                         ray.get(self.td.update_metrics.remote(key, value=value, cumulate=True))
-
+                    logger.info("finish compute scores")
                     output = {"rm_scores": rm_scores}
                 else:
                     mm_columns = ray.get(self.mm_td.get_columns.remote(experience_consumer_stage))

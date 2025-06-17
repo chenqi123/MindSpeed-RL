@@ -24,6 +24,7 @@ from mindspeed_rl.utils.utils import parse_args_from_config
 from mindspeed_rl.config_cls.megatron_config import MegatronConfig
 from mindspeed_rl.config_cls.rl_config import RLConfig
 from mindspeed_rl.config_cls.generate_config import GenerateConfig
+from mindspeed_rl.config_cls.mindstudio_config import ProfilerConfig, MsprobeConfig
 from mindspeed_rl.datasets.prompt_dataset import PromptDataset
 from mindspeed_rl.datasets.dataloader import PromptDataLoader
 from mindspeed_rl.workers.rule_reward import RuleReward
@@ -42,7 +43,7 @@ logger = Loggers("ppo_train")
 
 @ray.remote
 def train(config):
-    actor_config, ref_config, reward_config, rl_config, generate_config, critic_config = parse_training_config(config)
+    actor_config, ref_config, reward_config, rl_config, generate_config, critic_config, profiler_config, msprobe_config  = parse_training_config(config)
 
     tokenizer = get_tokenizer(tokenizer_model=actor_config.tokenizer_name_or_path,
                               prompt_type=actor_config.prompt_type, prompt_type_path=actor_config.prompt_type_path)
@@ -61,8 +62,10 @@ def train(config):
             rl_config=rl_config,
             generate_config=generate_config,
             model_provider=gpt_model_provider,
-            tokenizer=tokenizer,
             initialize_func=initialize_megatron,
+            profiler_config=profiler_config["integrated"],
+            msprobe_config=msprobe_config,
+            tokenizer=tokenizer,
             get_megatron_module=get_megatron_module,
             global_batch_size=actor_config.global_batch_size * rl_config.n_samples_per_prompt
         ).initialize()
@@ -237,7 +240,20 @@ def parse_training_config(config: Dict):
 
     validate_rl_args(actor_config, ref_config, reward_config, rl_config, generate_config, critic_config)
 
-    return actor_config, ref_config, reward_config, rl_config, generate_config, critic_config
+    profiler_config = {}
+    profiler_config.update({
+        "integrated": ProfilerConfig(
+            config.get("profiler_config", {}).get("integrated", {}),
+            role="integrated"
+        ),
+    })
+
+    msprobe_config = MsprobeConfig(
+            config.get("msprobe_config", {}),
+            role="integrated"
+        )
+
+    return actor_config, ref_config, reward_config, rl_config, generate_config, critic_config, profiler_config, msprobe_config
 
 
 def get_megatron_module():
@@ -256,6 +272,7 @@ def get_megatron_module():
     from megatron.training.training import setup_model_and_optimizer
     from megatron.core.enums import ModelType
     from megatron.core.distributed import finalize_model_grads
+    from mindspeed.utils import set_actual_seq_len
 
     return {
         'parallel_state': parallel_state,
@@ -274,7 +291,8 @@ def get_megatron_module():
         'setup_model_and_optimizer': setup_model_and_optimizer,
         'model_type': ModelType,
         'distributed_data_parallel': DistributedDataParallel,
-        'finalize_model_grads': finalize_model_grads
+        'finalize_model_grads': finalize_model_grads,
+        'set_actual_seq_len': set_actual_seq_len
     }
 
 

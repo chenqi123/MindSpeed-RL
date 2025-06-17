@@ -141,6 +141,8 @@ class CriticWorkerBase(BaseWorker):
                         value=[round(rwd_end_time, 4)]
                     )
             )
+        import logging as logger
+        logger.info("finish compute_values")
 
 
     def update(self, kl_ctrl=None):
@@ -200,6 +202,8 @@ class CriticWorkerBase(BaseWorker):
         self.critic_offloader.offload_param()
         self.empty_cache()
         self.iteration += 1
+        import logging as logger
+        logger.info("finish critic update")
 
 
     def save_ckpt(self, iteration: int):

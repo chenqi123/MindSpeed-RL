@@ -166,12 +166,12 @@ class RayActorGroup:
         self.megatron_config = megatron_config
         self.rl_config = rl_config
         self.generate_config = generate_config
-        self.profiler_config = profiler_config
-        self.msprobe_config = msprobe_config
         self.model_provider = model_provider
         self.initialize_func = initialize_func
         self.tokenizer = tokenizer
         self.get_megatron_module = get_megatron_module
+        self.profiler_config = profiler_config
+        self.msprobe_config = msprobe_config
         self.kwargs = kwargs
         self.num_npus = get_npu_deployment(rl_config, worker)
         self.resources = resources

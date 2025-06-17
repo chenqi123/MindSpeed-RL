@@ -107,6 +107,12 @@ def compute_verifier_score(batch, megatron_config, rl_config, tokenizer, ignore_
 
     scores = scores.reshape(reward_index.shape)
 
+    scores = torch.tensor(
+        scores,
+        dtype=torch.float32,
+        device=reward_index.device
+    )
+
     end_time = time.time()
     metrics["timing/rule_reward"] = [round(end_time, 4), round(start_time, 4)]
     metrics["start_time/rule_reward"] = [round(start_time, 4)]
@@ -151,7 +157,7 @@ def verifier(responses, data, config, **kwargs):
     for idx, fun_verifier in enumerate(verifier_function):
         if fun_verifier not in rule_verifier_function:
             continue
-        scores = rule_verifier_function[fun_verifier](queue=None, sequences=responses, answers=labels)
+        scores = rule_verifier_function[fun_verifier](sequences=responses, answers=labels)
 
         metrics[f'grpo/{fun_verifier}_rewards/mean'] = scores
         rewards = [all_score + tmp_score * verifier_weight[idx]
@@ -179,24 +185,29 @@ def base_acc_subprocess(prediction, reference, timeout_seconds=1):
     except Exception as e:
         return 0.0
 
+def new_format_and_acc(sequence, answer):
+    pattern = re.compile(r"<think>.*</think>.*<answer>.*\\boxed\{.*\}.*</answer>", re.DOTALL)
+    format_match = re.fullmatch(pattern, sequence)
+
+    extract_output = extract_boxed_content(sequence)
+    if grade_answer(extract_output, answer) and format_match:
+        return 1.0
+    else:
+        return 0.0
 
 def base_model_accuracy_reward(sequences, answers, *args, **kwargs):
     scores = []
     for sequence, answer in zip(sequences, answers):
-        box_match = base_acc_subprocess(sequence, answer)
+        box_match = new_format_and_acc(sequence, answer)
         scores.append(box_match)
 
     return scores
 
-def ppo_accuracy_reward(queue, sequences, answers, *args, **kwargs):
+def ppo_accuracy_reward(sequences, answers, *args, **kwargs):
     scores = []
     for sequence, answer in zip(sequences, answers):
         box_match = math_acc_reward(sequence, answer)
         scores.append(box_match)
-
-    if queue is not None:
-        queue.put(scores)
-
     return scores
 
 def acc_worker(sequence, answer, timeout=False):
