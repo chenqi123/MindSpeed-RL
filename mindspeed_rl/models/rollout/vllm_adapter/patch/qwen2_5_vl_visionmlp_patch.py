@@ -11,11 +11,8 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-import vllm
-import vllm.model_executor
 from vllm.model_executor.layers.linear import ColumnParallelLinear, RowParallelLinear
 from vllm.model_executor.layers.quantization import QuantizationConfig
-import vllm.model_executor.models
 
 
 class Npu_Qwen2_5_VisionMLP(nn.Module):

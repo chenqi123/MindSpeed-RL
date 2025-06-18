@@ -35,7 +35,8 @@ from mindspeed_rl.trainer.utils.parallel_state import (
 )
 from mindspeed_rl.utils.compute import set_parallel_state, set_vocab_parallel
 from mindspeed_rl.utils.utils import get_current_dp_range_indexes
-from mindspeed_rl.trainer.utils.transfer_dock import pack_experience_columns, unpack_pad_experience, unpack_mm_experience
+from mindspeed_rl.trainer.utils.transfer_dock import pack_experience_columns, unpack_pad_experience
+from mindspeed_rl.trainer.utils.mm_transfer_dock import unpack_mm_experience
 from mindspeed_rl.utils.utils import mstx_timer_decorator
 
 logger = Loggers("base_worker")
@@ -442,7 +443,7 @@ class BaseWorker(BaseRayWorker, ABC):
                 padded_batch_data = unpack_pad_experience(batch_data, batch_data_length, pad_id, 1)
                 batch_mm_data = unpack_mm_experience(batch_mm_data)
                 padded_batch_data.update(batch_mm_data)
-            elif cp_algo in ['ulysses_cp_algo']:
+            else:
                 padded_batch_data = unpack_pad_experience(batch_data, batch_data_length, pad_id, tp_size * cp_size)
 
             return padded_batch_data, index_without_pad
