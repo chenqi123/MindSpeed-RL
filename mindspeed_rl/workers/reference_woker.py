@@ -6,6 +6,7 @@ import logging as logger
 
 import ray
 import torch
+import torch_npu
 
 from mindspeed_rl.config_cls.megatron_config import MegatronConfig
 from mindspeed_rl.config_cls.rl_config import RLConfig
@@ -104,8 +105,10 @@ class ReferenceWorkerBase(BaseWorker):
                                                    use_vllm=False) if self.rl_config.guarantee_order else None
 
         start_time_defined = False
-        while self.all_consumed(experience_consumer_stage, sorted_indexes) > 0:
-            batch_data, index = self.dispatch_transfer_dock_data(experience_consumer_stage,
+
+        dispatch_stream = torch_npu.npu.Stream()
+        compute_stream = torch_npu.npu.default_stream()
+        nxt_batch_data, nxt_index = self.dispatch_transfer_dock_data(experience_consumer_stage,
                                                                  experience_columns,
                                                                  experience_count,
                                                                  tp_size=self.megatron_config.tensor_model_parallel_size,
@@ -114,6 +117,25 @@ class ReferenceWorkerBase(BaseWorker):
                                                                  indexes=sorted_indexes.pop(
                                                                      0) if self.rl_config.guarantee_order else None,
                                                                  get_n_samples=False)
+        while self.all_consumed(experience_consumer_stage, sorted_indexes) > 0 or nxt_batch_data:
+            batch_data, index = nxt_batch_data, nxt_index
+            if sorted_indexes and self.rl_config.guarantee_order:
+                next_batch = sorted_indexes.pop(0)
+            else:
+                next_batch = None
+            if self.all_consumed(experience_consumer_stage, sorted_indexes) > 0 or next_batch:
+                with torch_npu.npu.stream(dispatch_stream):
+                    nxt_batch_data, nxt_index = self.dispatch_transfer_dock_data(experience_consumer_stage,
+                                                                 experience_columns,
+                                                                 experience_count,
+                                                                 tp_size=self.megatron_config.tensor_model_parallel_size,
+                                                                 cp_size=self.megatron_config.context_parallel_size,
+                                                                 cp_algo=self.megatron_config.context_parallel_algo,
+                                                                 indexes=sorted_indexes.pop(
+                                                                     0) if self.rl_config.guarantee_order else None,
+                                                                 get_n_samples=False)
+            else:
+                nxt_batch_data, nxt_index = None, None
 
             if not start_time_defined:
                 start_time = time.time()
@@ -126,7 +148,10 @@ class ReferenceWorkerBase(BaseWorker):
                     )
                 )
             if batch_data and index:
-                output, batch = self.reference.compute_log_prob(batch_data)
+                with torch_npu.npu.stream(compute_stream):
+                    output, batch = self.reference.compute_log_prob(batch_data)
+                compute_stream.wait_stream(dispatch_stream)
+                compute_stream.synchronize()
 
                 if self.parallel_state.is_pipeline_last_stage(ignore_virtual=True):
                     # only on last rank. It should be on every tp rank

@@ -8,6 +8,7 @@ from typing import Callable
 import ray
 from torch import nn
 import torch
+import torch_npu
 from transformers import AutoConfig
 
 from mindspeed_rl.config_cls.megatron_config import MegatronConfig
@@ -170,9 +171,9 @@ class ActorHybridWorkerBase(BaseWorker):
                                                profiler_iteration=self.prof_iteration)
         MsProbe.debugger_start(self.model[0], tag='actor_update')
         start_time_defined = False
-
-        while self.all_consumed(experience_consumer_stage, sorted_indexes) > 0:
-            batch_data, index = self.dispatch_transfer_dock_data(experience_consumer_stage,
+        dispatch_stream = torch_npu.npu.Stream()
+        compute_stream = torch_npu.npu.default_stream()
+        nxt_batch_data, nxt_index = self.dispatch_transfer_dock_data(experience_consumer_stage,
                                                                  experience_columns,
                                                                  experience_count,
                                                                  self.megatron_config.tensor_model_parallel_size,
@@ -181,11 +182,36 @@ class ActorHybridWorkerBase(BaseWorker):
                                                                  indexes=sorted_indexes.pop(
                                                                      0) if self.rl_config.guarantee_order else None,
                                                                  get_n_samples=False)
+        while self.all_consumed(experience_consumer_stage, sorted_indexes) > 0 or nxt_batch_data:
+            batch_data, index = nxt_batch_data, nxt_index
+            if sorted_indexes and self.rl_config.guarantee_order:
+                next_batch = sorted_indexes.pop(0) if sorted_indexes and self.rl_config.guarantee_order else None
+            else:
+                next_batch = None
+            if self.all_consumed(experience_consumer_stage, sorted_indexes) > 0 or next_batch:
+                with torch_npu.npu.stream(dispatch_stream):
+                    nxt_batch_data, nxt_index = self.dispatch_transfer_dock_data(experience_consumer_stage,
+                                                                 experience_columns,
+                                                                 experience_count,
+                                                                 self.megatron_config.tensor_model_parallel_size,
+                                                                 self.megatron_config.context_parallel_size,
+                                                                 self.megatron_config.context_parallel_algo,
+                                                                 indexes=sorted_indexes.pop(
+                                                                     0) if self.rl_config.guarantee_order else None,
+                                                                 get_n_samples=False)
+            else:
+                nxt_batch_data, nxt_index = None, None
+
             if not start_time_defined:
                 start_time = time.time()
                 start_time_defined = True
             if batch_data and index:
-                metrics = self.actor_hybrid.update_actor(batch_data, kl_ctrl)
+                with torch_npu.npu.stream(compute_stream):
+                    metrics = self.actor_hybrid.update_actor(batch_data, kl_ctrl)
+                compute_stream.wait_stream(dispatch_stream)
+                compute_stream.synchronize()
+
+                self.empty_cache()
 
                 self.args.consumed_train_samples += self.megatron_config.global_batch_size // self.rl_config.n_samples_per_prompt
                 self.num_floating_point_operations_so_far += num_floating_point_operations(self.args,
@@ -243,8 +269,9 @@ class ActorHybridWorkerBase(BaseWorker):
         MsProbe.debugger_start(self.inference_model.model, tag='actor_generate_sequences')
         
         start_time_defined = False
-        while self.all_consumed(experience_consumer_stage, sorted_indexes, use_vllm=True) > 0:
-            batch_data, index = self.dispatch_transfer_dock_data(
+        dispatch_stream = torch_npu.npu.Stream()
+        compute_stream = torch_npu.npu.default_stream()
+        nxt_batch_data, nxt_index = self.dispatch_transfer_dock_data(
                 experience_consumer_stage,
                 experience_columns,
                 experience_count,
@@ -254,6 +281,27 @@ class ActorHybridWorkerBase(BaseWorker):
                 indexes=sorted_indexes.pop(0) if self.rl_config.guarantee_order else None,
                 use_vllm=True
             )
+        while self.all_consumed(experience_consumer_stage, sorted_indexes, use_vllm=True) > 0 or nxt_batch_data:
+            batch_data, index = nxt_batch_data, nxt_index
+            if sorted_indexes and self.rl_config.guarantee_order:
+                next_batch = sorted_indexes.pop(0)
+            else:
+                next_batch = None
+            if self.all_consumed(experience_consumer_stage, sorted_indexes) > 0 or next_batch:
+                with torch_npu.npu.stream(dispatch_stream):
+                    nxt_batch_data, nxt_index = self.dispatch_transfer_dock_data(
+                            experience_consumer_stage,
+                            experience_columns,
+                            experience_count,
+                            tp_size=self.megatron_config.tensor_model_parallel_size,
+                            cp_size=self.megatron_config.context_parallel_size,
+                            cp_algo=self.megatron_config.context_parallel_algo,
+                            indexes=sorted_indexes.pop(0) if self.rl_config.guarantee_order else None,
+                            use_vllm=True
+                        )
+            else:
+                nxt_batch_data, nxt_index = None, None
+
             if not start_time_defined:
                 start_time = time.time()
                 start_time_defined = True
@@ -265,7 +313,11 @@ class ActorHybridWorkerBase(BaseWorker):
                 prompts = truncate_rows(prompts_data, prompt_length_data)
                 prompts_list = [prompt.numpy().tolist() for prompt in prompts]
 
-                responses_pad_right = self.actor_hybrid.generate_sequences(copy.deepcopy(prompts_list))
+                with torch_npu.npu.stream(compute_stream):
+                    responses_pad_right = self.actor_hybrid.generate_sequences(copy.deepcopy(prompts_list))
+                compute_stream.wait_stream(dispatch_stream)
+                compute_stream.synchronize()
+
                 responses = remove_padding_and_split_to_list(responses_pad_right, self.tokenizer.eod, pad_token_id)
 
                 responses_length = [torch.tensor([len(response)]) for response in responses]
@@ -325,8 +377,9 @@ class ActorHybridWorkerBase(BaseWorker):
                                                          profiler_iteration=self.prof_iteration)
         MsProbe.debugger_start(self.model[0], tag='actor_compute_log_prob')
         start_time_defined = False
-        while self.all_consumed(experience_consumer_stage, sorted_indexes) > 0:
-            batch_data, index = self.dispatch_transfer_dock_data(experience_consumer_stage,
+        dispatch_stream = torch_npu.npu.Stream()
+        compute_stream = torch_npu.npu.default_stream()
+        nxt_batch_data, nxt_index = self.dispatch_transfer_dock_data(experience_consumer_stage,
                                                                  experience_columns,
                                                                  experience_count,
                                                                  tp_size=self.megatron_config.tensor_model_parallel_size,
@@ -335,11 +388,35 @@ class ActorHybridWorkerBase(BaseWorker):
                                                                  indexes=sorted_indexes.pop(
                                                                      0) if self.rl_config.guarantee_order else None,
                                                                  get_n_samples=False)
+        while self.all_consumed(experience_consumer_stage, sorted_indexes) > 0 or nxt_batch_data:
+            batch_data, index = nxt_batch_data, nxt_index
+            if sorted_indexes and self.rl_config.guarantee_order:
+                next_batch = sorted_indexes.pop(0)
+            else:
+                next_batch = None
+            if self.all_consumed(experience_consumer_stage, sorted_indexes) > 0 or next_batch:
+                with torch_npu.npu.stream(dispatch_stream):
+                    nxt_batch_data, nxt_index = self.dispatch_transfer_dock_data(experience_consumer_stage,
+                                                                 experience_columns,
+                                                                 experience_count,
+                                                                 tp_size=self.megatron_config.tensor_model_parallel_size,
+                                                                 cp_size=self.megatron_config.context_parallel_size,
+                                                                 cp_algo=self.megatron_config.context_parallel_algo,
+                                                                 indexes=sorted_indexes.pop(
+                                                                     0) if self.rl_config.guarantee_order else None,
+                                                                 get_n_samples=False)
+            else:
+                nxt_batch_data, nxt_index = None, None
+
             if not start_time_defined:
                 start_time = time.time()
                 start_time_defined = True
             if batch_data and index:
-                output, batch = self.actor_hybrid.compute_log_prob(batch_data)
+                with torch_npu.npu.stream(compute_stream):
+                    output, batch = self.actor_hybrid.compute_log_prob(batch_data)
+                compute_stream.wait_stream(dispatch_stream)
+                compute_stream.synchronize()
+                
                 if self.parallel_state.is_pipeline_last_stage(ignore_virtual=True):
                     # only on last rank. It should be on every tp rank
                     log_probs = torch.cat(output, dim=0)  # (bs, seq_size)
