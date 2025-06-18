@@ -37,7 +37,7 @@ from mindspeed_rl.utils.compute import set_parallel_state, set_vocab_parallel
 from mindspeed_rl.utils.utils import get_current_dp_range_indexes
 from mindspeed_rl.trainer.utils.transfer_dock import pack_experience_columns, unpack_pad_experience
 from mindspeed_rl.trainer.utils.mm_transfer_dock import unpack_mm_experience
-from mindspeed_rl.utils.utils import mstx_timer_decorator
+from mindspeed_rl.utils.utils import mstx_timer_decorator, is_multimodal
 
 logger = Loggers("base_worker")
 
@@ -258,7 +258,7 @@ class BaseWorker(BaseRayWorker, ABC):
                                     use_vllm=False, indexes=None,
                                     get_n_samples=True):
         pad_id = self.tokenizer.pad if self.tokenizer.pad else self.tokenizer.eod
-        if self.mm_td is not None:
+        if is_multimodal():
             mm_columns = ray.get(self.mm_td.get_columns.remote(experience_consumer_stage))
         else:
             mm_columns = []
@@ -284,7 +284,7 @@ class BaseWorker(BaseRayWorker, ABC):
                                                                       get_n_samples=get_n_samples))  # cpu数据
             if not index:  # 判断是否取出数据，未取出数据为-1
                 index = [-1] * experience_count
-            elif self.mm_td is not None:
+            elif is_multimodal():
                 batch_mm_data = ray.get(self.mm_td.get_experience.remote(mm_columns, index, get_n_samples))
 
             index = torch.tensor(index + ([-1] * (experience_count - len(index)))).cuda()
@@ -435,11 +435,11 @@ class BaseWorker(BaseRayWorker, ABC):
 
             index_without_pad = index.cpu().numpy().tolist()[:batch_data_shape[0]]
 
-        if not mm_columns:
+        if len(mm_columns) > 0:
             batch_mm_data = self.get_batch_mm_data(batch_mm_data, mm_columns, rank_flg, use_vllm)
 
         if batch_data:
-            if self.mm_td is not None:
+            if is_multimodal():
                 padded_batch_data = unpack_pad_experience(batch_data, batch_data_length, pad_id, 1)
                 batch_mm_data = unpack_mm_experience(batch_mm_data)
                 padded_batch_data.update(batch_mm_data)
