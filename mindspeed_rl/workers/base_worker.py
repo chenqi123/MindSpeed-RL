@@ -36,7 +36,7 @@ from mindspeed_rl.trainer.utils.parallel_state import (
 from mindspeed_rl.utils.compute import set_parallel_state, set_vocab_parallel
 from mindspeed_rl.utils.utils import get_current_dp_range_indexes
 from mindspeed_rl.trainer.utils.transfer_dock import pack_experience_columns, unpack_pad_experience, unpack_mm_experience
-from mindspeed_rl.utils.utils import mstx_timer_decorator, is_multimodal
+from mindspeed_rl.utils.utils import mstx_timer_decorator
 
 logger = Loggers("base_worker")
 
@@ -257,7 +257,10 @@ class BaseWorker(BaseRayWorker, ABC):
                                     use_vllm=False, indexes=None,
                                     get_n_samples=True):
         pad_id = self.tokenizer.pad if self.tokenizer.pad else self.tokenizer.eod
-        mm_columns = ray.get(self.mm_td.get_columns.remote(experience_consumer_stage))
+        if self.mm_td is not None:
+            mm_columns = ray.get(self.mm_td.get_columns.remote(experience_consumer_stage))
+        else:
+            mm_columns = []
 
         batch_data = {}
         batch_data_length = {}
@@ -280,7 +283,7 @@ class BaseWorker(BaseRayWorker, ABC):
                                                                       get_n_samples=get_n_samples))  # cpu数据
             if not index:  # 判断是否取出数据，未取出数据为-1
                 index = [-1] * experience_count
-            else:
+            elif self.mm_td is not None:
                 batch_mm_data = ray.get(self.mm_td.get_experience.remote(mm_columns, index, get_n_samples))
 
             index = torch.tensor(index + ([-1] * (experience_count - len(index)))).cuda()
@@ -332,8 +335,9 @@ class BaseWorker(BaseRayWorker, ABC):
                 batch_data_shape = torch.empty(2, device=torch.cuda.current_device(), dtype=torch.int64)  # 最多支持二维张量
                 batch_data_dtype = torch.empty(1, device=torch.cuda.current_device(), dtype=torch.int64)
                 batch_data_length_shape = torch.empty(1, device=torch.cuda.current_device(), dtype=torch.int64)
+                batch_data_ndim = torch.empty(1, device=torch.cuda.current_device(), dtype=torch.int64)
 
-            # 传输tensor数据形状和类型
+            # TP domain sync
             torch.distributed.broadcast(
                 batch_data_shape, get_tensor_model_parallel_src_rank(self.parallel_state, use_vllm),
                 group=get_tensor_model_parallel_group(self.parallel_state, use_vllm)
@@ -342,6 +346,29 @@ class BaseWorker(BaseRayWorker, ABC):
                 batch_data_dtype, get_tensor_model_parallel_src_rank(self.parallel_state, use_vllm),
                 group=get_tensor_model_parallel_group(self.parallel_state, use_vllm)
             )
+            torch.distributed.broadcast(batch_data_length_shape, get_tensor_model_parallel_src_rank(self.parallel_state, use_vllm),
+                                        group=get_tensor_model_parallel_group(self.parallel_state, use_vllm))
+            torch.distributed.broadcast(
+                batch_data_ndim, get_tensor_model_parallel_src_rank(self.parallel_state, use_vllm),
+                group=get_tensor_model_parallel_group(self.parallel_state, use_vllm)
+            )
+            # CP domain sync
+            if not use_vllm:
+                torch.distributed.broadcast(
+                    batch_data_shape, get_context_parallel_src_rank(self.parallel_state, use_vllm),
+                    group=get_context_parallel_group(self.parallel_state, use_vllm)
+                )
+                torch.distributed.broadcast(
+                    batch_data_dtype, get_context_parallel_src_rank(self.parallel_state, use_vllm),
+                    group=get_context_parallel_group(self.parallel_state, use_vllm)
+                )
+                torch.distributed.broadcast(batch_data_length_shape, get_context_parallel_src_rank(self.parallel_state, use_vllm),
+                                            group=get_context_parallel_group(self.parallel_state, use_vllm))
+                torch.distributed.broadcast(
+                    batch_data_ndim, get_context_parallel_src_rank(self.parallel_state, use_vllm),
+                    group=get_context_parallel_group(self.parallel_state, use_vllm)
+                )
+            # PP domain sync
             torch.distributed.broadcast(
                 batch_data_shape, get_pipeline_model_parallel_src_rank(self.parallel_state, use_vllm),
                 group=get_pipeline_model_parallel_group(self.parallel_state, use_vllm)
@@ -350,39 +377,74 @@ class BaseWorker(BaseRayWorker, ABC):
                 batch_data_dtype, get_pipeline_model_parallel_src_rank(self.parallel_state, use_vllm),
                 group=get_pipeline_model_parallel_group(self.parallel_state, use_vllm)
             )
-
-            if get_tensor_model_parallel_rank(self.parallel_state, use_vllm) != 0 or \
-                    get_pipeline_model_parallel_rank(self.parallel_state, use_vllm) != 0:
-                if batch_data_dtype == 1:
-                    batch_mm_data[key] = torch.empty(batch_data_shape[0], batch_data_shape[1],
-                                                device=torch.cuda.current_device(),
-                                                dtype=torch.int64)
-                elif batch_data_dtype == 2:
-                    batch_mm_data[key] = torch.empty(batch_data_shape[0], batch_data_shape[1],
-                                                device=torch.cuda.current_device(),
-                                                dtype=torch.bfloat16)
-                else:
-                    batch_mm_data[key] = torch.empty(batch_data_shape[0], batch_data_shape[1],
-                                                device=torch.cuda.current_device(),
-                                                dtype=torch.float32)
-
-            # 传输tensor数据
+            torch.distributed.broadcast(batch_data_length_shape, get_pipeline_model_parallel_src_rank(self.parallel_state, use_vllm),
+                                        group=get_pipeline_model_parallel_group(self.parallel_state, use_vllm))
             torch.distributed.broadcast(
-                batch_mm_data[key].cuda(), get_tensor_model_parallel_src_rank(self.parallel_state, use_vllm),
-                group=get_tensor_model_parallel_group(self.parallel_state, use_vllm)
-            )
-            torch.distributed.broadcast(
-                batch_mm_data[key].cuda(), get_pipeline_model_parallel_src_rank(self.parallel_state, use_vllm),
+                batch_data_ndim, get_pipeline_model_parallel_src_rank(self.parallel_state, use_vllm),
                 group=get_pipeline_model_parallel_group(self.parallel_state, use_vllm)
             )
 
+            if not rank_flg:
+                if batch_data_ndim == 1: # 一维张量处理
+                    if batch_data_dtype == 1:
+                        batch_data[key] = torch.empty(batch_data_shape[0],   # batch_data_shape[1],
+                                                    device=torch.cuda.current_device(),
+                                                    dtype=torch.int32)
+                    else:
+                        batch_data[key] = torch.empty(batch_data_shape[0],   # batch_data_shape[1],
+                                                    device=torch.cuda.current_device(),
+                                                    dtype=torch.float32)
+                else: # 二维张量处理
+                    if batch_data_dtype == 1:
+                        batch_data[key] = torch.empty(batch_data_shape[0], batch_data_shape[1],
+                                                    device=torch.cuda.current_device(),
+                                                    dtype=torch.int32)
+                    else:
+                        batch_data[key] = torch.empty(batch_data_shape[0], batch_data_shape[1],
+                                                    device=torch.cuda.current_device(),
+                                                    dtype=torch.float32)
+                batch_data_length[key] = torch.empty(batch_data_length_shape[0], device=torch.cuda.current_device(), dtype=torch.int32)
+
+            # 传输tensor数据
+            torch.distributed.broadcast(
+                batch_data[key].cuda(), get_tensor_model_parallel_src_rank(self.parallel_state, use_vllm),
+                group=get_tensor_model_parallel_group(self.parallel_state, use_vllm)
+            )
+
+            if not use_vllm:
+                torch.distributed.broadcast(
+                    batch_data[key].cuda(), get_context_parallel_src_rank(self.parallel_state, use_vllm),
+                    group=get_context_parallel_group(self.parallel_state, use_vllm)
+                )
+
+            torch.distributed.broadcast(
+                batch_data[key].cuda(), get_pipeline_model_parallel_src_rank(self.parallel_state, use_vllm),
+                group=get_pipeline_model_parallel_group(self.parallel_state, use_vllm)
+            )
+
+            torch.distributed.broadcast(batch_data_length[key].cuda(), get_tensor_model_parallel_src_rank(self.parallel_state, use_vllm),
+                                        group=get_tensor_model_parallel_group(self.parallel_state, use_vllm))
+
+            if not use_vllm:
+                torch.distributed.broadcast(batch_data_length[key].cuda(), get_context_parallel_src_rank(self.parallel_state, use_vllm),
+                                            group=get_context_parallel_group(self.parallel_state, use_vllm))
+
+            torch.distributed.broadcast(batch_data_length[key].cuda(), get_pipeline_model_parallel_src_rank(self.parallel_state, use_vllm),
+                                        group=get_pipeline_model_parallel_group(self.parallel_state, use_vllm))
+
+            index_without_pad = index.cpu().numpy().tolist()[:batch_data_shape[0]]
+
+        if not mm_columns:
+            batch_mm_data = self.get_batch_mm_data(batch_mm_data, mm_columns, rank_flg, use_vllm)
+
         if batch_data:
-            if not is_multimodal():
-                padded_batch_data = unpack_pad_experience(batch_data, batch_data_length, pad_id, tp_size)
-            else:
+            if self.mm_td is not None:
                 padded_batch_data = unpack_pad_experience(batch_data, batch_data_length, pad_id, 1)
                 batch_mm_data = unpack_mm_experience(batch_mm_data)
                 padded_batch_data.update(batch_mm_data)
+            elif cp_algo in ['ulysses_cp_algo']:
+                padded_batch_data = unpack_pad_experience(batch_data, batch_data_length, pad_id, tp_size * cp_size)
+
             return padded_batch_data, index_without_pad
         else:
             return {}, []
@@ -422,3 +484,79 @@ class BaseWorker(BaseRayWorker, ABC):
             if get_rollout_data_parallel_rank in dp_group:
                 current_dp_rank = index
         return current_dp_rank, len(vllm_dp_groups)
+
+
+    def get_batch_mm_data(self, batch_mm_data, mm_columns, rank_flg, use_vllm):
+        for key in mm_columns:
+            if rank_flg:
+                if key not in batch_mm_data.keys():
+                    raise KeyError(f'{key} is missing!')
+                batch_data_shape = torch.tensor(
+                    batch_mm_data[key].shape, dtype=torch.int64, device=torch.cuda.current_device())
+
+                if batch_mm_data[key].dtype == torch.int64:
+                    batch_data_dtype = torch.tensor(
+                        1, dtype=torch.int64, device=torch.cuda.current_device())
+                elif batch_mm_data[key].dtype == torch.bfloat16:
+                    batch_data_dtype = torch.tensor(
+                        2, dtype=torch.int64, device=torch.cuda.current_device())
+                else:
+                    batch_data_dtype = torch.tensor(
+                        3, dtype=torch.int64, device=torch.cuda.current_device())
+            else:
+                batch_data_shape = torch.empty(2, device=torch.cuda.current_device(), dtype=torch.int64)
+                batch_data_dtype = torch.empty(1, device=torch.cuda.current_device(), dtype=torch.int64)
+
+            # TP domain sync
+            torch.distributed.broadcast(
+                batch_data_shape, get_tensor_model_parallel_src_rank(self.parallel_state, use_vllm),
+                group=get_tensor_model_parallel_group(self.parallel_state, use_vllm)
+            )
+            torch.distributed.broadcast(
+                batch_data_dtype, get_tensor_model_parallel_src_rank(self.parallel_state, use_vllm),
+                group=get_tensor_model_parallel_group(self.parallel_state, use_vllm)
+            )
+            # CP domain sync
+            if not use_vllm:
+                torch.distributed.broadcast(
+                    batch_data_shape, get_context_parallel_src_rank(self.parallel_state, use_vllm),
+                    group=get_context_parallel_group(self.parallel_state, use_vllm)
+                )
+                torch.distributed.broadcast(
+                    batch_data_dtype, get_context_parallel_src_rank(self.parallel_state, use_vllm),
+                    group=get_context_parallel_group(self.parallel_state, use_vllm)
+                )
+            # PP domain sync
+            torch.distributed.broadcast(
+                batch_data_shape, get_pipeline_model_parallel_src_rank(self.parallel_state, use_vllm),
+                group=get_pipeline_model_parallel_group(self.parallel_state, use_vllm)
+            )
+            torch.distributed.broadcast(
+                batch_data_dtype, get_pipeline_model_parallel_src_rank(self.parallel_state, use_vllm),
+                group=get_pipeline_model_parallel_group(self.parallel_state, use_vllm)
+            )
+
+            if not rank_flg:
+                if batch_data_dtype == 1:
+                    batch_mm_data[key] = torch.empty(batch_data_shape[0], batch_data_shape[1],
+                                                device=torch.cuda.current_device(),
+                                                dtype=torch.int64)
+                elif batch_data_dtype == 2:
+                    batch_mm_data[key] = torch.empty(batch_data_shape[0], batch_data_shape[1],
+                                                device=torch.cuda.current_device(),
+                                                dtype=torch.bfloat16)
+                else:
+                    batch_mm_data[key] = torch.empty(batch_data_shape[0], batch_data_shape[1],
+                                                device=torch.cuda.current_device(),
+                                                dtype=torch.float32)
+
+            # 传输tensor数据
+            torch.distributed.broadcast(
+                batch_mm_data[key].cuda(), get_tensor_model_parallel_src_rank(self.parallel_state, use_vllm),
+                group=get_tensor_model_parallel_group(self.parallel_state, use_vllm)
+            )
+            torch.distributed.broadcast(
+                batch_mm_data[key].cuda(), get_pipeline_model_parallel_src_rank(self.parallel_state, use_vllm),
+                group=get_pipeline_model_parallel_group(self.parallel_state, use_vllm)
+            )
+        return batch_mm_data
