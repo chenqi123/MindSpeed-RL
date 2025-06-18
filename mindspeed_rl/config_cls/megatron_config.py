@@ -138,6 +138,7 @@ class MegatronConfig(BaseConfig):
     dataloader_type: Single pass vs multiple pass data loader (default: None)
     enable_high_availability: Switch of the high availability feature (default: False)
     context_parallel_size: Degree of context parallelism (default: 1)
+    context_parallel_algo: Algorithm of context parallelism (default: ulysses_cp_algo)
     reset_position_ids: Reset posistion ids after end-of-document token (default: False)
     optimizer: Optimizer function (default: 'adam')
     do_sample: Enable doing sample in actor generations (default: False)
@@ -200,6 +201,10 @@ class MegatronConfig(BaseConfig):
     moe_tp_extend_ep: use tp group to extend experts parallelism instead of sharding weight tensor of experts in tp group
     moe_alltoall_overlap_comm: moe_alltoall_overlap_comm
     noop_layers:  noop layers string
+    use_ascend_coc: switch to open CoC feature (default: False)
+    coc_mode: 0=original, 1=rewrite, 2=coc default
+    coc_parallel_num: number of parallel in CoC features (default: 1)
+    coc_fused_kernel: switch to use fused kernel in CoC (default: False)
     mm_model: config for multimodal models
     '''
 
@@ -327,6 +332,7 @@ class MegatronConfig(BaseConfig):
         self.dataloader_type = None
         self.enable_high_availability = False
         self.context_parallel_size = 1
+        self.context_parallel_algo = "ulysses_cp_algo"
         self.reset_position_ids = False
         self.optimizer = 'adam'
         self.do_sample = False
@@ -364,6 +370,11 @@ class MegatronConfig(BaseConfig):
         self.swap_attention = False
         self.ai_framework = None
         self.noop_layers = None
+
+        self.use_ascend_coc = False
+        self.coc_mode = -1
+        self.coc_parallel_num = 1
+        self.coc_fused_kernel = False
 
         # used for multimodal models
         self.mm_model = None

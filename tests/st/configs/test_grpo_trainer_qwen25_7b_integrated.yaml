@@ -14,6 +14,9 @@ megatron_training:
   no_gradient_accumulation_fusion: true
   use_fused_swiglu: true
   use_fused_rotary_pos_emb: true
+  use_ascend_coc: True
+  coc_fused_kernel: True
+  coc_parallel_num: 2
   bf16: true
   use_distributed_optimizer: true
   tokenizer_type: PretrainedFromHF
@@ -56,6 +59,8 @@ actor_config:
 rl_config:
   use_integrated_worker: true
   blocking: true
+  use_dynamic_bsz: true
+  max_packing_token_size: 8192
   actor_forward_micro_batch_size: 8
   ref_forward_micro_batch_size: 8
   use_remove_padding: true

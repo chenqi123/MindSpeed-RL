@@ -48,7 +48,7 @@ def masked_mean(values, mask, axis=None, epsilon=1e-8):
         The mean of the data after applying the mask
     """
 
-    return (values * mask).sum(axis=axis) / mask.sum(axis=axis) + epsilon
+    return (values * mask).sum(axis=axis) / (mask.sum(axis=axis) + epsilon)
 
 
 def masked_var(values, mask, unbiased=True):

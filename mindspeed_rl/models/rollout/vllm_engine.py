@@ -37,8 +37,7 @@ from mindspeed_rl.models.rollout.vllm_adapter.megatron_weight_loaders import (
     update_megatron_weight_loader,
     InferParallelConfig
 )
-from mindspeed_rl.utils import get_tokenizer
-from mindspeed_rl.utils.utils import is_multimodal
+from mindspeed_rl.utils import get_tokenizer, is_multimodal
 
 
 logger = Loggers("vllm_engine")
@@ -181,11 +180,12 @@ class VLLMInferEngine(BaseInferEngine):
             gpu_memory_utilization=gpu_memory_utilization,
             max_num_seqs=max_num_seqs,
             max_model_len=max_model_len,
+            seed=self.sampling_params.seed,
             additional_config={
                 'expert_tensor_parallel_size': infer_expert_tensor_parallel_size,
                 'enable_graph_mode': int(os.environ.get('VLLM_ENABLE_GRAPH_MODE', '0')),
                 'ascend_scheduler_config': {},
-            } if not is_multimodal() else None
+            }
         )
 
         self.model = self.llm.llm_engine.model_executor.driver_worker.worker.model_runner.get_model()
@@ -279,6 +279,7 @@ class VLLMInferEngine(BaseInferEngine):
                 if hasattr(attn_impl, "key_cache"):
                     attn_impl.key_cache = None
                     attn_impl.value_cache = None
+        # 多模态kv cache
         elif hasattr(self.model, 'language_model') and hasattr(self.model.language_model.model.layers[0].self_attn, "attn"):
             for i in range(self.model.language_model.model.start_layer, self.model.language_model.model.end_layer):
                 attn_impl = self.model.language_model.model.layers[i].self_attn.attn.impl

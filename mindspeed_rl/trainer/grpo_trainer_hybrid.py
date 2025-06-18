@@ -12,12 +12,12 @@ from mindspeed_rl.utils.tokenizer import BaseTokenizer
 from mindspeed_rl.workers.rule_reward import RuleReward
 from mindspeed_rl.trainer.base import RayBaseTrainer
 from mindspeed_rl.config_cls.mindstudio_config import ProfilerConfig
-from mindspeed_rl.trainer.utils.transfer_dock import GRPOTransferDock, MMGRPOTransferDock
+from mindspeed_rl.trainer.utils import GRPOTransferDock, MMGRPOTransferDock
 from mindspeed_rl.trainer.utils.compute_utils import compute_advantage, compute_grpo_data_metrics
 from mindspeed_rl.workers.scheduler.launcher import RayActorGroup
 from mindspeed_rl.utils.loggers import Loggers
 from mindspeed_rl.utils.metrics import Metric
-from mindspeed_rl.utils.utils import metrics_post_processing, compute_tps, compute_vllm_throughput, metrics_sort, is_multimodal
+from mindspeed_rl.utils.utils import metrics_post_processing, compute_tps, metrics_sort, is_multimodal
 
 
 class RayGRPOTrainer(RayBaseTrainer):
@@ -133,12 +133,11 @@ class RayGRPOTrainer(RayBaseTrainer):
 
         while iteration < self.train_iters:
             ray.get(self.transfer_dock.clear.remote())
-            if is_multimodal():
-                ray.get(self.mm_transfer_dock.clear.remote())
 
             batch = next(data_iters)
             ray.get(self.transfer_dock.put_prompts_experience.remote(batch, self.dataset_additional_keys))
             if is_multimodal():
+                ray.get(self.mm_transfer_dock.clear.remote())
                 ray.get(self.mm_transfer_dock.put_experience.remote(batch, indexes=[i for i in range(len(batch['prompts']) * self.n_samples_per_prompt)]))
 
             with Timer(name='iteration', logger=None) as all_timer:
@@ -184,11 +183,13 @@ class RayGRPOTrainer(RayBaseTrainer):
             metrics_result = metrics_post_processing(metrics_result)
             metrics_result = metrics_sort(metrics_result, all_timer.last)
             tps = compute_tps(self.kwargs, grpo_data_metrics, self.global_batch_size, self.n_samples_per_prompt, all_timer.last)
-            vllm_throughput = compute_vllm_throughput(self.kwargs, grpo_data_metrics, self.global_batch_size, self.n_samples_per_prompt, metrics_result["timing/rollout"])
+            update_tps = compute_tps(self.kwargs, grpo_data_metrics, self.global_batch_size, self.n_samples_per_prompt, metrics_result["timing/update"])
+            vllm_tps = compute_tps(self.kwargs, grpo_data_metrics, self.global_batch_size, self.n_samples_per_prompt, metrics_result["timing/rollout"])
             metrics.update(value=metrics_result)
             metrics.update(value=grpo_data_metrics)
-            metrics.update("tokens/p/s", tps)
-            metrics.update("vllm_throughput", vllm_throughput)
+            metrics.update("e2e_tps", tps)
+            metrics.update("update_tps", update_tps)
+            metrics.update("vllm_tps", vllm_tps)
             iteration += 1
             logger.info(metrics.metric, iteration, self.train_iters)
             if self.tensorboard is not None:
@@ -196,7 +197,7 @@ class RayGRPOTrainer(RayBaseTrainer):
                     self.tensorboard.add_scalar(f"train/{k}", v, iteration)
             if self.wandb is not None:
                 self.wandb.log_metrics(metrics.metric, iteration)
-            if iteration % self.save_interval == 0:
+            if iteration % self.save_interval == 0 or iteration == self.train_iters:
                 self.save_checkpoint(iteration)
 
         logger.info('after grpo training is done')
