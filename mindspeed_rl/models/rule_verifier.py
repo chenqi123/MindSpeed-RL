@@ -170,7 +170,7 @@ def base_acc_worker(sequence, answer, timeout=False):
     format_correct = _validate_response_structure(sequence)
     ext_answer = extract_answer(pred_str=sequence, data_name="math")
     box_match = 0.0
-    if math_equal(prediction=ext_answer, reference=answer, timeout=False):
+    if math_equal(prediction=ext_answer, reference=answer, timeout=False) and format_correct:
         box_match = 1.0
     return box_match
 
@@ -185,30 +185,24 @@ def base_acc_subprocess(prediction, reference, timeout_seconds=1):
     except Exception as e:
         return 0.0
 
-def new_format_and_acc(sequence, answer):
-    pattern = re.compile(r"<think>.*</think>.*<answer>.*\\boxed\{.*\}.*</answer>", re.DOTALL)
-    format_match = re.fullmatch(pattern, sequence)
-
-    extract_output = extract_boxed_content(sequence)
-    if grade_answer(extract_output, answer) and format_match:
-        return 1.0
-    else:
-        return 0.0
 
 def base_model_accuracy_reward(sequences, answers, *args, **kwargs):
     scores = []
     for sequence, answer in zip(sequences, answers):
-        box_match = new_format_and_acc(sequence, answer)
+        box_match = base_acc_subprocess(sequence, answer)
         scores.append(box_match)
 
     return scores
+
 
 def ppo_accuracy_reward(sequences, answers, *args, **kwargs):
     scores = []
     for sequence, answer in zip(sequences, answers):
         box_match = math_acc_reward(sequence, answer)
         scores.append(box_match)
+
     return scores
+
 
 def acc_worker(sequence, answer, timeout=False):
     model_output = re.sub(r'^.*?<\|im_start\|>assistant', '<|im_start|>assistant', sequence, flags=re.DOTALL,

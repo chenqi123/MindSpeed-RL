@@ -81,6 +81,7 @@ class CriticWorkerBase(BaseWorker):
             forward_backward_func=self.forward_backward_func,
             micro_batch_size=self.megatron_config.micro_batch_size
         )
+        self.empty_cache()
 
     def init_transfer_dock(self, td):
         self.td = td
