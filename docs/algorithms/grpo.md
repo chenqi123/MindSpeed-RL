@@ -47,49 +47,18 @@ bash examples/data/preprocess_data.sh deepscaler
 权重文件可以从 Huggingface 网站上获取，可以根据模型的使用场景灵活选择，在这里以
 [Qwen2.5-7B](https://huggingface.co/Qwen/Qwen2.5-7B)  为参考。
 ### hf 转 mcore
-在训练前，需要将 Hugging Face 权重转换成Mcore格式。
-
-注：这里会调用到 mindspeed_llm 仓，进行权重转换时注意按照安装手册中的环境准备步骤，将 mindspeed_llm 放入 MindSpeed-RL 目录下。
-
-脚本启动命令可以用bash启动，可根据真实情况配置脚本，[示例脚本](../../examples/ckpt/ckpt_convert_qwen25_hf2mcore.sh)启动命令和配置参数如下：
-```bash
-# 路径按照真实情况配置
-bash examples/ckpt/ckpt_convert_qwen25_hf2mcore.sh
-```
-配置参数介绍
-* `use-mcore-models`：启用 MCore 模型；
-* `model-type`：指定模型类型，如 GPT;
-* `load-model-type`：指定加载模型的类型，如 hf（Hugging Face）;
-* `save-model-type`：指定保存模型的类型，如 mg;
-* `target-tensor-parallel-size`：设置目标张量并行大小；
-* `target-pipeline-parallel-size`：设置目标流水线并行大小；
-* `add-qkv-bias`：是否进行 QKV 偏置；
-* `load-dir`：加载 Hugging Face 权重的路径；
-* `save-dir`：保存转换后权重的路径；
-* `tokenizer-model`：分词器模型文件的路径；
-* `model-type-hf`：指定 Hugging Face 模型类型，如 llama2;
-* `params-dtype`：指定参数的数据类型，如 bf16。(当前算法模型只支持 bf16 )
+在训练前，需要将 Hugging Face 权重转换成 Mcore 格式，具体权重转换方式可见[安装指南](../install_guide.md)中对应 commit id 的 [MindSpeed-LLM](https://gitee.com/ascend/MindSpeed-LLM) 权重转换部分 。
 
 ### mcore 转 hf（可选）
-训练结束后，如果需要将生成的mcore格式权重转换回 Hugging Face 格式，可以参照以下[示例脚本](../../examples/ckpt/ckpt_convert_qwen25_mcore2hf.sh)命令及脚本参数：
-
-```bash
-# 路径按照真实情况配置
-bash examples/ckpt/ckpt_convert_qwen25_mcore2hf.sh
-```
-配置参数介绍
-
-这里的参数与上文一致，注意以下几个事项即可：
-1. 权重转换转回 Hugging Face 格式时，tp 和 pp 配置需配置为1；
-2. load-model-type 参数配置为 mg，save-model-type 参数配置为 hf ;
-3. save-dir 路径需要填入原始 HF 模型路径，新权重会存于 HF 原始权重文件下的 mg2hg 目录下，如/qwen2.5_7b_hf/mg2hg/
+训练结束后，如果需要将生成的 Mcore 格式权重转换回 Hugging Face 格式,具体权重转换方式可见[安装指南](../install_guide.md)中对应 commit id 的 [MindSpeed-LLM](https://gitee.com/ascend/MindSpeed-LLM) 权重转换部分 。
 
 ## 启动训练
 
 以 Qwen25 7B 模型为例,在启动训练之前，需要修改[ 启动脚本 ](../../examples/grpo/grpo_trainer_qwen25_7b.sh)的配置：
-1. 修改 DEFAULT_YAML 为指定的 yaml，目前已支持的配置文件放置在 configs / 文件夹下，具体参数说明可见 [配置文件参数介绍](../features/grpo_yaml.md)；
-2. 根据使用机器的情况，修改 NNODES 、NPUS_PER_NODE 配置， 例如单机 A3 可设置 NNODES 为 1 、NPUS_PER_NODE 为16；
-3. 如果是单机，需要保证 MASTER_ADDR 与 CURRENT_IP 一致，如果为多机，需要保证各个机器的 MASTER_ADDR 一致，CURRENT_IP 为各个节点的 IP；
+1. 根据实际安装路径设置 jemalloc 环境变量，用于更好管理内存，避免长跑过程中内存 OOM ，例如：export LD_PRELOAD=/usr/local/lib/libjemalloc.so.2 
+2. 修改 DEFAULT_YAML 为指定的 yaml，目前已支持的配置文件放置在 configs / 文件夹下，具体参数说明可见 [配置文件参数介绍](../features/grpo_yaml.md)；
+3. 根据使用机器的情况，修改 NNODES 、NPUS_PER_NODE 配置， 例如单机 A3 可设置 NNODES 为 1 、NPUS_PER_NODE 为16；
+4. 如果是单机，需要保证 MASTER_ADDR 与 CURRENT_IP 一致，如果为多机，需要保证各个机器的 MASTER_ADDR 一致，CURRENT_IP 为各个节点的 IP（ 需要注意的是MASTER_ADDR 与 CURRENT_IP 不能设置为 localhost ）；
 ```bash
 #上述注意点修改完毕后，可启动脚本开启训练
 bash examples/grpo/grpo_trainer_qwen25_7b.sh
@@ -112,3 +81,84 @@ rl_config:
       ref_model_load_path: ./Qwen2.5-7B-tp4 <------- 断点续训时，应在 ref_model_load_path 中配置原始模型权重路径，供 reference model 加载
   ```
 
+## 日志打点指标说明
+
+**时间相关指标说明**
+
+| 指标                                 | 说明                                                     |
+| ------------------------------------ | -------------------------------------------------------- |
+| `timing/all`                         | 一次迭代总时间                                           |
+| `timing/update`                      | 一次迭代中actor model进行update耗时                      |
+| `timing/rollout`                     | 一次迭代中actor model进行rollout耗时                     |
+| `timing/old_log_p`                   | 一次迭代中actor model计算log p耗时                       |
+| `timing/reference_model`             | 一次迭代中reference model计算log p耗时                   |
+| `timing/resharding_to_train`         | 权重转到训练mode耗时                                     |
+| `timing/resharding_to_infer`         | 权重转到推理mode耗时                                     |
+| `timing/adv`                         | 计算advantages耗时                                       |
+| `timing/non_overlap_reference_model` | reference model计算log_p耗时的未被掩盖时间               |
+| `timing/non_overlap_rule_reward`     | rule_reward耗时的未被掩盖时间                            |
+| `timing/non_overlap_reward_model`    | reward_model耗时的未被掩盖时间                           |
+| `timing/non_overlap_adv`             | advantages计算耗时的未被掩盖时间                         |
+| `timing/rule_reward`                 | rule reward打分耗时                                      |
+| `timing/reward_model`                | reward model打分耗时                                     |
+| `timing/ref_onload`                  | reference model计算logp过程中，onload耗时                |
+| `timing/ref_offload`                 | reference model计算logp过程中，offload耗时               |
+
+* 全共卡方案下总时间计算方式
+
+`timing/all` >= `timing/rollout` +`timing/old_log_p` + `timing/update`  +  `timing/reference` + `timing/reshard_to_train` + `timing/reshard_to_infer`  + `max(timing/non_overlap_rule_reward, timing/non_overlap_reference_model)`
+
+
+**其他指标**
+
+| 指标                                    | 说明                                                         |
+| --------------------------------------- | ------------------------------------------------------------ |
+| `actor/entropy`                         | 策略熵，表示策略的随机性或探索能力                           |
+| `actor/kl_loss`                         | kl散度，衡量当前策略与参考策略（如旧策略或参考模型）之间的偏离程度 |
+| `actor/pg_loss`                         | pg_loss，基于优势函数的策略梯度目标函数值，表示当前策略对提升奖励的学习能力。 |
+| `actor/pg_clipfrac`                     | GRPO中裁剪机制生效的比例，反映了策略更新幅度的稳定性         |
+| `actor/ppo_kl`                          | PPO算法的实际 KL 散度                                        |
+| `grad_norm`                             | 梯度范数，表示当前反向传播中参数梯度的整体幅度               |
+| `grpo/{verifier_function}_rewards/mean` | 规则奖励打分的平均总奖励值                                   |
+| `grpo/lr`                               | 学习率，优化器当前使用的学习率                               |
+| `grpo/score/mean`                       | 开启奖励模型时的reward均值                                   |
+| `grpo/score/max`                        | 奖励模型及规则奖励对同一个样本的reward最大值                 |
+| `grpo/score/min `                       | 奖励模型及规则奖励对同一个样本的reward最小值                 |
+| `grpo/rewards/mean`                     | 规则奖励的reward均值；奖励模型对样本的reward经过归一化后的均值 |
+| `grpo/rewards/max`                      | 规则奖励的reward最大值；奖励模型对样本的reward经过归一化后的最大值 |
+| `grpo/rewards/min`                      | 规则奖励的reward最小值；奖励模型对样本的reward经过归一化后的最小值 |
+| `response_length/mean`                  | 平均生成长度，模型生成回复（response）的平均 token 数        |
+| `response_length/min`                   | 最短生成长度，当前 batch 中生成最短的 response 长度          |
+| `response_length/max`                   | 最长生成长度，当前 batch 中生成最长的 response 长度          |
+| `prompt_length/mean`                    | 平均输入长度，输入 prompt 的平均长度                         |
+| `prompt_length/max`                     | 最长输入长度，当前 batch 中最长的 prompt长度                 |
+| `prompt_length/min`                     | 最短输入长度，当前 batch 中最长的 prompt长度                 |
+| `e2e_tps`                               | 端到端的tokens/p/s指标                                       |
+| `update_tps`                            | 训练的tokens/p/s指标                                         |
+| `vllm_tps`                              | 推理的tokens/p/s指标                                         |
+
+* e2e_tps计算方式
+
+$$
+(\text{response_length_mean} + \text{prompt_length_mean}) \times \text{global_batch_size} \times \text{n_samples_per_prompt} / \text{world_size} \ / \text{time_all}
+$$
+
+* update_tps计算方式
+
+$$
+(\text{response_length_mean} + \text{prompt_length_mean}) \times \text{global_batch_size} \times \text{n_samples_per_prompt} / \text{world_size} \ / \text{time_update}
+$$
+
+* vllm_tps计算方式
+
+$$
+(\text{response_length_mean} + \text{prompt_length_mean}) \times \text{global_batch_size} \times \text{n_samples_per_prompt} / \text{world_size} \ / \text{time_rollout}
+$$
+## 性能数据
+| 模型         | 机器型号 | GBS | n_samples | max_prompt_length | max_tokens | 端到端 tps | 
+|------------|------|-----|-----------|-------------------|------------|---------| 
+| Qwen25-7B | Atlas A3   | 32  | 8 | 2048              | 2048       | 345     | 
+| Qwen25-32B | Atlas A3   | 64  | 16 | 1024              | 2048       | 320     | 
+| Qwen25-32B | Atlas A2   | 64  | 16  | 1024              | 2048       | 100     |
+
+注：模型 token/p/s 性能数据会打印在日志中, 当前计算公式下，A3单卡性能需要将日志打印的token/p/s性能指数*2。
