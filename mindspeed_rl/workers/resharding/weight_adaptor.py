@@ -310,7 +310,7 @@ class Qwen3MvWeightAdaptor(MegatronVLLMWeightAdaptor):
             ("mlp.linear_fc2", "mlp.down_proj"),
             ("decoder.final_layernorm", "model.norm"),
             ("output_layer", "lm_head"),
-            ("self_attention.q_layernorm", "self_attn.q_norm")
+            ("self_attention.q_layernorm", "self_attn.q_norm"),
             ("self_attention.k_layernorm", "self_attn.k_norm")
         ]
 
