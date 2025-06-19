@@ -274,3 +274,5 @@ class RayPPOTrainer(RayBaseTrainer):
 
     def save_checkpoint(self, iteration: int):
         self.actor_worker.save_checkpoint(iteration)
+        if self.critic_worker is not None:
+            self.critic_worker.save_checkpoint(iteration)
