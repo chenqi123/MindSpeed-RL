@@ -398,7 +398,12 @@ class MsProbe:
         if not cls.need_debugger_start(tag):
             return
         cls.debugger.stop()
-        cls.debugger.service.reset_status()
+        if hasattr(cls.debugger.service, 'reset_status'):
+            cls.debugger.service.reset_status()
+        elif hasattr(cls.debugger.service, '_reset_status'):
+            cls.debugger.service._reset_status()
+        else:
+            raise ValueError("cannot reset status. please check your msprobe version")
 
     @classmethod
     def step(cls):

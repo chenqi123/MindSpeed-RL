@@ -19,6 +19,7 @@ from mindspeed_rl.config_cls.validate_config import validate_rl_args
 from mindspeed_rl.utils import get_tokenizer
 from mindspeed_rl.datasets.build_dataset import build_train_valid_test_datasets
 from mindspeed_rl.utils import seed_all
+from mindspeed_rl.utils.utils import MsProbe
 from mindspeed_rl.utils.loggers import Loggers
 from mindspeed_rl.utils.utils import parse_args_from_config
 from mindspeed_rl.config_cls.megatron_config import MegatronConfig
@@ -44,6 +45,16 @@ logger = Loggers("ppo_train")
 @ray.remote
 def train(config):
     actor_config, ref_config, reward_config, rl_config, generate_config, critic_config, profiler_config, msprobe_config  = parse_training_config(config)
+
+    MsProbe.config_init(msprobe_config)
+    MsProbe.save_configs({
+        'actor': eval(str(actor_config.dict())),
+        'ref': eval(str(ref_config.dict())),
+        'reward': eval(str(reward_config.dict())),
+        'rl': eval(str(rl_config.dict())),
+        'generate': eval(str(generate_config.dict())),
+        'critic': eval(str(critic_config.dict()))
+        })
 
     tokenizer = get_tokenizer(tokenizer_model=actor_config.tokenizer_name_or_path,
                               prompt_type=actor_config.prompt_type, prompt_type_path=actor_config.prompt_type_path)
@@ -209,7 +220,7 @@ def parse_training_config(config: Dict):
     解析训练配置，提取 actor、ref、reward、rl 和 generate 的配置。
 
     :param config: 输入的全局配置字典。
-    :return: 包含 actor_config、ref_config、reward_config、rl_config 和 generate_config 的实例。
+    :return: 包含 actor_config、ref_config、reward_config、rl_config 和 generate_config、profiler_config、msprobe_config 的实例。
     """
     actor_config = MegatronConfig({**config.get("megatron_training"), **config.get("actor_config")},
                                   config.get('model'))
