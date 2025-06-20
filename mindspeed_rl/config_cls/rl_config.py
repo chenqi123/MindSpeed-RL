@@ -53,7 +53,7 @@ class RLConfig(BaseConfig):
 
     is_multimodal: Whether base model is a multimodal model or not (default: False)
     # Default values can still be defined if no config is provided
-    
+
     use_remove_padding: Whether to use packed sequences for forward (default: False)
     '''
 
@@ -100,6 +100,7 @@ class RLConfig(BaseConfig):
         self.use_integrated_worker = True
         self.ref_forward_micro_batch_size = None
         self.actor_forward_micro_batch_size = None
+        self.mini_batch_size = 1
 
         self.actor_rollout_dispatch_size = None
         self.actor_logprob_dispatch_size = None
@@ -112,7 +113,6 @@ class RLConfig(BaseConfig):
         self.use_remove_padding = False
 
         self.n_samples_per_prompt = config_dict.get('n_samples_per_prompt', 1)
-        self.mini_batch_size = config_dict.get('mini_batch_size', 1) * self.n_samples_per_prompt
 
         self.use_dynamic_bsz = False
         self.max_packing_token_size = 4096
@@ -125,3 +125,4 @@ class RLConfig(BaseConfig):
                             f" If necessary, register it in the config file.")  
 
         self.update(config_dict)
+        self.mini_batch_size = config_dict.get('mini_batch_size', 1) * self.n_samples_per_prompt
