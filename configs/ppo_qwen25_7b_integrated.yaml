@@ -78,7 +78,8 @@ rl_config:
   guarantee_order: true
   use_integrated_worker: true
   blocking: true
-  update_micro_batch_size: 1
+  actor_forward_micro_batch_size: 1
+  ref_forward_micro_batch_size: 1
   gamma: 1.0
   lam: 1.0
   adv_estimator: gae
