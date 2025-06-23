@@ -6,12 +6,11 @@ import vllm
 from vllm.lora.request import LoRARequest
 from vllm.multimodal.inputs import (MultiModalDataDict,
                                     MultiModalInputs)
-
+from vllm.multimodal.inputs import MultiModalKwargs
+from vllm.multimodal.base import MultiModalPlaceholderMap
 if TYPE_CHECKING:
     from vllm.sequence import SequenceGroupMetadata
 
-from vllm.multimodal.inputs import MultiModalKwargs
-from vllm.multimodal.base import MultiModalPlaceholderMap
 
 def _process_multimodal_patch(
         self,
@@ -46,6 +45,7 @@ def _process_multimodal_patch(
     return mm_processor.apply(prompt, mm_data, mm_processor_kwargs,
                                 return_mm_hashes)
 
+
 async def _process_multimodal_async_patch(
         self,
         prompt: Union[str, list[int]],
@@ -54,10 +54,7 @@ async def _process_multimodal_async_patch(
         lora_request: Optional[LoRARequest],
         return_mm_hashes: bool = False,
     ) -> MultiModalInputs:
-        """
-        Async version of
-        [`_process_multimodal`][vllm.inputs.preprocess.InputPreprocessor._process_multimodal].
-        """
+
         tokenizer = await self._get_mm_tokenizer_async(lora_request)
 
         if "image_embeds" in mm_data and "image_grid_thw" in mm_data:
@@ -78,6 +75,7 @@ async def _process_multimodal_async_patch(
         return mm_processor.apply(prompt, mm_data, mm_processor_kwargs,
                                   return_mm_hashes)
 
+
 @classmethod
 def from_seq_group(
     cls, seq_group: "SequenceGroupMetadata", positions: range
@@ -85,8 +83,6 @@ def from_seq_group(
 
     seq_mm_data = seq_group.multi_modal_data
     seq_mm_placeholders = seq_group.multi_modal_placeholders
-
-    # breakpoint()
 
     if seq_mm_data and not seq_mm_placeholders:
         return seq_mm_data, {}
@@ -110,6 +106,7 @@ def from_seq_group(
         placeholder_maps[modality] = placeholder_map
 
     return seq_mm_data, placeholder_maps
+
 
 def image_emb_reuse():
     if '0.9.1' in vllm.__version__:
