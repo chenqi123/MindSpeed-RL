@@ -6,6 +6,8 @@
 ## 环境配置
 配置 MindSpeed RL 基础环境以及准备代码: 参考 [安装指南](../install_guide.md)
 
+基于 MindSpore 框架配置 MindSpeed RL 基础环境以及准备代码: 参考 [安装指南](../mindspore/install_guide_ms.md)
+
 ## 数据预处理
 配置好环境后，需要对数据集进行预处理。
 目前支持DeepScaler和Math-17k数据集，对于能力较弱的模型（如qwen2.5_7b），建议使用Math-17k数据集来训练，打分器配套使用math_17k_acc。
@@ -69,13 +71,23 @@ bash examples/data/preprocess_data.sh deepscaler
 ### mcore 转 hf（可选）
 训练结束后，如果需要将生成的 Mcore 格式权重转换回 Hugging Face 格式,具体权重转换方式可见[安装指南](../install_guide.md)中对应 commit id 的 [MindSpeed-LLM](https://gitee.com/ascend/MindSpeed-LLM) 权重转换部分 。
 
+
+> 注：基于 MindSpore 框架转换的权重无法基于 PyTorch 框架加载。
+
+> 注：基于 MindSpore 框架进行权重转换时，需在 MindSpeed-LLM 仓[权重转换代码 convert_ckpt.py](https://gitee.com/ascend/MindSpeed-LLM/blob/b2868282b073394e40172232bd5d60052b130660/convert_ckpt.py) 的`main`方法入口处手动加入如下代码，使权重转换在 CPU 上进行，防止默认 NPU 处理时发生 OOM。
+
+    import mindspore as ms
+    import torch
+    ms.set_context(device_target="CPU", pynative_synchronize=True)
+    torch.configs.set_pyboost(False)
+
 ## 启动训练
 
 以 Qwen25 7B 模型为例,在启动训练之前，需要修改[ 启动脚本 ](../../examples/grpo/grpo_trainer_qwen25_7b.sh)的配置：
 1. 根据实际安装路径设置 jemalloc 环境变量，用于更好管理内存，避免长跑过程中内存 OOM ，例如：export LD_PRELOAD=/usr/local/lib/libjemalloc.so.2 
 2. 修改 DEFAULT_YAML 为指定的 yaml，目前已支持的配置文件放置在 configs / 文件夹下，具体参数说明可见 [配置文件参数介绍](../features/grpo_yaml.md)；
 3. 根据使用机器的情况，修改 NNODES 、NPUS_PER_NODE 配置， 例如单机 A3 可设置 NNODES 为 1 、NPUS_PER_NODE 为16；
-4. 如果是单机，需要保证 MASTER_ADDR 与 CURRENT_IP 一致，如果为多机，需要保证各个机器的 MASTER_ADDR 一致，CURRENT_IP 为各个节点的 IP (需要注意的是MASTER_ADDR 与 CURRENT_IP 不能设置为 localhost)；；
+4. 如果是单机，需要保证 MASTER_ADDR 与 CURRENT_IP 一致，如果为多机，需要保证各个机器的 MASTER_ADDR 一致，CURRENT_IP 为各个节点的 IP (需要注意的是MASTER_ADDR 与 CURRENT_IP 不能设置为 localhost)；
 ```bash
 #上述注意点修改完毕后，可启动脚本开启训练
 bash examples/grpo/grpo_trainer_qwen25_7b.sh

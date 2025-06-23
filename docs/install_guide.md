@@ -175,3 +175,7 @@ cd ./MindSpeed-RL
 pip install -r requirements.txt
 pip install antlr4-python3-runtime==4.7.2 --no-deps 
 ```
+
+## MindSpore 后端支持说明
+
+MindSpeed RL 仓库已支持基于 MindSpore AI 框架复现 GRPO 训练方法，请参考[MindSpore 后端安装指南](mindspore/install_guide_ms.md)
