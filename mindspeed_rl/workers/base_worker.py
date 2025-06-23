@@ -14,6 +14,7 @@ import torch.distributed as dist
 
 from mindspeed_rl.models.rollout.vllm_adapter.vllm_parallel_state import get_vllm_tp_group_ranks
 from mindspeed_rl.utils.loggers import Loggers
+from mindspeed_rl.utils.pad_process import remove_padding_tensor_dict_to_dict, padding_dict_to_tensor_dict
 from mindspeed_rl.utils.tokenizer import BaseTokenizer
 
 from mindspeed_rl.config_cls.megatron_config import MegatronConfig
@@ -35,7 +36,8 @@ from mindspeed_rl.trainer.utils.parallel_state import (
 )
 from mindspeed_rl.utils.compute import set_parallel_state, set_vocab_parallel
 from mindspeed_rl.utils.utils import get_current_dp_range_indexes
-from mindspeed_rl.trainer.utils.transfer_dock import pack_experience_columns, unpack_pad_experience
+from mindspeed_rl.trainer.utils.transfer_dock import pack_experience_columns, unpack_pad_experience, \
+    trans_input_to_experience
 from mindspeed_rl.trainer.utils.mm_transfer_dock import unpack_mm_experience
 from mindspeed_rl.utils.utils import mstx_timer_decorator, is_multimodal
 
@@ -282,6 +284,7 @@ class BaseWorker(BaseRayWorker, ABC):
             batch_data, index = ray.get(self.td.get_experience.remote(experience_consumer_stage, experience_columns,
                                                                       experience_count, indexes=indexes,
                                                                       get_n_samples=get_n_samples))  # cpu数据
+            batch_data = remove_padding_tensor_dict_to_dict(batch_data)
             if not index:  # 判断是否取出数据，未取出数据为-1
                 index = [-1] * experience_count
             elif is_multimodal():
@@ -455,6 +458,7 @@ class BaseWorker(BaseRayWorker, ABC):
         if is_pipeline_last_stage(self.parallel_state, use_vllm) and get_tensor_model_parallel_rank(self.parallel_state,
                                                                                                     use_vllm) == 0:
             output = {key: value.cpu() if not isinstance(value, List) else value for key, value in output.items()}
+            output = padding_dict_to_tensor_dict(output)
             self.td.put_experience.remote(data_dict=output, indexes=index)
 
     @mstx_timer_decorator
