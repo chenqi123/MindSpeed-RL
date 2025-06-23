@@ -103,7 +103,9 @@ DeepSeek-R1-Zero的训练过程使用GRPO算法，将ORM（结果奖励模型）
 
 ### 配置准备
 
-模型结构的配置文件位于configs/model下，训练配置文件位于configs/目录下，我们以qwen2.5-7b的A3配置为例[grpo_qwen25_7b_A3.yaml]，该配置用到了16die，为了进一步加速可以不断增加推理DP的数量。[**参数配置具体含义参考**](../features/grpo_yaml.md)
+模型结构的配置文件位于configs/model下，训练配置文件位于configs/目录下，我们以qwen2.5-7b的A3配置为例[grpo_qwen25_7b_A3.yaml](../../configs/grpo_qwen25_7b_A3.yaml)，该配置用到了16die，为了进一步加速可以不断增加推理DP的数量。[**参数配置具体含义参考**](../features/grpo_yaml.md)
+
+> 注：基于 MindSpore 框架启动训练时，需在配置 [grpo_qwen25_32b_A3.yaml](../../../configs/grpo_qwen25_32b_A3.yaml) 文件的 megatron_training 部分添加参数 `ai_framework: mindspore`，指定任务基于 MindSpore 框架启动。
 
 ### 手动启动训练
 与基于ray的其他强化训练一样，我们多机需要先在主节点初始化ray：
