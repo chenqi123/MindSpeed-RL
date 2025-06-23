@@ -87,7 +87,7 @@ class RewardWorkerBase(BaseWorker):
     def init_transfer_dock(self, td):
         self.td = td
 
-    def init_cluster_manager(self, cm):
+    def init_shutdown_trigger(self, cm):
         self.cm = cm
 
     @catch_except

@@ -28,7 +28,7 @@ class RuleReward(object):
         self.td = td
         self.mm_td = mm_td
 
-    def init_cluster_manager(self, cm):
+    def init_shutdown_trigger(self, cm):
         self.cm = cm
 
     @catch_except

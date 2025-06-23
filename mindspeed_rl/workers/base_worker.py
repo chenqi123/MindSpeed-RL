@@ -220,7 +220,7 @@ class BaseWorker(BaseRayWorker, ABC):
     def init_transfer_dock(self, td):
         raise NotImplementedError("This method should be implemented by subclasses")
 
-    def init_cluster_manager(self, cm):
+    def init_shutdown_trigger(self, cm):
         raise NotImplementedError("This method should be implemented by subclasses")
 
     @property

@@ -131,7 +131,7 @@ class ActorHybridWorkerBase(BaseWorker):
         self.td = td
         self.empty_cache()
 
-    def init_cluster_manager(self, cm):
+    def init_shutdown_trigger(self, cm):
         self.cm = cm
 
     def get_iteration(self):

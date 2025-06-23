@@ -41,7 +41,7 @@ logger = Loggers("grpo_train")
 
 
 @ray.remote
-def train(config, cluster_manager=None):
+def train(config, shutdown_trigger=None):
     actor_config, ref_config, reward_config, rl_config, generate_config, profiler_config, msprobe_config = parse_training_config(config).values()
     if hasattr(config['megatron_training'], "ai_framework") and config['megatron_training']['ai_framework'] == "mindspore":
         from mindspeed_rl.workers.scheduler.launcher_ms import RayActorGroupMs as RayActorGroup
@@ -186,7 +186,7 @@ def train(config, cluster_manager=None):
         train_iters=actor_config.train_iters,
         save_interval=actor_config.save_interval,
         dataset_additional_keys=actor_config.dataset_additional_keys,
-        cluster_manager=cluster_manager,
+        shutdown_trigger=shutdown_trigger,
         **rl_config.dict()
     )
 
@@ -561,10 +561,10 @@ def main(config):
         logger.info(f"ray init with runtime_env: {runtime_env}")
         ray.init(runtime_env=runtime_env)
 
-    cluster_manager = start_fault_processes() if rl_config.enable_rescheduling else None
-    result_ref = train.remote(config, cluster_manager)
+    shutdown_trigger = start_fault_processes() if rl_config.enable_rescheduling else None
+    result_ref = train.remote(config, shutdown_trigger)
     if rl_config.enable_rescheduling:
-        post_train_fault_process(result_ref, cluster_manager)
+        post_train_fault_process(result_ref, shutdown_trigger)
     else:
         ray.get(result_ref)
 
