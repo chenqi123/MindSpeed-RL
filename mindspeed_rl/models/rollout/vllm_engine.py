@@ -179,7 +179,7 @@ class VLLMInferEngine(BaseInferEngine):
             gpu_memory_utilization=gpu_memory_utilization,
             max_num_seqs=max_num_seqs,
             max_model_len=max_model_len,
-            seed=int(os.getenv("RANK", "0")) // infer_tensor_parallel_size,
+            seed=self.sampling_params.seed,
             additional_config={
                 'expert_tensor_parallel_size': infer_expert_tensor_parallel_size,
                 'enable_graph_mode': int(os.environ.get('VLLM_ENABLE_GRAPH_MODE', '0')),
