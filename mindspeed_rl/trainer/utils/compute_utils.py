@@ -55,12 +55,94 @@ class FixedKLController:
         pass
 
 
+def kl_penalty(logprob: torch.FloatTensor, ref_logprob: torch.FloatTensor, kl_penalty) -> torch.FloatTensor:
+    """Compute KL divergence given logprob and ref_logprob.
+    Copied from https://github.com/huggingface/trl/blob/main/trl/trainer/ppo_trainer.py#L1104
+
+    Args:
+        logprob:
+        ref_logprob:
+
+    Returns:
+
+    """
+    if kl_penalty == "kl":
+        return logprob - ref_logprob
+
+    if kl_penalty == "abs":
+        return (logprob - ref_logprob).abs()
+
+    if kl_penalty == "mse":
+        return 0.5 * (logprob - ref_logprob).square()
+
+    # J. Schulman. Approximating kl divergence, 2020.
+    # # URL http://joschu.net/blog/kl-approx.html.
+    if kl_penalty == "low_var_kl":
+        kl = ref_logprob - logprob
+        kl = torch.clamp(kl, min=-15, max=15)
+        ratio = torch.exp(kl)
+        kld = (ratio - kl - 1).contiguous()
+        return kld
+
+    if kl_penalty == "full":
+        # so, here logprob and ref_logprob should contain the logits for every token in vocabulary
+        raise NotImplementedError
+
+    raise NotImplementedError
+
+
+@ray.remote
+def apply_kl_penalty(td, experience_count, global_batch_size, guarantee_order, tokenizer, kl_ctrl: AdaptiveKLController, penalty="kl"):
+    experience_consumer_stage = "compute_kl"
+    experience_columns = ["old_log_prob", "ref_log_prob", "responses", "rm_scores", "response_length"]
+    pad_token_id = tokenizer.pad if tokenizer.pad is not None else tokenizer.eod
+    sorted_indexes = get_current_dp_range_indexes(experience_count=experience_count,
+                                                  assign_batch_size=global_batch_size) if guarantee_order else None
+
+    while not ray.get(td.all_consumed.remote(experience_consumer_stage)):
+        batch_data, index = ray.get(
+            td.get_experience.remote(
+                experience_consumer_stage, experience_columns, experience_count,
+                indexes=sorted_indexes.pop(0) if guarantee_order else None
+            )
+        )
+        if batch_data and index:
+            batch_data = pad_experience(batch_data, pad_token_id)
+            token_level_scores = batch_data["rm_scores"]
+            batch_size = len(index)
+            response_mask = generate_mask(batch_data['responses'], batch_data['response_length'])
+
+            kld = kl_penalty(batch_data["old_log_prob"], batch_data["ref_log_prob"],
+                                        kl_penalty=penalty)
+            kld = kld * response_mask
+            beta = kl_ctrl.value
+
+            reward_tensor = torch.zeros_like(batch_data['responses'], dtype=torch.float32)
+            for i in range(batch_data['responses'].shape[0]):
+                valid_response_length = batch_data['response_length'][i] - 1
+                reward_tensor[i, int(valid_response_length.item())] = token_level_scores[i]
+
+            token_level_rewards = reward_tensor - beta * kld
+
+            current_kl = F.masked_mean(kld, mask=response_mask, axis=-1)
+            current_kl = torch.mean(current_kl, dim=0).item()
+
+            kl_ctrl.update(current_kl=current_kl, n_steps=batch_size)
+            token_level_rewards = truncate_rows(token_level_rewards, batch_data['response_length'])
+            output = {
+                "token_level_rewards": token_level_rewards,
+            }
+            td.put_experience.remote(data_dict=output, indexes=index)
+
+
 def compute_gae_advantage_return(
         token_level_rewards: torch.Tensor,
         values: torch.Tensor,
         eos_mask: torch.Tensor,
         gamma: torch.Tensor,
         lam: torch.Tensor,
+        response_length: torch.Tensor,
+        n_sample_per_prompt
 ):
     """
     Compute advantage
@@ -84,24 +166,43 @@ def compute_gae_advantage_return(
             shape: (bs, response_length)
     """
     with torch.no_grad():
+        # 标准化scores，降低模型训练方差
+        scores = torch.tensor(
+            token_level_rewards,
+            dtype=torch.float64,
+            device=response_length.device
+        )
+        scores = scores.reshape(-1, n_sample_per_prompt)
+        scores = (scores - scores.mean(dim=1, keepdim=True)) / (scores.std(dim=1, keepdim=True) + 1e-6)
+        scores = scores.reshape(response_length.shape)
+        scores = torch.tensor(
+            scores,
+            dtype=torch.float32,
+            device=response_length.device
+        )
+
         lastgaelam = 0
         advantages_reversed = []
-        gen_len = token_level_rewards.shape[-1]
+        gen_len = scores.shape[-1]
 
         for t in reversed(range(gen_len)):
             nextvalues = values[:, t + 1] if t < gen_len - 1 else 0.0
-            delta = token_level_rewards[:, t] + gamma * nextvalues - values[:, t]
+            delta = scores[:, t] + gamma * nextvalues - values[:, t]
             lastgaelam = delta + gamma * lam * lastgaelam
             advantages_reversed.append(lastgaelam)
         advantages = torch.stack(advantages_reversed[::-1], dim=1)
 
         returns = advantages + values
         advantages = F.masked_whiten(advantages, eos_mask)
-        advantages = torch.masked_fill(advantages, ~eos_mask, 0)
     return advantages, returns
 
 
-def compute_group_norm_advantage_return(token_level_rewards: torch.Tensor, eos_mask: torch.Tensor):
+def compute_group_norm_advantage_return(
+        token_level_rewards: torch.Tensor,
+        eos_mask: torch.Tensor,
+        response_length: torch.Tensor,
+        n_sample_per_prompt
+):
     """
     Compute advantage
 
@@ -117,7 +218,20 @@ def compute_group_norm_advantage_return(token_level_rewards: torch.Tensor, eos_m
         Returns: `(torch.Tensor)`
             shape: (bs, response_length)
     """
-    new_token_level_rewards = token_level_rewards.repeat(1, eos_mask.shape[1])
+    scores = torch.tensor(
+        token_level_rewards,
+        dtype=torch.float64,
+        device=response_length.device
+    )
+    scores = scores.reshape(-1, n_sample_per_prompt)
+    scores = (scores - scores.mean(dim=1, keepdim=True)) / (scores.std(dim=1, keepdim=True) + 1e-6)
+    scores = scores.reshape(response_length.shape)
+    scores = torch.tensor(
+        scores,
+        dtype=torch.float32,
+        device=response_length.device
+    )
+    new_token_level_rewards = scores.repeat(1, eos_mask.shape[1]) # bs * 1 -->
     new_token_level_rewards = new_token_level_rewards * eos_mask
     advantages = deepcopy(new_token_level_rewards)
     returns = deepcopy(advantages)
@@ -127,7 +241,7 @@ def compute_group_norm_advantage_return(token_level_rewards: torch.Tensor, eos_m
 
 @ray.remote
 @mstx_timer_decorator
-def compute_advantage(td, gamma, lam, adv_estimator, experience_count, tokenizer, global_batch_size, guarantee_order):
+def compute_advantage(td, gamma, lam, adv_estimator, experience_count, tokenizer, global_batch_size, guarantee_order, n_sample_per_prompt):
     """
     Compute the advantage function based on different adv_estimator
 
@@ -145,7 +259,10 @@ def compute_advantage(td, gamma, lam, adv_estimator, experience_count, tokenizer
         None
     """
     experience_consumer_stage = "compute_advantage"
-    experience_columns = ["responses", "token_level_rewards", "response_length"]
+    if adv_estimator == "gae":
+        experience_columns = ["values", "responses", "token_level_rewards", "response_length"]
+    else:
+        experience_columns = ["responses", "rm_scores", "response_length"]
     pad_token_id = tokenizer.pad if tokenizer.pad is not None else tokenizer.eod
     sorted_indexes = get_current_dp_range_indexes(experience_count=experience_count,
                                                   assign_batch_size=global_batch_size) if guarantee_order else None
@@ -159,16 +276,26 @@ def compute_advantage(td, gamma, lam, adv_estimator, experience_count, tokenizer
         if batch_data and index:
             batch_data = pad_experience(batch_data, pad_token_id) # multiple, tp_size
             response_mask = generate_mask(batch_data["responses"], batch_data["response_length"])
-            token_level_rewards = batch_data["token_level_rewards"]
-
+            response_length = batch_data["response_length"]
             if adv_estimator == "gae":
+                token_level_rewards = batch_data["token_level_rewards"]
                 values = batch_data["values"]
                 advantages, returns = compute_gae_advantage_return(
-                    token_level_rewards=token_level_rewards, values=values, eos_mask=response_mask, gamma=gamma, lam=lam
+                    token_level_rewards=token_level_rewards,
+                    values=values,
+                    eos_mask=response_mask,
+                    gamma=gamma,
+                    lam=lam,
+                    response_length=response_length,
+                    n_sample_per_prompt=n_sample_per_prompt
                 )
             elif adv_estimator == "group_norm":
+                token_level_rewards = batch_data["rm_scores"]
                 advantages, returns = compute_group_norm_advantage_return(
-                    token_level_rewards=token_level_rewards, eos_mask=response_mask
+                    token_level_rewards=token_level_rewards,
+                    eos_mask=response_mask,
+                    response_length=response_length,
+                    n_sample_per_prompt=n_sample_per_prompt
                 )
             else:
                 raise NotImplementedError
@@ -217,7 +344,6 @@ def compute_grpo_data_metrics(
     experience_consumer_stage = "grpo_metrics"
     experience_columns = [
         "rm_scores",
-        "token_level_rewards",
         "responses",
         "advantages",
         "returns",
@@ -235,7 +361,6 @@ def compute_grpo_data_metrics(
         if batch and index:
             batch = pad_experience(batch, pad_token_id) # multiple, tp_size
             sequence_score = batch["rm_scores"].sum(-1)
-            sequence_reward = batch["token_level_rewards"].sum(-1)
             prompt_length = batch["prompt_length"]
             response_length = batch["response_length"]
 
@@ -244,10 +369,7 @@ def compute_grpo_data_metrics(
                 "grpo/score/mean": torch.mean(sequence_score).detach().item(),
                 "grpo/score/max": torch.max(sequence_score).detach().item(),
                 "grpo/score/min": torch.min(sequence_score).detach().item(),
-                # reward
-                "grpo/rewards/mean": torch.mean(sequence_reward).detach().item(),
-                "grpo/rewards/max": torch.max(sequence_reward).detach().item(),
-                "grpo/rewards/min": torch.min(sequence_reward).detach().item(),
+                # response
                 "response_length/mean": torch.mean(response_length, dtype=torch.float32).detach().item(),
                 "response_length/max": torch.max(response_length).detach().item(),
                 "response_length/min": torch.min(response_length).detach().item(),
@@ -255,5 +377,83 @@ def compute_grpo_data_metrics(
                 "prompt_length/mean": torch.mean(prompt_length, dtype=torch.float32).detach().item(),
                 "prompt_length/max": torch.max(prompt_length).detach().item(),
                 "prompt_length/min": torch.min(prompt_length).detach().item(),
+            }
+            return metrics
+
+
+def compute_ppo_data_metrics(
+        td, experience_count, tokenizer, global_batch_size, guarantee_order
+):
+    """
+    Calculate various metrics for GRPO data
+
+    Args:
+        td: A data queue object
+        experience_count: Number of experiences to retrieve
+        tokenizer: The pre-trained tokenizer
+        global_batch_size: The number of global batch size
+        guarantee_order: The switch of guarantee order
+
+    Returns:
+        Dictionary containing various metric values
+    """
+    experience_consumer_stage = "grpo_metrics"
+    experience_columns = [
+        "rm_scores",
+        "token_level_rewards",
+        "responses",
+        "advantages",
+        "returns",
+        "prompt_length",
+        "response_length",
+        "values",
+    ]
+    pad_token_id = tokenizer.pad if tokenizer.pad is not None else tokenizer.eod
+    sorted_indexes = get_current_dp_range_indexes(experience_count=experience_count,
+                                                  assign_batch_size=global_batch_size) if guarantee_order else None
+    while not ray.get(td.all_consumed.remote(experience_consumer_stage)):
+        batch, index = ray.get(
+            td.get_experience.remote(experience_consumer_stage, experience_columns, experience_count,
+                                     indexes=sorted_indexes.pop(0) if guarantee_order else None)
+        )
+        if batch and index:
+            batch = pad_experience(batch, pad_token_id) # multiple, tp_size
+            sequence_score = batch["rm_scores"].sum(-1)
+            sequence_reward = batch["token_level_rewards"].sum(-1)
+            prompt_length = batch["prompt_length"]
+            response_length = batch["response_length"]
+            advantages = batch['advantages']
+            returns = batch['returns']
+            values = batch['values']
+            response_mask = generate_mask(batch["responses"], batch["response_length"])
+            metrics = {
+                # score
+                'critic/score/mean': torch.mean(sequence_score).detach().item(),
+                'critic/score/max': torch.max(sequence_score).detach().item(),
+                'critic/score/min': torch.min(sequence_score).detach().item(),
+                # reward
+                'critic/rewards/mean': torch.mean(sequence_reward).detach().item(),
+                'critic/rewards/max': torch.max(sequence_reward).detach().item(),
+                'critic/rewards/min': torch.min(sequence_reward).detach().item(),
+                # adv
+                'critic/advantages/mean': F.masked_mean(advantages, response_mask).detach().item(),
+                'critic/advantages/max': torch.max(advantages[response_mask]).detach().item(),
+                'critic/advantages/min': torch.min(advantages[response_mask]).detach().item(),
+                # returns
+                'critic/returns/mean': F.masked_mean(returns, response_mask).detach().item(),
+                'critic/returns/max': torch.max(returns[response_mask]).detach().item(),
+                'critic/returns/min': torch.min(returns[response_mask]).detach().item(),
+                # values
+                'critic/values/mean': F.masked_mean(values, response_mask).detach().item(),
+                'critic/values/max': torch.max(values[response_mask]).detach().item(),
+                'critic/values/min': torch.min(values[response_mask]).detach().item(),
+                # response length
+                'response_length/mean': torch.mean(response_length, dtype=torch.float32).detach().item(),
+                'response_length/max': torch.max(response_length).detach().item(),
+                'response_length/min': torch.min(response_length).detach().item(),
+                # prompt length
+                'prompt_length/mean': torch.mean(prompt_length, dtype=torch.float32).detach().item(),
+                'prompt_length/max': torch.max(prompt_length).detach().item(),
+                'prompt_length/min': torch.min(prompt_length).detach().item(),
             }
             return metrics

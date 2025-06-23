@@ -37,6 +37,7 @@ class BaseTrainingEngine(ABC):
         role: str The role of actor in the RLHF frameworker.
         micro_batch_size: int = 1 Micro batch size for actor rollout.
         forward_backward_func: Callable = None The forward-backward function for distributed training.
+        cliprange_value: float = 0.5 The clipping ratio threshold for PPO critic (limits the policy update range).
         **kwargs: Additional keyword arguments.
     """
 
@@ -64,6 +65,7 @@ class BaseTrainingEngine(ABC):
             context_parallel_algo: str = "ulysses_cp_algo",
             context_parallel_size: int = 1,
             kl_penalty: str = "low_var_kl",
+            cliprange_value: float = 0.5,
             **kwargs):
         self.forward_backward_func = forward_backward_func
         self.micro_batch_size = micro_batch_size
@@ -87,6 +89,7 @@ class BaseTrainingEngine(ABC):
         self.context_parallel_algo = context_parallel_algo
         self.context_parallel_size = context_parallel_size
         self.temperature = temperature
+        self.cliprange_value = cliprange_value
         self.loss_func: BaseLossFunc = LossFuncFactory.get_instance(self.stage, self.role)
         self.kwargs = kwargs
 
@@ -336,6 +339,5 @@ class BaseTrainingEngine(ABC):
                 for metric in metric_micro_batch:
                     append_to_dict(metrics, metric)  # append the metric from this micro-batch to global metrics.
 
-        grad_norm = sum(grad_norm_list) / len(grad_norm_list)
-        metrics["grad_norm"] = grad_norm_list
+        metrics[f"{self.role}/grad_norm"] = grad_norm_list
         return metrics

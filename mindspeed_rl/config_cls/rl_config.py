@@ -53,7 +53,7 @@ class RLConfig(BaseConfig):
 
     is_multimodal: Whether base model is a multimodal model or not (default: False)
     # Default values can still be defined if no config is provided
-    
+
     use_remove_padding: Whether to use packed sequences for forward (default: False)
     '''
 
@@ -64,10 +64,12 @@ class RLConfig(BaseConfig):
         self.actor_resource = {"num_npus": None}
         self.reference_resource = None
         self.reward_resource = None
+        self.critic_resource = None
         self.num_samples_per_step = 1
         self.max_prompt_length = 512
         self.epochs = 1
         self.clip_ratio = 0.2
+        self.cliprange_value = 0.5
         self.entropy_coeff = 0.0
         self.gamma = 1.0
         self.lam = 0.95
@@ -107,6 +109,9 @@ class RLConfig(BaseConfig):
         self.reward_dispatch_size = None
         self.adv_dispatch_size = None
         self.actor_update_dispatch_size = None
+        self.critic_update_dispatch_size = None
+        self.critic_value_dispatch_size = None
+        self.kl_dispatch_size = None
 
         self.is_multimodal = False
         self.use_remove_padding = False
@@ -121,7 +126,7 @@ class RLConfig(BaseConfig):
             for key, _ in config_dict["actor_resource"].items():
                 if key not in self.actor_resource:
                     raise ValueError(f"The key: {key} is missing, causing the setup to fail. Please check."
-                            f" If necessary, register it in the config file.")  
+                            f" If necessary, register it in the config file.")
 
         self.update(config_dict)
         self.mini_batch_size = config_dict.get('mini_batch_size', 1) * self.n_samples_per_prompt

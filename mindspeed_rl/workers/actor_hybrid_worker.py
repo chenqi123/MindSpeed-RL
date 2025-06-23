@@ -10,6 +10,7 @@ import ray
 from torch import nn
 import torch
 from transformers import AutoConfig
+import logging as logger
 
 from mindspeed_rl.config_cls.megatron_config import MegatronConfig
 from mindspeed_rl.utils.optimizer_module import OptimizerConfig
@@ -137,8 +138,6 @@ class ActorHybridWorkerBase(BaseWorker):
 
     @mstx_timer_decorator
     def update(self, kl_ctrl=None, skip_actor_log_prob=False):
-        if skip_actor_log_prob:
-            self.sharding_manager.enter_forward_mode()
         start_sharding_enter_train = time.time()
         self.sharding_manager.enter_train_mode()
         sharding_train_interval = time.time() - start_sharding_enter_train
@@ -317,6 +316,7 @@ class ActorHybridWorkerBase(BaseWorker):
 
         start_sharding_exit_infer = time.time()
         self.sharding_manager.exit_infer_mode()
+        torch.cuda.empty_cache()
         sharding_infer_interval += (time.time() - start_sharding_exit_infer)
         ray.get(
             self.td.update_metrics.remote(
@@ -325,6 +325,7 @@ class ActorHybridWorkerBase(BaseWorker):
                 cumulate=True
             )
         )
+        logger.info("finish generate_sequences")
 
     @mstx_timer_decorator
     def compute_log_prob(self):
@@ -379,9 +380,12 @@ class ActorHybridWorkerBase(BaseWorker):
                             cumulate=True
                         )
                 )
+        self.sharding_manager.exit_forward_mode()
+        torch.cuda.empty_cache()
 
         profiler_step(actor_compute_log_prob_profiler)
         MsProbe.debugger_stop('actor_compute_log_prob')
+        logger.info("finish compute_log_prob")
 
     def _build_model_optimizer(self):
         actor_module, optimizer, opt_param_scheduler = self.setup_model_and_optimizer(
