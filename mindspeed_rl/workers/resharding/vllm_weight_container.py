@@ -394,14 +394,14 @@ class MegatronStyleVllmWeightContainer:
         # 构造临时的experts_memory_buffers
         for cur_pp_rank in range(self._pp_size):
             pp_rank = self._pp_rank
-            from mindspeed_rl.workers.resharding.memory_buffer import build_experts_memory_buffer, get_weight_buffer_meta_from_buffer
+            from mindspeed_rl.workers.resharding.memory_buffer import build_experts_memory_buffer
             # Step1 在当前的PP_rank中，设置一个临时的exprts_buffer
             combined_names_per_pp = []
             vpp_stages = self.weight_names_per_pp[cur_pp_rank]
             for weight_names_per_stage in vpp_stages:
-                combined_names_per_pp.extend(weight_names_per_stage)
-            self.weight_buffer_meta = self.weight_adaptor.get_weight_buffer_meta(self.vllm_model, combined_names_per_pp)
-            self.experts_weight_buffer_meta = get_weight_buffer_meta_from_buffer(self.weight_buffer_meta)
+                combined_names_per_pp.extend(filter(lambda name: "mlp.experts" in name, weight_names_per_stage))
+            self.experts_weight_buffer_meta = self.weight_adaptor.get_weight_buffer_meta(self.vllm_model,
+                                                                                         combined_names_per_pp)
             self.experts_memory_buffers = build_experts_memory_buffer(self.experts_weight_buffer_meta, self.experts_memory_expand_N)
 
             # Step2 将weights_buffer上对应的权重放到experts_buffer中

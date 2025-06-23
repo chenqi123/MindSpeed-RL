@@ -85,15 +85,6 @@ def calc_padded_numel(shape: torch.Size, dtype: torch.dtype):
     return (numel + align_numel - 1) // align_numel * align_numel
 
 
-# 构建EP增大的buffer———构造一个experts_weight_buffer_meta
-def get_weight_buffer_meta_from_buffer(weight_buffer_meta) -> Dict[str, Dict]:
-    experts_weight_buffer_meta = {}
-    for name, meta_info in sorted(weight_buffer_meta.items()):
-        if "mlp.experts" in name:
-            experts_weight_buffer_meta[name] = meta_info
-    return experts_weight_buffer_meta
-
-
 def build_memory_buffer(weight_buffer_meta: Dict[str, Dict]) -> Dict[torch.dtype, MemoryBuffer]:
     """Build the memory buffer given weight_buffer_meta
 
