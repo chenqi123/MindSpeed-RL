@@ -34,7 +34,7 @@ class FaultClient:
             logger.info(f"code={response.code}, info={response.info}")
             return response
         except grpc.RpcError as e:
-            logger.info(f"register fail: {e.code()}: {e.details()}")
+            logger.error(f"register fail: {e.code()}: {e.details()}")
             return None
 
     def subscribe_fault_messages(self, job_id, role):
@@ -248,7 +248,7 @@ def rescheduling(fn):
                     if is_rescheduling:
                         load_iteration = get_model_iteration(actor_config.load)
                         save_iteration = get_model_iteration(actor_config.save)
-                        rescheduling_iteration = save_iteration if save_iteration else load_iteration
+                        rescheduling_iteration = save_iteration or load_iteration or 1
 
                         rescheduling_config = {
                             "actor_config": {
@@ -276,7 +276,7 @@ def rescheduling(fn):
 def catch_except(func):
     @wraps(func)
     def wrapper(self, *args, **kwargs):
-        if self.cm:
+        if self.st:
             try:
                 func(self, *args, **kwargs)
             except Exception as e:
@@ -286,7 +286,7 @@ def catch_except(func):
                     "timestamp": time.time(),
                     "node": ray.get_runtime_context().node_id
                 }
-                ray.get(self.cm.request_shutdown.remote(error_info))
+                ray.get(self.st.request_shutdown.remote(error_info))
         else:
             func(self, *args, **kwargs)
 

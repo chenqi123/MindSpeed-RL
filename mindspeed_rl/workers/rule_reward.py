@@ -22,14 +22,14 @@ class RuleReward(object):
         self.tokenizer = tokenizer
         self.hf_tokenizer = AutoTokenizer.from_pretrained(megatron_config.tokenizer_name_or_path,
                                                           trust_remote_code=True)
-        self.cm = None
+        self.st = None
 
     def init_transfer_dock(self, td, mm_td=None):
         self.td = td
         self.mm_td = mm_td
 
-    def init_shutdown_trigger(self, cm):
-        self.cm = cm
+    def init_shutdown_trigger(self, st):
+        self.st = st
 
     @catch_except
     def compute_rm_score(self):

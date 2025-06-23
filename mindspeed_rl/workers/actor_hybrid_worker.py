@@ -131,8 +131,8 @@ class ActorHybridWorkerBase(BaseWorker):
         self.td = td
         self.empty_cache()
 
-    def init_shutdown_trigger(self, cm):
-        self.cm = cm
+    def init_shutdown_trigger(self, st):
+        self.st = st
 
     def get_iteration(self):
         return self.args.iteration

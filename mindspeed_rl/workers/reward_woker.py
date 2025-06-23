@@ -87,8 +87,8 @@ class RewardWorkerBase(BaseWorker):
     def init_transfer_dock(self, td):
         self.td = td
 
-    def init_shutdown_trigger(self, cm):
-        self.cm = cm
+    def init_shutdown_trigger(self, st):
+        self.st = st
 
     @catch_except
     def compute_rm_score(self):
