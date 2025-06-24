@@ -502,7 +502,7 @@ def _initialize_distributed():
             logger.info("> initializing torch distributed...")
         # Manually set the device ids.
         if device_count > 0:
-            if args.stage in ["ray_ppo", "ray_online_dpo", "ray_grpo"]:
+            if args.stage in ["ray_ppo", "ray_online_dpo", "ray_grpo", "ray_dapo"]:
                 allocated_device = int(ray.get_runtime_context().get_accelerator_ids()["NPU"][0])
                 torch.cuda.set_device(allocated_device)
             else:

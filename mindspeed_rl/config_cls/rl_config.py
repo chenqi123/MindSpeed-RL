@@ -52,8 +52,8 @@ class RLConfig(BaseConfig):
     num_cpus_for_placement_group: Number of CPUs for ray worker placement group
 
     is_multimodal: Whether base model is a multimodal model or not (default: False)
+    use_dp_batch_balance: Whether to use dynamic batch size balancing across data parallel ranks (default: False)
     # Default values can still be defined if no config is provided
-
     use_remove_padding: Whether to use packed sequences for forward (default: False)
     '''
 
@@ -100,6 +100,7 @@ class RLConfig(BaseConfig):
         self.num_cpus_for_local_task = 1
         self.num_cpus_for_placement_group = 8
         self.use_integrated_worker = True
+        self.use_dp_batch_balance = False
         self.ref_forward_micro_batch_size = None
         self.actor_forward_micro_batch_size = None
 
@@ -122,11 +123,31 @@ class RLConfig(BaseConfig):
         self.use_dynamic_bsz = False
         self.max_packing_token_size = 4096
 
+        # token level loss
+        self.token_level_loss = True
+
+        # Clip Higher策略
+        self.clip_higher_enable = False
+        self.clip_ratio_low = 0.1
+        self.clip_ratio_high = 0.1
+
+        # 过长response惩罚措施
+        self.overlong_buffer_enable = False
+        self.overlong_buffer = 0
+        self.overlong_buffer_penalty_factor = 1.0
+        self.rollout_max_tokens = 2048
+
+        # Prompt过滤措施
+        self.filter_groups_enable = False
+        self.filter_groups_metric = "acc"
+        self.filter_groups_max_batches = 1
+        self.filter_groups_train_batch_size = 1
+
         if config_dict.get("actor_resource") is not None:
             for key, _ in config_dict["actor_resource"].items():
                 if key not in self.actor_resource:
                     raise ValueError(f"The key: {key} is missing, causing the setup to fail. Please check."
-                            f" If necessary, register it in the config file.")
+                            f" If necessary, register it in the config file.")  
 
         self.update(config_dict)
         self.mini_batch_size = config_dict.get('mini_batch_size', 1) * self.n_samples_per_prompt
