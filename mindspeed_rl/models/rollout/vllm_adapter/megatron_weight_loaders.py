@@ -190,6 +190,7 @@ def update_megatron_weight_loader():
     RowParallelLinear, ReplicatedLinear)
     from vllm.model_executor.layers.fused_moe.layer import FusedMoE
     from vllm.model_executor.layers.vocab_parallel_embedding import ParallelLMHead, VocabParallelEmbedding
+    from vllm_ascend.models.deepseek_v2 import CustomDeepseekV2MergedReplicatedLinear
 
     LAYER_WEIGHT_MEGATRON_LOADER_REGISTRY = {
         ColumnParallelLinear: parallel_weight_loader,
@@ -199,7 +200,8 @@ def update_megatron_weight_loader():
         VocabParallelEmbedding: parallel_weight_loader,
         ParallelLMHead: parallel_weight_loader,
         ReplicatedLinear: parallel_weight_loader,
-        FusedMoE: parallel_weight_loader
+        FusedMoE: parallel_weight_loader,
+        CustomDeepseekV2MergedReplicatedLinear: parallel_weight_loader,
     }
 
     for layer_class, weight_loader in LAYER_WEIGHT_MEGATRON_LOADER_REGISTRY.items():
