@@ -126,9 +126,10 @@ class TestGRPOTransferDock(DistributedTest):
         put_mbs = 4
         get_mbs = 2
         prompts = [torch.randn(1, 8) for _ in range(put_mbs)]
+
         put_indexes = random.sample(range(16), put_mbs)
         get_indexes = random.sample(put_indexes, get_mbs)
-        test_experience_data = TensorDict.from_dict({"prompts": prompts})
+        test_experience_data = TensorDict.from_dict({"prompts": torch.stack(prompts, dim=0)})
         ray.get(self.td.put_experience.remote(data_dict=test_experience_data, indexes=put_indexes))
 
         experience_batch, output_indexes = ray.get(
