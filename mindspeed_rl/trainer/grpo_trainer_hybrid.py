@@ -1,13 +1,14 @@
 # Copyright (c) 2025, HUAWEI CORPORATION.  All rights reserved.
 import copy
 import time
-from typing import List, Union
+from typing import List, Union, Dict
 import time
 import ray
 import torch
 from codetiming import Timer
 from torch.utils.data import DataLoader
 
+from mindspeed_rl.trainer.utils.transfer_dock import put_prompts_experience
 from mindspeed_rl.utils.tokenizer import BaseTokenizer
 from mindspeed_rl.workers.rule_reward import RuleReward
 from mindspeed_rl.trainer.base import RayBaseTrainer
@@ -117,6 +118,48 @@ class RayGRPOTrainer(RayBaseTrainer):
         self.skip_actor_log_prob = (global_batch_size * n_samples_per_prompt == mini_batch_size and epochs == 1)
         self.actor_worker.skip_actor_log_prob = self.skip_actor_log_prob
 
+    def _put_prompts_experience(
+            self, batch: Dict[str, torch.Tensor], dataset_additional_keys: List[str] = None, indexes=None
+    ):
+        """Put data into specified columns and rows.
+
+        Args:
+            batch: Batch datas from original dataloader.
+            dataset_additional_keys: The additional experience types from the dataset.
+            indexes: Batch datas indexes.
+
+        Returns: None
+
+        """
+
+        prompts = batch["prompts"]
+        prompt_length = []
+        for prompt in prompts:
+            for _ in range(self.n_samples_per_prompt):
+                prompt_length.append(torch.tensor([len(prompt)]))
+
+        prompts_data = prompts
+        prompts = []
+        for prompt in prompts_data:
+            for _ in range(self.n_samples_per_prompt):
+                prompts.append(copy.deepcopy(prompt))
+
+        add_vals = {}
+        for add_keys in dataset_additional_keys:
+            if add_keys in batch.keys():
+                values = []
+                for value in batch[add_keys]:
+                    for _ in range(self.n_samples_per_prompt):
+                        values.append(value)
+                add_vals[add_keys] = values
+        if indexes is None:
+            indexes = [i for i in range(len(prompt_length))]
+
+        data_dict = dict(
+            {"prompt_length": prompt_length, "prompts": prompts}, **add_vals
+        )
+
+
     def fit(self, data_iters):
         """
         The utils loop of GRPO
@@ -135,7 +178,9 @@ class RayGRPOTrainer(RayBaseTrainer):
             ray.get(self.transfer_dock.clear.remote())
 
             batch = next(data_iters)
-            ray.get(self.transfer_dock.put_prompts_experience.remote(batch, self.dataset_additional_keys))
+            batch, indexes = put_prompts_experience(batch, self.n_samples_per_prompt, self.dataset_additional_keys)
+            ray.get(self.transfer_dock.put_experience.remote(data_dict=batch, indexes=indexes))
+
             if is_multimodal():
                 ray.get(self.mm_transfer_dock.clear.remote())
                 ray.get(self.mm_transfer_dock.put_experience.remote(batch, indexes=[i for i in range(len(batch['prompts']) * self.n_samples_per_prompt)]))
