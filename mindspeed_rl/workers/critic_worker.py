@@ -88,10 +88,10 @@ class CriticWorkerBase(BaseWorker):
         )
         self.empty_cache()
 
-    def init_transfer_dock(self, td, mm_td):
+    def init_transfer_dock(self, td, mm_td, sampling_transfer_dock=None):
         self.td = td
         self.mm_td = mm_td
-        self.empty_cache()
+        self.sampling_transfer_dock = sampling_transfer_dock
 
     def get_iteration(self):
         return self.args.iteration

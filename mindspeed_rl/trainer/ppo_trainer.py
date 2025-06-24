@@ -194,8 +194,6 @@ class RayPPOTrainer(RayBaseTrainer):
             vllm_tps = compute_tps(self.kwargs, ppo_data_metrics, self.global_batch_size, self.n_samples_per_prompt, metrics_result["timing/rollout"])
             metrics.update(value=metrics_result)
             metrics.update(value=ppo_data_metrics)
-            metrics.update("tokens/p/s", tps)
-            metrics.update("vllm_throughput", vllm_throughput)
             metrics.update("e2e_tps", tps)
             metrics.update("update_tps", update_tps)
             metrics.update("vllm_tps", vllm_tps)
