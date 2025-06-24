@@ -45,7 +45,10 @@ class CriticLossFunc(BaseLossFunc):
 
     def compute_loss(self, output: torch.Tensor,
                      batch: Dict[str, torch.Tensor],
-                     forward_only=False, non_loss_data=True) -> Tuple[torch.Tensor, Dict]:
+                     forward_only=False,
+                     use_dynamic_bsz=False,
+                     actual_micro_batch_size=1,
+                     non_loss_data=True) -> Tuple[torch.Tensor, Dict]:
         vpreds = self._get_compute_vpreds(output, batch)
         if forward_only:
             return vpreds
@@ -56,7 +59,10 @@ class CriticLossFunc(BaseLossFunc):
                                                         values=values,
                                                         response_mask=response_mask,
                                                         cliprange_value=self.cliprange_value)
-        value_loss = vf_loss
+        if use_dynamic_bsz and not forward_only:
+            value_loss = vf_loss * (batch['responses'].size(0) / actual_micro_batch_size)
+        else:
+            value_loss = vf_loss
         stats = {
             'critic/vf_loss': abs(vf_loss.detach().item()),
             'critic/vf_clipfrac': vf_clipfrac.detach().item(),
