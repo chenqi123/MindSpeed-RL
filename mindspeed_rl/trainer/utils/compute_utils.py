@@ -129,6 +129,7 @@ def dynamic_sampling(num_prompt_in_batch, data_num, n_samples_per_prompt, sampli
         batch_data, index = ray.get(
             sampling_transfer_dock.get_experience.remote(experience_consumer_stage, experience_columns, experience_count=data_num,
                                                      indexes=sorted_indexes.pop(0) if guarantee_order else None))
+        batch_data = remove_padding_tensor_dict_to_dict(batch_data)
         if batch_data and index:
             # filter by metric values
             metric_values = batch_data['metric_for_dapo']
@@ -147,6 +148,7 @@ def dynamic_sampling(num_prompt_in_batch, data_num, n_samples_per_prompt, sampli
             experience_data = extract_from_dict(batch_data, kept_idx_list)
             index_list = ray.get(transfer_dock.prefetch_request_index.remote(len(kept_idx_list)))
             if index_list:
+                experience_data = padding_dict_to_tensor_dict(experience_data)
                 ray.get(transfer_dock.put_experience.remote(experience_data, index_list))
 
     return num_prompt_in_batch
