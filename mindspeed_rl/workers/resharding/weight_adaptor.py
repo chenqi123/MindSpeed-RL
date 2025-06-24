@@ -1,4 +1,5 @@
 from abc import ABC, abstractmethod
+from typing import Callable, Type
 import re
 import torch
 
@@ -232,8 +233,56 @@ class MegatronVLLMWeightAdaptor(BaseWeightAdaptor):
 
         return weight_names_per_vpp_combined
 
+    @staticmethod
+    def _module_lookup(model: torch.nn.Module, path: str) -> Type[torch.nn.Module]:
+        module = model
+        for part in path.split(".")[:-1]:
+            if part.isdigit():
+                module = module[int(part)]
+            else:
+                module = getattr(module, part)
+
+        return type(module)
+
 
 class DeepSeekMVWeightAdaptor(MegatronVLLMWeightAdaptor):
+    @staticmethod
+    def replicated_linear_resharder(param: torch.Tensor, name: str) -> torch.Tensor:
+        if "shared_experts" not in name:
+            return param
+        from vllm.distributed.parallel_state import _TP
+
+        gathered_param = [torch.empty_like(param) for _ in range(_TP.world_size)]
+        torch.distributed.all_gather(gathered_param, param, group=_TP.device_group)
+        if "gate_up_proj" in name:
+            gate_lst = []
+            up_lst = []
+            for p in gathered_param:
+                gate, up = p.chunk(2, dim=0)
+                gate_lst.append(gate)
+                up_lst.append(up)
+            return torch.cat(gate_lst + up_lst, dim=0)
+        else:
+            return torch.cat(gathered_param, dim=1)
+
+    @classmethod
+    def _get_extra_resharder(
+        cls, model: torch.nn.Module, name: str
+    ) -> Callable[[torch.Tensor, str], torch.Tensor]:
+        from vllm.model_executor.layers.linear import ReplicatedLinear
+        # vllm_ascend patches must be imported first.
+        from vllm_ascend.patch import worker as _worker, platform as _platform
+        from vllm_ascend.models.deepseek_v2 import CustomDeepseekV2MergedReplicatedLinear
+
+        # 用于处理训推不规则切分带来的resharding问题，当前仅支持：
+        #
+        # - 共享专家在训练时作TP切分但推理不做TP切分
+        EXTRA_RESHARDER_REGISTRY = {
+            CustomDeepseekV2MergedReplicatedLinear: cls.replicated_linear_resharder,
+            ReplicatedLinear: cls.replicated_linear_resharder,
+        }
+        return EXTRA_RESHARDER_REGISTRY.get(super()._module_lookup(model, name))
+
     """
     Megatron-vLLM WeightAdaptor for DeepSeek model architectures.
     """
@@ -278,7 +327,13 @@ class DeepSeekMVWeightAdaptor(MegatronVLLMWeightAdaptor):
             elif 'q_a_proj' in name or 'q_proj' in name:
                 continue
             else:
-                weight_buffer_meta[name] = {'shape': param.shape, 'dtype': param.dtype}
+                weight_buffer_meta[name] = {
+                    'shape': param.shape,
+                    'dtype': param.dtype,
+                    'resharder':
+                    DeepSeekMVWeightAdaptor._get_extra_resharder(model, name),
+                }
+
         return weight_buffer_meta
 
     def convert_weight_name_meta(self, weight_names):
