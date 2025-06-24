@@ -67,6 +67,13 @@ class VLLMInferEngine(BaseInferEngine):
             trust_remote_code: bool = True,
             load_format: str = "megatron",
             enforce_eager: bool = False,
+            enable_expert_parallel: bool = False,
+            torchair_graph: bool = False,
+            chunked_prefill_enabled: bool = False,
+            enable_multistream_mla: bool = False,
+            enable_multistream_moe: bool = False,
+            enable_view_optimize: bool = False,
+            enable_kv_nz: bool = False,
             **kwargs
     ):
         """
@@ -183,8 +190,14 @@ class VLLMInferEngine(BaseInferEngine):
             seed=self.sampling_params.seed,
             additional_config={
                 'expert_tensor_parallel_size': infer_expert_tensor_parallel_size,
-                'enable_graph_mode': int(os.environ.get('VLLM_ENABLE_GRAPH_MODE', '0')),
                 'ascend_scheduler_config': {},
+                'torchair_graph_config': {
+                    'enabled': torchair_graph,
+                    'enable_multistream_mla': enable_multistream_mla,
+                    'enable_multistream_moe': enable_multistream_moe,
+                    'enable_view_optimize': enable_view_optimize,
+                    'enable_kv_nz': enable_kv_nz,
+                }
             }
         )
 

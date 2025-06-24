@@ -22,12 +22,20 @@ class GenerateConfig(BaseConfig):
 
     max_num_seqs: Maximum number of sequences to process simultaneously. Default is 256.
     max_model_len: Maximum model length (in tokens). Default is 2048.
+    max_num_batched_tokens: The maximum number of tokens model can run in a single batch. Default is 2048.
     dtype: Data type for model weights. Default is "bfloat16".
     gpu_memory_utilization: GPU memory utilization factor. Default is 0.5.
 
-    enforce_eager: Whether to always use eager-mode PyTorch. If True, we will disable ACL graph and always execute the model in eager mode. 
-                   If False, we will use ACL graph and eager execution in hybrid for maximal performance and flexibility. 
-
+    enforce_eager: Whether to always use eager-mode PyTorch. If True, we will disable ACL graph and always execute the model in eager mode.
+                   If False, we will use ACL graph and eager execution in hybrid for maximal performance and flexibility.
+    torchair_graph: Whether to enable TorchAir graph optimization. If True, uses accelerated computational graph optimizations.
+    chunked_prefill_enabled: Whether to split long-sequence prefill operations into chunks. If True, processes sequences in segments to reduce peak memory usage;
+                       If False, processes entire sequences at once (faster but requires more memory).
+    enable_expert_parallel: Whether to enable expert parallel computation for Mixture-of-Experts (MoE) layers.
+    enable_multistream_mla: Whether to put vector ops of MLA to another stream
+    enable_multistream_moe: Whether to enable multistream shared expert
+    enable_view_optimize: Whether to enable torchair view optimization
+    enable_kv_nz: Whether to enable kvcache NZ layout
     sampling_config: Configuration for text generation sampling. Default values are set for various sampling parameters.
         - num_completions: The number of independent completions to generate for each input prompt. Default is 1.
         - logprobs: The number of top tokens to return log probabilities for. Default is 1.
@@ -76,6 +84,13 @@ class GenerateConfig(BaseConfig):
         self.enable_prefix_caching = False
         self.num_scheduler_steps = 1
         self.enforce_eager = False
+        self.torchair_graph = False
+        self.chunked_prefill_enabled = False
+        self.enable_expert_parallel = False
+        self.enable_multistream_mla = False
+        self.enable_multistream_moe = False
+        self.enable_view_optimize = False
+        self.enable_kv_nz = False
 
         # 采样配置的默认值，用于生成文本时的采样策略设置
         self.sampling_config = {
