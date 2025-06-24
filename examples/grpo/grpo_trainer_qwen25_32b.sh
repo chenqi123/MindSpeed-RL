@@ -12,14 +12,14 @@ mkdir logs
 
 export TASK_QUEUE_ENABLE=2
 export HCCL_IF_BASE_PORT=24703
-export LD_PRELOAD=/usr/lib64/libjemalloc.so.2
+export LD_PRELOAD=/usr/local/lib/libjemalloc.so.2
 export MALLOC_MMAP_THRESHOLD_=512768
 export LCAL_COMM_ID=127.0.0.1:27001
 
 NNODES=1
 NPUS_PER_NODE=16
 #修改为对应主节点IP
-MASTER_ADDR="141.61.29.138"
+MASTER_ADDR="localhost"
 #获取当前机器IP
 CURRENT_IP=$(ip -4 addr show $(ip -o -4 route show to default | awk '{print $5}') | grep -oP '(?<=inet\s)\d+(\.\d+){3}')
 
