@@ -172,7 +172,7 @@ def verifier(responses, data, config, **kwargs):
         "strict_format": strict_format_reward,
         "base_acc": base_model_accuracy_reward,
         "math_17k_acc": math_17k_accuracy_reward,
-        "acc_for_dapo": accuracy_reward_for_dapo
+        "acc_for_dapo": accuracy_reward_for_dapo,
         "acc_for_ppo": ppo_accuracy_reward
     }
 
