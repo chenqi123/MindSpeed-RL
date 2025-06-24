@@ -29,6 +29,8 @@ def remove_padding_tensor_dict_to_dict(data_dict: TensorDict[str, Union[Tensor, 
     remove_padding_tensors = {}
     if data_dict is None:
         return remove_padding_tensors
+    if 'original_length' not in data_dict:
+        return data_dict
     data_lengths = data_dict['original_length']
     for idx, (key, dict_value) in enumerate(data_dict.items()):
         if key == 'original_length':
