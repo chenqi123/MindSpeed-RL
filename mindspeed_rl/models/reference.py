@@ -6,6 +6,7 @@ import torch
 from torch import Tensor
 
 from mindspeed_rl.models.base.base_training_engine import BaseTrainingEngine
+from mindspeed_rl.utils.utils import mstx_timer_decorator
 
 
 class Reference(BaseTrainingEngine):
@@ -25,6 +26,7 @@ class Reference(BaseTrainingEngine):
             model,
             beta=0,
             stage=None,
+            temperature: float = 1.0,
             forward_backward_func: Callable = None,
             **kwargs
     ):
@@ -33,6 +35,7 @@ class Reference(BaseTrainingEngine):
             beta=beta,
             stage=stage,
             role='reference',
+            temperature=temperature,
             forward_backward_func=forward_backward_func,
             **kwargs
         )
@@ -41,5 +44,6 @@ class Reference(BaseTrainingEngine):
                                              batch: Dict[str, torch.Tensor]) -> (Tensor, Dict):
         return output, batch
 
+    @mstx_timer_decorator
     def compute_log_prob(self, data: Dict) -> (Tensor, Dict):
         return super().forward(data)

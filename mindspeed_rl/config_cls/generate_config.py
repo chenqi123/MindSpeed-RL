@@ -25,6 +25,9 @@ class GenerateConfig(BaseConfig):
     dtype: Data type for model weights. Default is "bfloat16".
     gpu_memory_utilization: GPU memory utilization factor. Default is 0.5.
 
+    enforce_eager: Whether to always use eager-mode PyTorch. If True, we will disable ACL graph and always execute the model in eager mode. 
+                   If False, we will use ACL graph and eager execution in hybrid for maximal performance and flexibility. 
+
     sampling_config: Configuration for text generation sampling. Default values are set for various sampling parameters.
         - num_completions: The number of independent completions to generate for each input prompt. Default is 1.
         - logprobs: The number of top tokens to return log probabilities for. Default is 1.
@@ -72,6 +75,7 @@ class GenerateConfig(BaseConfig):
 
         self.enable_prefix_caching = False
         self.num_scheduler_steps = 1
+        self.enforce_eager = False
 
         # 采样配置的默认值，用于生成文本时的采样策略设置
         self.sampling_config = {
@@ -81,9 +85,15 @@ class GenerateConfig(BaseConfig):
             "top_k": 50,  # 采样时考虑的最高概率 token 的数量
             "min_p": 0.0,  # token 选择的最小概率阈值
             "temperature": 0.2,  # 控制预测随机性的温度参数
-            "detokenize": False  # 是否将生成的 token 转换回可读字符串
+            "detokenize": False,  # 是否将生成的 token 转换回可读字符串
+            "seed": None # 随机种子
         }
 
+        if config_dict.get("sampling_config") is not None:
+            for key, _ in config_dict["sampling_config"].items():
+                if key not in self.sampling_config:
+                    raise ValueError(f"The key: {key} is missing, causing the setup to fail. Please check."
+                            f" If necessary, register it in the config file.")    
+
         # 如果提供了配置字典，则更新默认值
-        if config_dict is not None:
-            self.update(config_dict)
+        self.update(config_dict)

@@ -1,8 +1,9 @@
-# pkill -9 python
-# ray stop --force
+pkill -9 python
+ray stop --force
+export RAY_DEDUP_LOGS=0
 export HYDRA_FULL_ERROR=1 
 
-DEFAULT_YAML="your yaml"
+DEFAULT_YAML="grpo_qwen25_7b_A3"
 YAML=${1:-$DEFAULT_YAML}
 echo "Use $YAML"
 
@@ -13,7 +14,7 @@ export TASK_QUEUE_ENABLE=2
 export HCCL_IF_BASE_PORT=24703
 
 NNODES=1
-NPUS_PER_NODE=8
+NPUS_PER_NODE=16
 #修改为对应主节点IP
 MASTER_ADDR="localhost"
 #获取当前机器IP

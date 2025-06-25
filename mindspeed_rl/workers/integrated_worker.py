@@ -126,7 +126,7 @@ class IntegratedWorker(ActorHybridWorkerBase, ReferenceWorkerBase, RewardWorkerB
             )
         )
         compute_log_prob_profiler = profiler_start(self.profiler_config, role="reference_compute_log_prob",
-                                                   profiler_iteration=self.prof_iteration)
+                                            profiler_iteration=self.prof_iteration)
         MsProbe.debugger_start(model=self.ref_model, tag="reference_compute_log_prob")
         if self.ref_forward_micro_batch_size is not None:
             with temporary_micro_batch_size(

@@ -55,7 +55,7 @@ sampling_config = {
 def make_megatron_config(args):
     megatron_config = MegatronConfig(
         training_config={'model': 'qwen25-7b', 'use_fused_rmsnorm': True, 'use_mcore_models': True,
-                         'sequence_parallel': True, 'use_flash_attn': True, 'use_mc2': True,
+                         'sequence_parallel': True, 'use_flash_attn': True, 
                          'no_masked_softmax_fusion': True, 'attention_softmax_in_fp32': True,
                          'no_gradient_accumulation_fusion': True, 'use_fused_swiglu': True,
                          'use_fused_rotary_pos_emb': True, 'bf16': True, 'use_distributed_optimizer': True,
@@ -75,7 +75,7 @@ def make_megatron_config(args):
                           'group_query_attention': True, 'num_query_groups': 4, 'attention_dropout': 0.0,
                           'init_method_std': '0.01', 'hidden_dropout': 0.0, 'adam_beta1': 0.9, 'adam_beta2': 0.95,
                           'position_embedding_type': 'rope', 'normalization': 'RMSNorm', 'use_fused_rmsnorm': True,
-                          'swiglu': True, 'use_flash_attn': True, 'use_mc2': True, 'no_masked_softmax_fusion': True,
+                          'swiglu': True, 'use_flash_attn': True, 'no_masked_softmax_fusion': True,
                           'attention_softmax_in_fp32': True, 'no_gradient_accumulation_fusion': True,
                           'use_fused_swiglu': True, 'use_fused_rotary_pos_emb': True, 'bf16': True}}
     )
@@ -306,6 +306,7 @@ class TestActor():
             train_tensor_parallel_size=args.train_tp,
             train_pipeline_parallel_size=args.train_pp,
             train_expert_parallel_size=args.train_ep,
+            train_context_parallel_size=args.train_cp,
             infer_tensor_parallel_size=args.infer_tp,
             infer_pipeline_parallel_size=args.infer_pp,
             infer_expert_parallel_size=args.infer_ep,
@@ -315,6 +316,7 @@ class TestActor():
             dtype="bfloat16",
             gpu_memory_utilization=0.6,
             trust_remote_code=True,
+            enforce_eager=True,
             megatron_config=megatron_config
         )
         self.megatron_offloader = MegatronOffLoader(self.model, self.optimizer)
@@ -364,6 +366,7 @@ def parse_args():
     parser.add_argument("--train-tp", type=int, default=2)
     parser.add_argument("--train-pp", type=int, default=2)
     parser.add_argument("--train-ep", type=int, default=1)
+    parser.add_argument("--train_cp", type=int, default=1)
     parser.add_argument("--infer-tp", type=int, default=4)
     parser.add_argument("--infer-pp", type=int, default=1)
     parser.add_argument("--infer-ep", type=int, default=1)

@@ -6,6 +6,7 @@ import torch
 from torch import Tensor
 
 from mindspeed_rl.models.base.base_training_engine import BaseTrainingEngine
+from mindspeed_rl.utils.utils import mstx_timer_decorator
 
 
 class Reward(BaseTrainingEngine):
@@ -25,6 +26,7 @@ class Reward(BaseTrainingEngine):
             model,
             beta: float = 0,
             stage: str = None,
+            temperature: float = 1.0,
             forward_backward_func: Callable = None,
             **kwargs
     ):
@@ -33,6 +35,7 @@ class Reward(BaseTrainingEngine):
             beta=beta,
             stage=stage,
             role='reward',
+            temperature=temperature,
             forward_backward_func=forward_backward_func,
             **kwargs
         )
@@ -42,5 +45,6 @@ class Reward(BaseTrainingEngine):
         torch.Tensor, Dict[str, torch.Tensor]]:
         return output, batch
 
+    @mstx_timer_decorator
     def compute_rm_score(self, data: Dict) -> Tensor:
         return super().forward(data)
