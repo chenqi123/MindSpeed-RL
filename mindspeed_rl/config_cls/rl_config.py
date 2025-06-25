@@ -50,7 +50,8 @@ class RLConfig(BaseConfig):
     blocking: Whether to enable blocking mode (default: False)
     num_cpus_for_local_task: Number of CPUs for local ray task (default: 1)
     num_cpus_for_placement_group: Number of CPUs for ray worker placement group
-
+    ras_flag: open ras() or not (default: False)
+    save_checkpoint_count: save checkpoint count (default: 2)
     is_multimodal: Whether base model is a multimodal model or not (default: False)
     # Default values can still be defined if no config is provided
     
@@ -116,6 +117,10 @@ class RLConfig(BaseConfig):
 
         self.use_dynamic_bsz = False
         self.max_packing_token_size = 4096
+
+        # Ras¿ØÖÆ
+        self.ras_flag = True
+        self.save_checkpoint_count = 2
 
         if config_dict.get("actor_resource") is not None:
             for key, _ in config_dict["actor_resource"].items():
