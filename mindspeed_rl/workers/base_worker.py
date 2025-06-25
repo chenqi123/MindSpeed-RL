@@ -397,15 +397,15 @@ class BaseWorker(BaseRayWorker, ABC):
             if self.sampling_transfer_dock and ray.get(self.sampling_transfer_dock.get_cur_index.remote()):
                 batch_data, index = ray.get(
                     self.sampling_transfer_dock.get_experience.remote(experience_consumer_stage, experience_columns,
-                                                                      experience_count, indexes=indexes,
-                                                                      get_n_samples=get_n_samples,
-                                                                      use_batch_seqlen_balance=self.rl_config.use_dp_batch_balance))  # cpu数据
+                                                       experience_count, indexes=indexes,
+                                                       get_n_samples=get_n_samples,
+                                                       use_batch_seqlen_balance=self.rl_config.use_dp_batch_balance))  # cpu数据
             else:
                 batch_data, index = ray.get(
                     self.td.get_experience.remote(experience_consumer_stage, experience_columns,
-                                                  experience_count, indexes=indexes,
-                                                  get_n_samples=get_n_samples,
-                                                  use_batch_seqlen_balance=self.rl_config.use_dp_batch_balance))  # cpu数据
+                                                       experience_count, indexes=indexes,
+                                                       get_n_samples=get_n_samples,
+                                                       use_batch_seqlen_balance=self.rl_config.use_dp_batch_balance))  # cpu数据
             if not index:  # 判断是否取出数据，未取出数据为-1
                 index = [-1] * experience_count
             elif is_multimodal():
