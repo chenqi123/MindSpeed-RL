@@ -20,13 +20,14 @@ class RayBaseTrainer(object):
                  actor_worker: RayActorGroup = None,
                  ref_worker: RayActorGroup = None,
                  reward_list: List[Union[RayActorGroup, RuleReward]] = None,
+                 critic_worker: RayActorGroup = None,
                  train_iters: int = 1,
                  save_interval: int = 1,
                  gamma: float = 1.0,
                  lam: float = 0.95,
                  adv_estimator: str = "group_norm",
                  missing_eos_penalty: float = 1.0,
-                 kl_penalty: str = 'kl',
+                 kl_penalty: str = 'low_var_kl',
                  kl_ctrl_type: str = 'fixed',
                  kl_horizon: int = 1000,
                  kl_target: float = 100.0,
@@ -38,12 +39,14 @@ class RayBaseTrainer(object):
                  dataset_additional_keys: List[str] = None,
                  blocking: bool = False,
                  guarantee_order: bool = False,
+                 use_dp_batch_balance: bool = False,
                  num_cpus_for_local_task: float = 0.1,
                  **kwargs):
 
         self.actor_worker = actor_worker
         self.ref_worker = ref_worker
         self.reward_list = reward_list
+        self.critic_worker = critic_worker
         self.train_iters = train_iters
         self.save_interval = save_interval
         self.gamma = gamma
@@ -62,6 +65,7 @@ class RayBaseTrainer(object):
         self.dataset_additional_keys = dataset_additional_keys
         self.blocking = blocking
         self.guarantee_order = guarantee_order
+        self.use_dp_batch_balance = use_dp_batch_balance
         self.num_cpus_for_local_task = num_cpus_for_local_task
         self.kwargs = kwargs
 

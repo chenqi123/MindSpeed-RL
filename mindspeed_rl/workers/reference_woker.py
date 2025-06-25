@@ -11,12 +11,15 @@ from mindspeed_rl.config_cls.megatron_config import MegatronConfig
 from mindspeed_rl.config_cls.rl_config import RLConfig
 from mindspeed_rl.config_cls.generate_config import GenerateConfig
 from mindspeed_rl.models.reference import Reference
-from mindspeed_rl.utils.utils import get_least_common_multiple
 from mindspeed_rl.utils.pad_process import truncate_rows
 from mindspeed_rl.utils.tokenizer import BaseTokenizer
 from mindspeed_rl.workers.base_worker import BaseWorker
 from mindspeed_rl.utils.compute import get_parallel_state
-from mindspeed_rl.trainer.utils.parallel_state import is_pipeline_last_stage, get_tensor_model_parallel_rank
+from mindspeed_rl.trainer.utils.parallel_state import is_pipeline_last_stage, get_tensor_model_parallel_rank, get_context_parallel_rank
+from mindspeed_rl.utils.loggers import Loggers
+from mindspeed_rl.utils.utils import mstx_timer_decorator, is_multimodal
+
+logger = Loggers(__name__)
 
 
 class ReferenceWorkerBase(BaseWorker):
@@ -68,6 +71,8 @@ class ReferenceWorkerBase(BaseWorker):
             self.megatron_config.iteration = 0
             self.megatron_config.num_floating_point_operations_so_far = 0
 
+        megatron_module = self.get_megatron_module()
+
         self.reference = Reference(
             self.model,
             beta=self.rl_config.beta,
@@ -77,15 +82,27 @@ class ReferenceWorkerBase(BaseWorker):
             generate_config=self.generate_config,
             stage=self.megatron_config.stage,
             forward_backward_func=self.forward_backward_func,
-            micro_batch_size=self.megatron_config.micro_batch_size
+            micro_batch_size=self.megatron_config.micro_batch_size,
+            use_dynamic_bsz=self.rl_config.use_dynamic_bsz,
+            max_packing_token_size=self.rl_config.max_packing_token_size,
+            use_remove_padding=self.rl_config.use_remove_padding,
+            set_actual_seq_len=megatron_module['set_actual_seq_len'],
+            context_parallel_algo=self.megatron_config.context_parallel_algo,
+            context_parallel_size=self.megatron_config.context_parallel_size,
+            temperature=self.generate_config.sampling_config["temperature"]
         )
 
-    def init_transfer_dock(self, td):
+    def init_transfer_dock(self, td, mm_td, sampling_transfer_dock=None):
         self.td = td
+        self.mm_td = mm_td
+        self.sampling_transfer_dock = sampling_transfer_dock
 
+    @mstx_timer_decorator
     def compute_ref_log_prob(self):
         experience_consumer_stage = 'ref_log_prob'
         experience_columns = ['input_ids', 'responses', 'response_length', 'prompt_length']
+        if is_multimodal():
+            experience_columns.extend(['attention_mask', 'position_ids', 'input_ids_length'])
         experience_count = self.rl_config.ref_dispatch_size
         sorted_indexes = self.get_dp_range_indexes(experience_count,
                                                    use_vllm=False) if self.rl_config.guarantee_order else None
@@ -96,10 +113,12 @@ class ReferenceWorkerBase(BaseWorker):
                                                                  experience_columns,
                                                                  experience_count,
                                                                  tp_size=self.megatron_config.tensor_model_parallel_size,
+                                                                 cp_size=self.megatron_config.context_parallel_size,
+                                                                 cp_algo=self.megatron_config.context_parallel_algo,
                                                                  indexes=sorted_indexes.pop(
                                                                      0) if self.rl_config.guarantee_order else None,
                                                                  get_n_samples=False)
-            
+
             if not start_time_defined:
                 start_time = time.time()
                 start_time_defined = True
@@ -128,9 +147,10 @@ class ReferenceWorkerBase(BaseWorker):
                             cumulate=True
                         )
                     )
+
         parallel_state = get_parallel_state()
         use_vllm = False
-        if is_pipeline_last_stage(parallel_state, use_vllm) and get_tensor_model_parallel_rank(parallel_state, use_vllm) == 0:
+        if is_pipeline_last_stage(parallel_state, use_vllm) and get_tensor_model_parallel_rank(parallel_state, use_vllm) == 0 and self.parallel_state.get_context_parallel_rank() == 0:
             ref_end_time = time.time()
             ray.get(
                     self.td.update_metrics.remote(
@@ -139,7 +159,6 @@ class ReferenceWorkerBase(BaseWorker):
                     )
             )
         logger.info("finish compute ref log prob")
-        self.empty_cache()
 
 
 @ray.remote(resources={"NPU": 0.3})
