@@ -41,6 +41,11 @@ class GenerateConfig(BaseConfig):
     """
 
     def __init__(self, config_dict):
+        # 多图场景最多图片数量。
+        self.limit_mm_image_per_prompt = 1
+        # 多图场景最多视频数量。
+        self.limit_mm_video_per_prompt = 0
+
         self.data_parallel_size = None
         # 设置 tokenizer 的名称或路径，默认指向一个示例路径，可根据实际情况修改
         self.tokenizer_name_or_path = "/path/to/tokenizer"
@@ -75,7 +80,7 @@ class GenerateConfig(BaseConfig):
 
         self.enable_prefix_caching = False
         self.num_scheduler_steps = 1
-        self.enforce_eager = False
+        self.enforce_eager = True
 
         # 采样配置的默认值，用于生成文本时的采样策略设置
         self.sampling_config = {
