@@ -361,10 +361,17 @@ class BaseWorker(BaseRayWorker, ABC):
         else:
             return {}, []
 
-    def dispatch_transfer_dock_data_ray(self, experience_consumer_stage,
-                                        experience_columns, experience_count, tp_size=1, cp_size=1, cp_algo=None,
-                                        use_vllm=False, indexes=None,
-                                        get_n_samples=True):
+    @mstx_timer_decorator
+    def dispatch_transfer_dock_data(self, experience_consumer_stage,
+                                    experience_columns, experience_count, tp_size=1, cp_size=1, cp_algo=None,
+                                    use_vllm=False, indexes=None,
+                                    get_n_samples=True):
+        if hasattr(self, "zmq_server") or hasattr(self, "zmq_client"):
+            return self.dispatch_transfer_dock_data_zmq(experience_consumer_stage,
+                                                        experience_columns, experience_count,
+                                                        tp_size, cp_size, cp_algo,
+                                                        use_vllm, indexes, get_n_samples)
+
         pad_id = self.tokenizer.pad if self.tokenizer.pad else self.tokenizer.eod
         if is_multimodal():
             mm_columns = ray.get(self.mm_td.get_columns.remote(experience_consumer_stage))
@@ -389,18 +396,16 @@ class BaseWorker(BaseRayWorker, ABC):
         if rank_flg:
             if self.sampling_transfer_dock and ray.get(self.sampling_transfer_dock.get_cur_index.remote()):
                 batch_data, index = ray.get(
-                    self.sampling_transfer_dock.get_experience.remote(
-                        experience_consumer_stage, experience_columns,
-                        experience_count, indexes=indexes,
-                        get_n_samples=get_n_samples,
-                        use_batch_seqlen_balance=self.rl_config.use_dp_batch_balance))  # cpu数据
+                    self.sampling_transfer_dock.get_experience.remote(experience_consumer_stage, experience_columns,
+                                                                      experience_count, indexes=indexes,
+                                                                      get_n_samples=get_n_samples,
+                                                                      use_batch_seqlen_balance=self.rl_config.use_dp_batch_balance))  # cpu数据
             else:
                 batch_data, index = ray.get(
-                    self.td.get_experience.remote(
-                        experience_consumer_stage, experience_columns,
-                        experience_count, indexes=indexes,
-                        get_n_samples=get_n_samples,
-                        use_batch_seqlen_balance=self.rl_config.use_dp_batch_balance))  # cpu数据
+                    self.td.get_experience.remote(experience_consumer_stage, experience_columns,
+                                                  experience_count, indexes=indexes,
+                                                  get_n_samples=get_n_samples,
+                                                  use_batch_seqlen_balance=self.rl_config.use_dp_batch_balance))  # cpu数据
             if not index:  # 判断是否取出数据，未取出数据为-1
                 index = [-1] * experience_count
             elif is_multimodal():
@@ -568,26 +573,6 @@ class BaseWorker(BaseRayWorker, ABC):
             return padded_batch_data, index_without_pad
         else:
             return {}, []
-
-    @mstx_timer_decorator
-    def dispatch_transfer_dock_data(self, experience_consumer_stage,
-                                    experience_columns, experience_count, tp_size=1, cp_size=1, cp_algo=None,
-                                    use_vllm=False, indexes=None,
-                                    get_n_samples=True):
-        if hasattr(self, "zmq_server") or hasattr(self, "zmq_client"):
-            padded_batch_data, index_without_pad = self.dispatch_transfer_dock_data_zmq(
-                experience_consumer_stage,
-                experience_columns, experience_count, tp_size, cp_size, cp_algo,
-                use_vllm, indexes, get_n_samples
-            )
-        else:
-            padded_batch_data, index_without_pad = self.dispatch_transfer_dock_data_ray(
-                experience_consumer_stage,
-                experience_columns, experience_count, tp_size, cp_size, cp_algo,
-                use_vllm, indexes, get_n_samples
-            )
-
-        return padded_batch_data, index_without_pad
 
     @mstx_timer_decorator
     def collect_transfer_dock_data(self, output, index, use_vllm=False):
