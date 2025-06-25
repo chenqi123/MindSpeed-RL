@@ -25,6 +25,7 @@ from mindspeed_rl.workers.base_worker import BaseWorker
 from mindspeed_rl.workers.resharding.megatron_sharding_manager import MegatronShardingManager, MegatronOffLoader
 from mindspeed_rl.utils.utils import num_floating_point_operations, get_attr_wrapped_model, mstx_timer_decorator, profiler_start, profiler_step, is_multimodal
 from mindspeed_rl.utils.pad_process import remove_padding_and_split_to_list, truncate_rows
+from mindspeed_rl.utils.zmq_communication import ZmqServer, ZmqClient, ZmqServerInfo, ZmqClientInfo
 
 
 class ActorState(Enum):
@@ -479,6 +480,27 @@ class ActorHybridWorkerBase(BaseWorker):
             limit_mm_image_per_prompt=self.generate_config.limit_mm_image_per_prompt,
             limit_mm_video_per_prompt=self.generate_config.limit_mm_video_per_prompt
         )
+
+        if self.rl_config.zmq_communication:
+            from vllm.distributed import parallel_state as vpu
+            if vpu.get_tensor_model_parallel_rank() == 0 and \
+                vpu.get_pipeline_model_parallel_group().rank_in_group == 0:
+                server_info = ZmqServerInfo()
+                server_info.global_rank = self._rank
+                server_info.dp_world_size = (vpu.get_tensor_model_parallel_world_size() *
+                                             vpu.get_pp_group().world_size)
+                server_info.ip_addr = self._master_addr
+                server_info.register_port = self._get_free_port()
+                server_info.publisher_port = self._get_free_port()
+                server_info.reliability_port = self._get_free_port()
+                server_info.use_vllm = True
+                self.zmq_server_vllm = ZmqServer(server_info, vpu)
+            else:
+                client_info = ZmqClientInfo()
+                client_info.global_rank = self._rank
+                client_info.use_vllm = True
+                self.zmq_client_vllm = ZmqClient(client_info, vpu)
+
         return rollout
 
     def _build_sharding_manager(self):

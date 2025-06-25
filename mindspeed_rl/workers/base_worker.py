@@ -38,6 +38,8 @@ from mindspeed_rl.utils.utils import get_current_dp_range_indexes
 from mindspeed_rl.trainer.utils.transfer_dock import pack_experience_columns, unpack_pad_experience
 from mindspeed_rl.trainer.utils.mm_transfer_dock import unpack_mm_experience
 from mindspeed_rl.utils.utils import mstx_timer_decorator, is_multimodal
+from mindspeed_rl.utils.zmq_communication import (ZmqServer, ZmqClient, ZmqServerInfo, ZmqClientInfo,
+                                                  ZMQ_ROLE_NONE, ZMQ_ROLE_CLIENT, ZMQ_ROLE_SERVER)
 
 logger = Loggers("base_worker")
 
@@ -62,6 +64,7 @@ class BaseRayWorker:
             self._master_addr = os.environ.get("MASTER_ADDR")
             self._master_port = os.environ.get("MASTER_PORT")
         os.environ["LOCAL_RANK"] = str(self._local_rank)
+        self.zmq_role = ZMQ_ROLE_NONE
         logger.info(f"worker init begin, current device id: {current_device}, rank: {self._rank},"
                     f" world_size: {self._world_size}, local rank: {self._local_rank},"
                     f" master_addr: {self._master_addr}, master_port: {self._master_port}")
@@ -162,6 +165,9 @@ class BaseWorker(BaseRayWorker, ABC):
         self.td = None
         self.mm_td = None
         self.args = None
+        self.zmq_server = None
+        self.zmq_client = None
+        self.zmq_role = ZMQ_ROLE_NONE
 
     @mstx_timer_decorator
     def all_consumed(self, experience_consumer_stage, sorted_indexes, use_vllm=False):
@@ -221,6 +227,27 @@ class BaseWorker(BaseRayWorker, ABC):
         self.args = self.get_args()
         self.forward_backward_func = self.get_forward_backward_func()
 
+        if self.rl_config.zmq_communication:
+            if (get_tensor_model_parallel_rank(self.parallel_state, False) == 0 and
+                get_context_parallel_rank(self.parallel_state, False) == 0 and
+                get_pipeline_model_parallel_rank(self.parallel_state, False) == 0):
+                server_info = ZmqServerInfo()
+                server_info.global_rank = self._rank
+                server_info.dp_world_size = (self.parallel_state.get_tensor_model_parallel_world_size() *
+                                             self.parallel_state.get_pipeline_model_parallel_world_size() *
+                                             self.parallel_state.get_context_parallel_world_size())
+                server_info.ip_addr = self._master_addr
+                server_info.register_port = self._get_free_port()
+                server_info.publisher_port = self._get_free_port()
+                server_info.reliability_port = self._get_free_port()
+                self.zmq_role = ZMQ_ROLE_SERVER
+                self.zmq_server = ZmqServer(server_info, self.parallel_state)
+            else:
+                client_info = ZmqClientInfo()
+                client_info.global_rank = self._rank
+                self.zmq_role = ZMQ_ROLE_CLIENT
+                self.zmq_client = ZmqClient(client_info, self.parallel_state)
+
     def initialize(self):
         """
         Initialize models. These models perform actual training and inference operations. For details,
@@ -262,11 +289,82 @@ class BaseWorker(BaseRayWorker, ABC):
         """Clear GPU cache (can be overridden by subclasses)"""
         torch.cuda.empty_cache()
 
-    @mstx_timer_decorator
-    def dispatch_transfer_dock_data(self, experience_consumer_stage,
-                                    experience_columns, experience_count, tp_size=1, cp_size=1, cp_algo=None,
-                                    use_vllm=False, indexes=None,
-                                    get_n_samples=True):
+    def dispatch_transfer_dock_data_zmq(self, experience_consumer_stage,
+                                        experience_columns, experience_count, tp_size=1, cp_size=1, cp_algo=None,
+                                        use_vllm=False, indexes=None,
+                                        get_n_samples=True):
+        server_flag = (get_tensor_model_parallel_rank(self.parallel_state, use_vllm) == 0 and
+                       get_pipeline_model_parallel_rank(self.parallel_state, use_vllm) == 0 and
+                       get_context_parallel_rank(self.parallel_state, use_vllm) == 0 if use_vllm is False else True)
+        if is_multimodal():
+            mm_columns = ray.get(self.mm_td.get_columns.remote(experience_consumer_stage))
+        else:
+            mm_columns = []
+
+        batch_data = {}
+        batch_mm_data = {}
+        if server_flag:
+            if self.sampling_transfer_dock and ray.get(self.sampling_transfer_dock.get_cur_index.remote()):
+                batch_data, index = ray.get(
+                    self.sampling_transfer_dock.get_experience.remote(
+                        experience_consumer_stage, experience_columns,
+                        experience_count, indexes=indexes,
+                        get_n_samples=get_n_samples,
+                        use_batch_seqlen_balance=self.rl_config.use_dp_batch_balance))  # cpu数据
+            else:
+                batch_data, index = ray.get(
+                    self.td.get_experience.remote(
+                        experience_consumer_stage, experience_columns,
+                        experience_count, indexes=indexes,
+                        get_n_samples=get_n_samples,
+                        use_batch_seqlen_balance=self.rl_config.use_dp_batch_balance))  # cpu数据
+            if not index:  # 判断是否取出数据，未取出数据为-1
+                index = [-1] * experience_count
+            elif is_multimodal():
+                batch_mm_data = ray.get(self.mm_td.get_experience.remote(mm_columns, index, get_n_samples))
+
+            if not index:
+                index = [-1] * experience_count
+            send_index_dict = {}
+            send_index_dict["index"] = torch.tensor(index + ([-1] * (experience_count - len(index))))
+            zmq_server = self.zmq_server if use_vllm is False else self.zmq_server_vllm
+            index_dict = zmq_server.dispatch_transfer_docker_data(send_index_dict)
+        else:
+            zmq_client = self.zmq_client if use_vllm is False else self.zmq_client_vllm
+            index_dict = zmq_client.wait_publisher_message()
+
+        if index_dict["index"].tolist()[0] == -1:
+            return None, None
+
+        if server_flag:
+            batch_data, batch_data_length = pack_experience_columns(batch_data, experience_count)
+            zmq_server = self.zmq_server if use_vllm is False else self.zmq_server_vllm
+            data_dict = zmq_server.dispatch_transfer_docker_data(batch_data)
+            data_length_dict = zmq_server.dispatch_transfer_docker_data(batch_data_length)
+        else:
+            zmq_client = self.zmq_client if use_vllm is False else self.zmq_client_vllm
+            data_dict = zmq_client.wait_publisher_message()
+            data_length_dict = zmq_client.wait_publisher_message()
+
+        if len(mm_columns) > 0:
+            batch_mm_data = self.get_batch_mm_data(batch_mm_data, mm_columns, server_flag, use_vllm)
+
+        if data_dict:
+            pad_id = self.tokenizer.pad if self.tokenizer.pad else self.tokenizer.eod
+            if is_multimodal():
+                padded_batch_data = unpack_pad_experience(data_dict, data_length_dict, pad_id, 1)
+                batch_mm_data = unpack_mm_experience(batch_mm_data)
+                padded_batch_data.update(batch_mm_data)
+            else:
+                padded_batch_data = unpack_pad_experience(data_dict, data_length_dict, pad_id, tp_size * cp_size)
+            return padded_batch_data, index_dict["index"].tolist()
+        else:
+            return {}, []
+
+    def dispatch_transfer_dock_data_ray(self, experience_consumer_stage,
+                                        experience_columns, experience_count, tp_size=1, cp_size=1, cp_algo=None,
+                                        use_vllm=False, indexes=None,
+                                        get_n_samples=True):
         pad_id = self.tokenizer.pad if self.tokenizer.pad else self.tokenizer.eod
         if is_multimodal():
             mm_columns = ray.get(self.mm_td.get_columns.remote(experience_consumer_stage))
@@ -291,16 +389,18 @@ class BaseWorker(BaseRayWorker, ABC):
         if rank_flg:
             if self.sampling_transfer_dock and ray.get(self.sampling_transfer_dock.get_cur_index.remote()):
                 batch_data, index = ray.get(
-                    self.sampling_transfer_dock.get_experience.remote(experience_consumer_stage, experience_columns,
-                                                       experience_count, indexes=indexes,
-                                                       get_n_samples=get_n_samples,
-                                                       use_batch_seqlen_balance=self.rl_config.use_dp_batch_balance))  # cpu数据
+                    self.sampling_transfer_dock.get_experience.remote(
+                        experience_consumer_stage, experience_columns,
+                        experience_count, indexes=indexes,
+                        get_n_samples=get_n_samples,
+                        use_batch_seqlen_balance=self.rl_config.use_dp_batch_balance))  # cpu数据
             else:
                 batch_data, index = ray.get(
-                    self.td.get_experience.remote(experience_consumer_stage, experience_columns,
-                                                       experience_count, indexes=indexes,
-                                                       get_n_samples=get_n_samples,
-                                                       use_batch_seqlen_balance=self.rl_config.use_dp_batch_balance))  # cpu数据
+                    self.td.get_experience.remote(
+                        experience_consumer_stage, experience_columns,
+                        experience_count, indexes=indexes,
+                        get_n_samples=get_n_samples,
+                        use_batch_seqlen_balance=self.rl_config.use_dp_batch_balance))  # cpu数据
             if not index:  # 判断是否取出数据，未取出数据为-1
                 index = [-1] * experience_count
             elif is_multimodal():
@@ -468,6 +568,26 @@ class BaseWorker(BaseRayWorker, ABC):
             return padded_batch_data, index_without_pad
         else:
             return {}, []
+
+    @mstx_timer_decorator
+    def dispatch_transfer_dock_data(self, experience_consumer_stage,
+                                    experience_columns, experience_count, tp_size=1, cp_size=1, cp_algo=None,
+                                    use_vllm=False, indexes=None,
+                                    get_n_samples=True):
+        if hasattr(self, "zmq_server") or hasattr(self, "zmq_client"):
+            padded_batch_data, index_without_pad = self.dispatch_transfer_dock_data_zmq(
+                experience_consumer_stage,
+                experience_columns, experience_count, tp_size, cp_size, cp_algo,
+                use_vllm, indexes, get_n_samples
+            )
+        else:
+            padded_batch_data, index_without_pad = self.dispatch_transfer_dock_data_ray(
+                experience_consumer_stage,
+                experience_columns, experience_count, tp_size, cp_size, cp_algo,
+                use_vllm, indexes, get_n_samples
+            )
+
+        return padded_batch_data, index_without_pad
 
     @mstx_timer_decorator
     def collect_transfer_dock_data(self, output, index, use_vllm=False):

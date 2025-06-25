@@ -55,6 +55,7 @@ class RLConfig(BaseConfig):
     use_dp_batch_balance: Whether to use dynamic batch size balancing across data parallel ranks (default: False)
     # Default values can still be defined if no config is provided
     use_remove_padding: Whether to use packed sequences for forward (default: False)
+    zmq_communication: use zmq for dispatch data(default: True)
     '''
 
     def __init__(self, config_dict):
@@ -137,6 +138,8 @@ class RLConfig(BaseConfig):
         self.filter_groups_metric = "acc"
         self.filter_groups_max_batches = 1
         self.filter_groups_train_batch_size = 1
+
+        self.zmq_communication = True
 
         if config_dict.get("actor_resource") is not None:
             for key, _ in config_dict["actor_resource"].items():
