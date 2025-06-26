@@ -399,7 +399,11 @@ class ActorHybridWorkerBase(BaseWorker):
     def check_all_dp_ckpt_files(self, iteration) -> bool:
         all_dir_names = self.get_all_check_directories(iteration)
 
-        files = ["distrib_optim.pt", "model_optim_rng.pt"]
+        if self.megatron_config.use_distributed_optimizer is True:
+            files = ["distrib_optim.pt", "model_optim_rng.pt"]
+        else:
+            files = ["model_optim_rng.pt"]
+
         max_wait_time = 300
         start_time = time.time()
         while True:
@@ -412,7 +416,7 @@ class ActorHybridWorkerBase(BaseWorker):
                 for file in files:
                     file_name = os.path.join(dir_name, file)
                     try:
-                        if os.path.exists(file_name) or os.path.getsize(file_name) == 0:
+                        if not os.path.exists(file_name) or os.path.getsize(file_name) == 0:
                             success_flag = False
                             break
                         with open(file_name, 'rb') as f:
@@ -431,20 +435,20 @@ class ActorHybridWorkerBase(BaseWorker):
 
     def async_save_distribute_ckpt(self, distribute_optim, iteration: int):
         model_rng_checkpoint_name = self.get_checkpoint_name(self.args.save, iteration)
-        distribute_optim_ckpt_name = os.path.join(os.path.dirname(model_rng_checkpoint_name), "distrib_optim.pt")
-        logger.info(f"set checkpoint distribute optim name: {distribute_optim_ckpt_name}")
-
-        self.save_checkpoints_file(distribute_optim_ckpt_name, distribute_optim)
-
-        # check torch.save ckpt
-        ckpt_files = [model_rng_checkpoint_name, distribute_optim_ckpt_name]
+        if self.megatron_config.use_distributed_optimizer is True:
+            distribute_optim_ckpt_name = os.path.join(os.path.dirname(model_rng_checkpoint_name), "distrib_optim.pt")
+            logger.info(f"set checkpoint distribute optim name: {distribute_optim_ckpt_name}")
+            self.save_checkpoints_file(distribute_optim_ckpt_name, distribute_optim)
+            ckpt_files = [model_rng_checkpoint_name, distribute_optim_ckpt_name]
+        else:
+            ckpt_files = [model_rng_checkpoint_name]
         for ckpt_file in ckpt_files:
             if self.check_file_integrity(ckpt_file) != 0:
                 return
 
         # write iteration result
         if self._rank == 0:
-            if self.check_all_dp_ckpt_files(iteration) != 0:
+            if self.check_all_dp_ckpt_files(iteration) is not True:
                 return
 
             tracker_filename = os.path.join(self.args.save, "latest_checkpointed_iteration.txt")
@@ -556,9 +560,6 @@ class ActorHybridWorkerBase(BaseWorker):
         if rank_id == 0:
             thread_save = threading.Thread(target=self.async_save_model_rng_ckpt, args=(iteration, ))
             thread_save.start()
-
-        if self.megatron_config.use_distributed_optimizer is False:
-            return
 
         if self.rl_config.ras_flag is True:
             self.async_cpu_gather_shards(iteration)
