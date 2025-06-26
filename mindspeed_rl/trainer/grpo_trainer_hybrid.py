@@ -96,8 +96,12 @@ class RayGRPOTrainer(RayBaseTrainer):
         self.set_actor_log_prob_skip_flag()
 
     def transfer_dock_init(self):
-        self.transfer_dock = GRPOTransferDock.remote(self.global_batch_size, self.n_samples_per_prompt,
-                                                     self.metrics, addition_columns=self.dataset_additional_keys)
+        self.transfer_dock = GRPOTransferDock.remote(
+            self.global_batch_size,
+            self.n_samples_per_prompt,
+            self.metrics,
+            addition_columns=self.dataset_additional_keys
+        )
         if is_multimodal():
             self.mm_transfer_dock = MMGRPOTransferDock.remote(self.global_batch_size, self.n_samples_per_prompt)
 
