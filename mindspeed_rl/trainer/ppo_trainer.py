@@ -11,7 +11,7 @@ from torch.utils.data import DataLoader
 from mindspeed_rl.utils.tokenizer import BaseTokenizer
 from mindspeed_rl.workers.rule_reward import RuleReward
 from mindspeed_rl.trainer.base import RayBaseTrainer
-from mindspeed_rl.trainer.utils.transfer_dock import PPOTransferDock
+from mindspeed_rl.trainer.utils.transfer_dock import GRPOTransferDock
 from mindspeed_rl.trainer.utils.compute_utils import compute_advantage, compute_ppo_data_metrics, apply_kl_penalty
 from mindspeed_rl.workers.scheduler.launcher import RayActorGroup
 from mindspeed_rl.utils.loggers import Loggers
@@ -95,10 +95,19 @@ class RayPPOTrainer(RayBaseTrainer):
         self.transfer_dock_init()
         self.kwargs = kwargs
         self.set_actor_log_prob_skip_flag()
+        self.addition_columns = ['values']
+        self.addition_consumers = [ "compute_kl", "critic_train", "critic_compute_values"]
+        if self.dataset_additional_keys:
+            self.addition_columns.extend(self.dataset_additional_keys)
 
     def transfer_dock_init(self):
-        self.transfer_dock = PPOTransferDock.remote(self.global_batch_size, self.n_samples_per_prompt,
-                                                     self.metrics, addition_columns=self.dataset_additional_keys)
+        self.transfer_dock = GRPOTransferDock.remote(
+            self.global_batch_size,
+            self.n_samples_per_prompt,
+            self.metrics,
+            addition_columns=self.addition_columns,
+            addition_consumers=self.addition_consumers
+        )
         self.actor_worker.sync_init_transfer_dock(self.transfer_dock)
         self.ref_worker.sync_init_transfer_dock(self.transfer_dock)
         self.critic_worker.sync_init_transfer_dock(self.transfer_dock)

@@ -128,10 +128,6 @@ def compute_verifier_score(batch, megatron_config, rl_config, tokenizer, ignore_
         device=reward_index.device
     ).reshape(reward_index.shape)
 
-    # scores = scores.reshape(-1, rl_config.n_samples_per_prompt)
-    # scores = (scores - scores.mean(dim=1, keepdim=True)) / (scores.std(dim=1, keepdim=True) + 1e-6)
-    # scores = scores.reshape(reward_index.shape)
-
     scores = torch.tensor(
         scores,
         dtype=torch.float32,
