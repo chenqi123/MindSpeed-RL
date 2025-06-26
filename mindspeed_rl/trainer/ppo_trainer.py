@@ -92,13 +92,13 @@ class RayPPOTrainer(RayBaseTrainer):
 
         self.transfer_dock = None
         self.metrics = Metric()
-        self.transfer_dock_init()
         self.kwargs = kwargs
         self.set_actor_log_prob_skip_flag()
         self.addition_columns = ['values']
         self.addition_consumers = [ "compute_kl", "critic_train", "critic_compute_values"]
         if self.dataset_additional_keys:
             self.addition_columns.extend(self.dataset_additional_keys)
+        self.transfer_dock_init()
 
     def transfer_dock_init(self):
         self.transfer_dock = GRPOTransferDock.remote(
