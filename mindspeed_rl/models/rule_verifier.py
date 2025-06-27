@@ -256,6 +256,7 @@ def math_17k_accuracy_reward(sequences, answers, *args, **kwargs):
 
     return scores
 
+
 def ppo_accuracy_reward(sequences, answers, *args, **kwargs):
     scores = []
     for sequence, answer in zip(sequences, answers):
@@ -263,6 +264,7 @@ def ppo_accuracy_reward(sequences, answers, *args, **kwargs):
         scores.append(box_match)
 
     return scores
+
 
 def acc_worker(sequence, answer, timeout=False):
     model_output = re.sub(r'^.*?<\|im_start\|>assistant', '<|im_start|>assistant', sequence, flags=re.DOTALL,

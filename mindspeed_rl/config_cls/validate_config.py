@@ -11,7 +11,7 @@ def validate_rl_args(
         reward_config: MegatronConfig,
         rl_config: RLConfig,
         generate_config: GenerateConfig,
-        critic_config: MegatronConfig=None
+        critic_config: MegatronConfig = None
     ):
 
     #检查后端参数设置

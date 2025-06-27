@@ -6,12 +6,12 @@ import copy
 import gc
 from enum import Enum
 from typing import Callable
+import logging as logger
 
 import ray
 from torch import nn
 import torch
 from transformers import AutoConfig
-import logging as logger
 
 from mindspeed_rl.config_cls.megatron_config import MegatronConfig
 from mindspeed_rl.utils.optimizer_module import OptimizerConfig

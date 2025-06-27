@@ -95,7 +95,7 @@ class RayPPOTrainer(RayBaseTrainer):
         self.kwargs = kwargs
         self.set_actor_log_prob_skip_flag()
         self.addition_columns = ['values']
-        self.addition_consumers = [ "compute_kl", "critic_train", "critic_compute_values"]
+        self.addition_consumers = ["compute_kl", "critic_train", "critic_compute_values"]
         if self.dataset_additional_keys:
             self.addition_columns.extend(self.dataset_additional_keys)
         self.transfer_dock_init()
@@ -258,9 +258,9 @@ class RayPPOTrainer(RayBaseTrainer):
         start_kl_time = time.time()
         apply_kl_penalty_ref = apply_kl_penalty.options(num_cpus=self.num_cpus_for_local_task).remote(
             td=self.transfer_dock,
-            experience_count = experience_count,
-            global_batch_size = self.global_batch_size * self.n_samples_per_prompt,
-            guarantee_order = guarantee_order,
+            experience_count=experience_count,
+            global_batch_size=self.global_batch_size * self.n_samples_per_prompt,
+            guarantee_order=guarantee_order,
             tokenizer=self.tokenizer,
             kl_ctrl=self.kl_ctrl,
             penalty=self.kl_penalty,

@@ -27,6 +27,7 @@ from mindspeed_rl.utils.utils import generate_mask, get_current_dp_range_indexes
 from mindspeed_rl.trainer.utils.transfer_dock import pad_experience
 from mindspeed_rl.utils.utils import mstx_timer_decorator
 from mindspeed_rl.utils.loggers import Loggers
+from mindspeed_rl.utils.compute import compute_kl_penalty
 
 
 class AdaptiveKLController:
@@ -56,41 +57,6 @@ class FixedKLController:
         pass
 
 
-def kl_penalty(logprob: torch.FloatTensor, ref_logprob: torch.FloatTensor, kl_penalty) -> torch.FloatTensor:
-    """Compute KL divergence given logprob and ref_logprob.
-    Copied from https://github.com/huggingface/trl/blob/main/trl/trainer/ppo_trainer.py#L1104
-
-    Args:
-        logprob:
-        ref_logprob:
-
-    Returns:
-
-    """
-    if kl_penalty == "kl":
-        return logprob - ref_logprob
-
-    if kl_penalty == "abs":
-        return (logprob - ref_logprob).abs()
-
-    if kl_penalty == "mse":
-        return 0.5 * (logprob - ref_logprob).square()
-
-    # J. Schulman. Approximating kl divergence, 2020.
-    # # URL http://joschu.net/blog/kl-approx.html.
-    if kl_penalty == 'low_var_kl':
-        kl = ref_logprob - logprob
-        ratio = torch.exp(kl)
-        kld = (ratio - kl - 1).contiguous()
-        return torch.clamp(kld, min=-10, max=10)
-
-    if kl_penalty == "full":
-        # so, here logprob and ref_logprob should contain the logits for every token in vocabulary
-        raise NotImplementedError
-
-    raise NotImplementedError
-
-
 @ray.remote
 def apply_kl_penalty(td, experience_count, global_batch_size, guarantee_order, tokenizer, kl_ctrl: AdaptiveKLController, penalty="kl"):
     experience_consumer_stage = "compute_kl"
@@ -112,7 +78,7 @@ def apply_kl_penalty(td, experience_count, global_batch_size, guarantee_order, t
             batch_size = len(index)
             response_mask = generate_mask(batch_data['responses'], batch_data['response_length'])
 
-            kld = kl_penalty(batch_data["old_log_prob"], batch_data["ref_log_prob"],
+            kld = compute_kl_penalty(batch_data["old_log_prob"], batch_data["ref_log_prob"],
                                         kl_penalty=penalty)
             kld = kld * response_mask
             beta = kl_ctrl.value
@@ -516,7 +482,7 @@ def compute_ppo_data_metrics(
                                      indexes=sorted_indexes.pop(0) if guarantee_order else None)
         )
         if batch and index:
-            batch = pad_experience(batch, pad_token_id) # multiple, tp_size
+            batch = pad_experience(batch, pad_token_id)
             sequence_score = batch["rm_scores"].sum(-1)
             sequence_reward = batch["token_level_rewards"].sum(-1)
             prompt_length = batch["prompt_length"]

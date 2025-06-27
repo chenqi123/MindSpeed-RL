@@ -44,7 +44,7 @@ logger = Loggers("ppo_train")
 
 @ray.remote
 def train(config):
-    actor_config, ref_config, reward_config, rl_config, generate_config, critic_config, profiler_config, msprobe_config  = parse_training_config(config)
+    actor_config, ref_config, reward_config, rl_config, generate_config, critic_config, profiler_config, msprobe_config = parse_training_config(config)
 
     MsProbe.config_init(msprobe_config)
     MsProbe.save_configs({
@@ -264,7 +264,16 @@ def parse_training_config(config: Dict):
             role="integrated"
         )
 
-    return actor_config, ref_config, reward_config, rl_config, generate_config, critic_config, profiler_config, msprobe_config
+    return {
+        "actor_config": actor_config,
+        "ref_config": ref_config,
+        "reward_config": reward_config,
+        "rl_config": rl_config,
+        "generate_config": generate_config,
+        "critic_config": critic_config,
+        "profiler_config": profiler_config,
+        "msprobe_config": msprobe_config
+    }
 
 
 def get_megatron_module():
