@@ -241,6 +241,7 @@ class CriticWorkerBase(BaseWorker):
 
         config.finalize_model_grads_func = self.finalize_model_grads
 
+
 @ray.remote(resources={"NPU": 0.3})
 class CriticWorker(CriticWorkerBase):
     pass

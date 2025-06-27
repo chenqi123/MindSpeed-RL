@@ -37,7 +37,7 @@ class TestCritic(DistributedTest):
 
     def test_initialization(self, setUp):
         assert self.critic.mini_batch_size_per_dp == 32
-        assert self.critic.shuffle_mini_batch == True
+        assert self.critic.shuffle_mini_batch is True
         assert self.critic.stage == 'ray_ppo'
         assert math.isclose(self.critic.beta, 0.1, rel_tol=1e-5)
         assert math.isclose(self.critic.clip_ratio, 0.5, rel_tol=1e-5)

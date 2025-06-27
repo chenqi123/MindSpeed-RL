@@ -106,9 +106,7 @@ def compute_gae_advantage_return(
         values: torch.Tensor,
         eos_mask: torch.Tensor,
         gamma: torch.Tensor,
-        lam: torch.Tensor,
-        response_length: torch.Tensor,
-        n_sample_per_prompt
+        lam: torch.Tensor
 ):
     """
     Compute advantage
@@ -285,9 +283,7 @@ def compute_advantage(td, gamma, lam, adv_estimator, experience_count, tokenizer
                     values=values,
                     eos_mask=response_mask,
                     gamma=gamma,
-                    lam=lam,
-                    response_length=response_length,
-                    n_sample_per_prompt=n_sample_per_prompt
+                    lam=lam
                 )
             elif adv_estimator == "group_norm":
                 token_level_rewards = batch_data["rm_scores"]

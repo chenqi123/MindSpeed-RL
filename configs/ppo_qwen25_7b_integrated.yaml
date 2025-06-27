@@ -17,7 +17,7 @@ megatron_training:
   use_distributed_optimizer: true
   tokenizer_type: PretrainedFromHF
   tokenizer_name_or_path: ./Qwen2.5-7B-Instruct
-  global_batch_size: 32
+  global_batch_size: 256
   seq_length: 2048
   save_interval: 200
   train_iters: 20000
@@ -33,8 +33,7 @@ megatron_training:
   split: 100,0,0
   no_shuffle: true
   full_shuffle_instruction_dataset: false
-#  use_deter_comp: true
-#  seed: 1234
+
 
 actor_config:
   model: qwen25_7b
@@ -85,15 +84,15 @@ rl_config:
   adv_estimator: gae
   kl_penalty: kl
   kl_ctrl_type: fixed
-  init_kl_coef: 0
-  mini_batch_size: 32
+  init_kl_coef: 0.0
+  mini_batch_size: 256
   max_prompt_length: 2048
-  epochs: 1 
+  epochs: 1
   clip_ratio: 0.2
   cliprange_value: 0.5
   entropy_coeff: 0
   shuffle_mini_batch: false
-  n_samples_per_prompt: 8
+  n_samples_per_prompt: 1
   rule_reward: true
   verifier_function: ["acc_for_ppo"]
   verifier_weight: [1.0]
@@ -105,13 +104,14 @@ rl_config:
     num_npus: 8
 
 generate_config:
+  enforce_eager: True
   trust_remote_code: true
   offload_train_optimizer: true
   offload_train_grad: true
   offload_train_param: true
 
   # 推理时的并行配置
-  infer_tensor_parallel_size: 4 
+  infer_tensor_parallel_size: 4
   infer_pipeline_parallel_size: 1
   infer_expert_parallel_size: 1
 
@@ -131,4 +131,3 @@ generate_config:
     min_p: 0.0
     temperature: 1.0
     detokenize: false
-#    seed: 1234

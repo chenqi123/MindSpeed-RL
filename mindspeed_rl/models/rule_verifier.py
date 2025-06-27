@@ -468,3 +468,26 @@ def math_compute_score(predict_str: str, ground_truth: str, acc_ratio=0.9, forma
     Compute score for math questions by format and accuary reward.
     """
     return acc_ratio * math_acc_reward(predict_str, ground_truth) + format_ratio * math_format_reward(predict_str)
+
+
+def math_format_and_acc_score(predict_str: str, ground_truth: str, acc_ratio=0.95, format_ratio=0.05) -> float:
+    """
+    Compute score for math questions by format and accuary reward.
+    """
+    box_match = extract_boxed_content(predict_str)
+    if box_match:
+        if grade_answer(answer, ground_truth):
+            accuracy_score = 1.0
+        else:
+            accuracy_score = 0.05
+    else:
+        accuracy_score = 0.0
+
+    pattern = re.compile(r"<think>.*</think>.*<answer>.*\\boxed\{.*\}.*</answer>", re.DOTALL)
+    format_match = re.fullmatch(pattern, sequence)
+    if format_match:
+        format_score = 1.0
+    else:
+        format_score = 0.0
+
+    return acc_ratio * accuracy_score + format_ratio * format_score

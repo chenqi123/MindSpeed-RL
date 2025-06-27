@@ -1,13 +1,15 @@
 # Copyright (c) 2025, HUAWEI CORPORATION.  All rights reserved.
 
 from unittest.mock import MagicMock, patch
-import torch
 from unittest import TestCase
+
+import torch
 import pytest
 
 from mindspeed_rl.models.loss.base_loss_func import BaseLossFunc
 from mindspeed_rl.models.loss.ppo_actor_loss_func import PPOActorLossFunc
 from tests.test_tools.dist_test import DistributedTest
+
 
 class TestPPOActorLossFunc(DistributedTest):
 
