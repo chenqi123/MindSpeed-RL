@@ -25,7 +25,9 @@ from mindspeed_rl.workers.base_worker import BaseWorker
 from mindspeed_rl.workers.resharding.megatron_sharding_manager import MegatronShardingManager, MegatronOffLoader
 from mindspeed_rl.utils.utils import num_floating_point_operations, get_attr_wrapped_model, mstx_timer_decorator, profiler_start, profiler_step, is_multimodal
 from mindspeed_rl.utils.pad_process import remove_padding_and_split_to_list, truncate_rows
-from mindspeed_rl.utils.zmq_communication import ZmqServer, ZmqClient, ZmqServerInfo, ZmqClientInfo
+from mindspeed_rl.utils.zmq_communication import (ZmqServer, ZmqClient, ZmqServerInfo, ZmqClientInfo,
+                                                  ZMQ_ROLE_SERVER, ZMQ_ROLE_CLIENT)
+from mindspeed_rl.models.rollout.vllm_adapter.vllm_parallel_state import get_vllm_tp_group_ranks
 
 
 class ActorState(Enum):
@@ -482,6 +484,12 @@ class ActorHybridWorkerBase(BaseWorker):
         )
 
         if self.rl_config.zmq_communication:
+            # if not include these lines, tp and pp rank is 0
+            torch.distributed.get_rank()
+            vllm_dp_groups = get_vllm_tp_group_ranks()
+            if vllm_dp_groups is None:
+                raise ValueError("vllm dp groups is None")
+
             from vllm.distributed import parallel_state as vpu
             if vpu.get_tensor_model_parallel_rank() == 0 and \
                 vpu.get_pipeline_model_parallel_group().rank_in_group == 0:
@@ -494,11 +502,13 @@ class ActorHybridWorkerBase(BaseWorker):
                 server_info.publisher_port = self._get_free_port()
                 server_info.reliability_port = self._get_free_port()
                 server_info.use_vllm = True
+                self.zmq_role = ZMQ_ROLE_SERVER
                 self.zmq_server_vllm = ZmqServer(server_info, vpu)
             else:
                 client_info = ZmqClientInfo()
                 client_info.global_rank = self._rank
                 client_info.use_vllm = True
+                self.zmq_role = ZMQ_ROLE_CLIENT
                 self.zmq_client_vllm = ZmqClient(client_info, vpu)
 
         return rollout
