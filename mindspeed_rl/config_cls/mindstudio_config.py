@@ -72,6 +72,7 @@ class MsprobeConfig(BaseConfig):
         self.actor_train_dump = False
         self.actor_infer_dump = False
         self.reference_dump = False
+        self.critic_train_dump = False
         self.step_start = 0
         self.step_end = 0
 

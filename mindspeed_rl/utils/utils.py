@@ -392,6 +392,10 @@ class MsProbe:
             return True
         if tag == "actor_generate_sequences" and cls.config.actor_infer_dump:
             return True
+        if tag == "critic_update" and cls.config.critic_train_dump:
+            return True
+        if tag == "critic_compute_log_prob" and cls.config.critic_train_dump:
+            return True
         return False
 
     @classmethod
