@@ -44,7 +44,7 @@ logger = Loggers("ppo_train")
 
 @ray.remote
 def train(config):
-    actor_config, ref_config, reward_config, rl_config, generate_config, critic_config, profiler_config, msprobe_config = parse_training_config(config)
+    actor_config, ref_config, reward_config, rl_config, generate_config, critic_config, profiler_config, msprobe_config = parse_training_config(config).values()
 
     MsProbe.config_init(msprobe_config)
     MsProbe.save_configs({
