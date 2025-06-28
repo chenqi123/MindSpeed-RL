@@ -96,8 +96,12 @@ class RayGRPOTrainer(RayBaseTrainer):
         self.set_actor_log_prob_skip_flag()
 
     def transfer_dock_init(self):
-        self.transfer_dock = GRPOTransferDock.remote(self.global_batch_size, self.n_samples_per_prompt,
-                                                     self.metrics, addition_columns=self.dataset_additional_keys)
+        self.transfer_dock = GRPOTransferDock.remote(
+            self.global_batch_size,
+            self.n_samples_per_prompt,
+            self.metrics,
+            addition_columns=self.dataset_additional_keys
+        )
         if is_multimodal():
             self.mm_transfer_dock = MMGRPOTransferDock.remote(self.global_batch_size, self.n_samples_per_prompt)
 
@@ -215,7 +219,8 @@ class RayGRPOTrainer(RayBaseTrainer):
             experience_count=experience_count,
             tokenizer=self.tokenizer,
             global_batch_size=self.global_batch_size * self.n_samples_per_prompt,
-            guarantee_order=guarantee_order
+            guarantee_order=guarantee_order,
+            n_sample_per_prompt=self.actor_worker.rl_config.n_samples_per_prompt
         )
         if blocking:
             ray.get(compute_advantage_ref)
