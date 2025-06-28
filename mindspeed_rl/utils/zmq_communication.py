@@ -302,6 +302,7 @@ class ZmqClient:
         self.subscriber = None
         self.reliability = None
         self.server_info = None
+        self.last_msg_seq_number = 0
 
         self.topic_map_callback = {
             TOPICS_DISPATCH_TRANSFER_DOCKER_DATA: self.callback_transfer_docker_data
@@ -407,6 +408,13 @@ class ZmqClient:
                       f"reply message, seq_num: {message['msg_seq_number']}")
         logger.debug(debug_info)
 
+        if self.last_msg_seq_number == message["msg_seq_number"]:
+            debug_info = (f"rank: {self.client_info.global_rank}, receive repeat message, "
+                          f"seq_num: {message['msg_seq_number']}")
+            logger.debug(debug_info)
+            return self.wait_publisher_message()
+
+        self.last_msg_seq_number = message["msg_seq_number"]
         if topic not in self.topic_map_callback:
             logger.error(f"unknown topic {topic}")
             return None
