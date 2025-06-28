@@ -165,7 +165,7 @@ def dynamic_sampling(num_prompt_in_batch, data_num, n_samples_per_prompt, sampli
     logger = Loggers('dynamic_sampling')
     experience_consumer_stage = 'dynamic_sampling'
     experience_columns = ['prompts', 'prompt_length', 'responses', 'labels', 'response_length',
-                          'input_ids', 'rm_scores', 'token_level_rewards', 'metric_for_dapo', 'reward_for_dapo']
+                          'input_ids', 'rm_scores', 'metric_for_dapo', 'reward_for_dapo']
     sorted_indexes = get_current_dp_range_indexes(experience_count=data_num,
                                                   assign_batch_size=data_num) if guarantee_order else None
     while not ray.get(sampling_transfer_dock.all_consumed.remote(experience_consumer_stage)):
@@ -396,7 +396,6 @@ def compute_dapo_data_metrics(
     experience_consumer_stage = "dapo_metrics"
     experience_columns = [
         "rm_scores",
-        "token_level_rewards",
         "responses",
         "advantages",
         "returns",
@@ -415,7 +414,6 @@ def compute_dapo_data_metrics(
         if batch and index:
             batch = pad_experience(batch, pad_token_id) # multiple, tp_size
             sequence_score = batch["rm_scores"].sum(-1)
-            sequence_reward = batch["token_level_rewards"].sum(-1)
             prompt_length = batch["prompt_length"]
             response_length = batch["response_length"]
             reward_for_dapo = batch["reward_for_dapo"]
@@ -425,10 +423,7 @@ def compute_dapo_data_metrics(
                 "dapo/score/mean": torch.mean(sequence_score).detach().item(),
                 "dapo/score/max": torch.max(sequence_score).detach().item(),
                 "dapo/score/min": torch.min(sequence_score).detach().item(),
-                # reward
-                "dapo/rewards/mean": torch.mean(sequence_reward).detach().item(),
-                "dapo/rewards/max": torch.max(sequence_reward).detach().item(),
-                "dapo/rewards/min": torch.min(sequence_reward).detach().item(),
+
                 "response_length/mean": torch.mean(response_length, dtype=torch.float32).detach().item(),
                 "response_length/max": torch.max(response_length).detach().item(),
                 "response_length/min": torch.min(response_length).detach().item(),
