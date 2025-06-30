@@ -138,6 +138,10 @@ class RayGRPOTrainer(RayBaseTrainer):
         while iteration < self.train_iters:
             ray.get(self.transfer_dock.clear.remote())
 
+            if self.kwargs.get("dump_rollout", False):
+                with open("mindspeed-rl-rollout.log", "a", encoding="utf-8") as f:
+                    f.write(f"Step iteration: {iteration}" + "\n")
+
             batch = next(data_iters)
             ray.get(self.transfer_dock.put_prompts_experience.remote(batch, self.dataset_additional_keys))
             if is_multimodal():

@@ -195,6 +195,7 @@ def verifier(prompts, responses, data, config, **kwargs):
         if fun_verifier not in rule_verifier_function:
             continue
         scores = rule_verifier_function[fun_verifier](sequences=responses, answers=labels)
+
         if config.dump_rollout:
             for data_idx, score in enumerate(scores):
                 dump_json_list[data_idx][fun_verifier] = score
