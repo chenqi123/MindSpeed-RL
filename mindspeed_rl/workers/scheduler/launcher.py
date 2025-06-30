@@ -40,7 +40,7 @@ from mindspeed_rl.workers.integrated_worker import IntegratedWorker
 from mindspeed_rl.workers.critic_worker import CriticWorker
 
 
-RESOURCE_MAPPING: Dict[str, Callable[[RLConfig], int]] = {
+resource_mapping: Dict[str, Callable[[RLConfig], int]] = {
     ActorHybridWorker.__ray_actor_class__.__name__: lambda config: config.actor_resource,
     IntegratedWorker.__ray_actor_class__.__name__: lambda config: config.actor_resource,
     RewardWorker.__ray_actor_class__.__name__: lambda config: config.reward_resource,
@@ -51,8 +51,7 @@ RESOURCE_MAPPING: Dict[str, Callable[[RLConfig], int]] = {
 
 def get_rl_resource_by_worker_type(rl_config: RLConfig, worker: Type[BaseWorker]) -> Optional[int]:
     actor_class = worker.__ray_actor_class__.__name__
-    getter = RESOURCE_MAPPING.get(actor_class, lambda _: None)
-    return getter(rl_config)
+    return resource_mapping.get(actor_class, lambda _: None)(rl_config)
 
 
 def get_npu_deployment(rl_config: RLConfig, worker: Type[BaseWorker]):
