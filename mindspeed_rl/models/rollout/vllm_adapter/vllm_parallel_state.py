@@ -295,6 +295,10 @@ def initialize_model_parallel_for_vllm(
                                        backend,
                                        group_name="ep")
 
+    ps._EP = init_model_parallel_group(group_ranks,
+                                       get_world_group().local_rank,
+                                       backend,
+                                       group_name="ep")
     global _ETP
     assert _ETP is None, (
         "expert tensor parallel group is already initialized")

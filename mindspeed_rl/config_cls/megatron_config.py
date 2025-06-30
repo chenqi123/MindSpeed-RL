@@ -375,6 +375,7 @@ class MegatronConfig(BaseConfig):
         self.coc_mode = -1
         self.coc_parallel_num = 1
         self.coc_fused_kernel = False
+        self.attention_bias = False
 
         # used for multimodal models
         self.mm_model = None

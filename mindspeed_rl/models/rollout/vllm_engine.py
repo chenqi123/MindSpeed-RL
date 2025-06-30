@@ -191,6 +191,7 @@ class VLLMInferEngine(BaseInferEngine):
             max_model_len=max_model_len,
             seed=self.sampling_params.seed,
             limit_mm_per_prompt=limit_mm_per_prompt_dict,
+            # enable_expert_parallel=True,
             additional_config={
                 'expert_tensor_parallel_size': infer_expert_tensor_parallel_size,
                 'enable_graph_mode': int(os.environ.get('VLLM_ENABLE_GRAPH_MODE', '0')),
@@ -266,8 +267,9 @@ class VLLMInferEngine(BaseInferEngine):
 
         layer_need_kv_cache = []
         for layer_name in ctx:
-            if ctx[layer_name].attn_type in (AttentionType.DECODER, AttentionType.ENCODER_DECODER):
-                layer_need_kv_cache.append(layer_name)
+            if hasattr(ctx[layer_name], 'attn_type'):
+                if ctx[layer_name].attn_type in (AttentionType.DECODER, AttentionType.ENCODER_DECODER):
+                    layer_need_kv_cache.append(layer_name)
 
         pipeline_parallel_size = self.llm.llm_engine.vllm_config.parallel_config.pipeline_parallel_size
         for layer_name in layer_need_kv_cache:
