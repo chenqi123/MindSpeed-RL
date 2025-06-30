@@ -125,6 +125,9 @@ rl_config:
 
 `timing/all` >= `timing/rollout` +`timing/old_log_p` + `timing/update`  +  `timing/reference` + `timing/reshard_to_train` + `timing/reshard_to_infer`  + `max(timing/non_overlap_rule_reward, timing/non_overlap_reference_model)`
 
+dump rollout开关:
+* `dump_rollout`：保存prompt、rollout推理、rule_reward结果到本地
+
 
 **其他指标**
 
