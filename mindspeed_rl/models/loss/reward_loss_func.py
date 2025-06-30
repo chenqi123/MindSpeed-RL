@@ -9,6 +9,7 @@ from mindspeed_rl.utils.remove_padding import postprocess_packed_seqs
 
 
 @LossFuncFactory.register_loss('ray_grpo', 'reward')
+@LossFuncFactory.register_loss('ray_ppo', 'reward')
 class RewardLossFunc(BaseLossFunc):
     def __init__(self):
         super(RewardLossFunc, self).__init__()
