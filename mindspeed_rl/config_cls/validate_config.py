@@ -231,10 +231,10 @@ def validate_rl_args(
         rl_config.reward_dispatch_size = (
             rl_config.reward_dispatch_size or (reward_config.global_batch_size * rl_config.n_samples_per_prompt // rule_reward_num_process)
         )
-        if rl_config.reward_dispatch_size % rule_reward_num_process != 0:
+        if reward_config.global_batch_size % rule_reward_num_process != 0:
             raise ValueError(
                 f"Reward dispatch size configuration error!"
-                f"reward_dispatch_size={rl_config.reward_dispatch_size} must be divisible by the number of nodes in the Ray cluster")
+                f"global_batch_size {reward_config.global_batch_size} must be divisible by the number of nodes in the ray cluster")
 
     # 若开启dapo动态采样，需要更新用于计算adv和logp的dispatch_size
     if rl_config.filter_groups_enable:
