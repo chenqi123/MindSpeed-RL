@@ -57,7 +57,7 @@ actor_config:
   context_parallel_algo: ulysses_cp_algo
 
 rl_config:
-  guarantee_order: false
+  guarantee_order: true
   use_integrated_worker: true
   blocking: true
   gamma: 1.0

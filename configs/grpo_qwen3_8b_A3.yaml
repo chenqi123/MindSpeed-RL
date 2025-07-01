@@ -53,7 +53,7 @@ actor_config:
   no_load_rng: true
 
 rl_config:
-  guarantee_order: false
+  guarantee_order: true
   use_integrated_worker: true
   blocking: true
   gamma: 1.0
