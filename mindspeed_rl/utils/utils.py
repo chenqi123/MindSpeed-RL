@@ -215,7 +215,7 @@ def metrics_post_processing(metrics) -> Dict[str, Tensor]:
 
 def metrics_sort(metrics, time_all) -> Dict[str, Tensor]:
     custom_order = ['timing/all', 'timing/update', 'timing/rollout', 'timing/old_log_p', 'timing/reference_model', 'timing/resharding_to_infer', 'timing/resharding_to_train', 'timing/adv', 'timing/non_overlap_reference_model']    
-    special_keys = ['timing/non_overlap_rule_reward', 'timing/non_overlap_reward_model', 'timing/non_overlap_adv', 'timing/rule_reward', 'timing/reward_model', 'timing/ref_onload', 'timing/ref_offload']
+    special_keys = ['timing/non_overlap_rule_reward', 'timing/non_overlap_reward_model', 'timing/non_overlap_adv', 'timing/rule_reward', 'timing/reward_model', 'timing/ref_onload', 'timing/ref_offload', "timing/critic_model", "timing/update_critic"]
     old_log_p_end_time = metrics.pop('end_time/old_log_p', None)
     end_adv_time = metrics.pop('end_time/end_adv_time', None)
 
@@ -451,23 +451,6 @@ def get_attr_wrapped_model(model, attr, allow_none=True, return_model_obj=False)
     if return_model_obj:
         return model
     return getattr(model, attr)
-
-
-def get_batch_on_this_cp_rank(context_parallel_algo, context_parallel_size, batch):
-    """ Slice batch input along sequence dimension into multiple chunks,
-        which are parallelized across GPUs in a context parallel group.
-    """
-    from mindspeed.utils import (set_actual_seq_len, set_position_ids,
-                         _get_batch_on_this_cp_rank_in_ulysses_cp)
-
-    if context_parallel_size <= 1:
-        return batch
-    
-    if context_parallel_algo == 'ulysses_cp_algo':
-        batch = _get_batch_on_this_cp_rank_in_ulysses_cp(batch)
-    else:
-        raise NotImplementedError("only support ulysses_cp_algo.")
-    return batch
 
 
 def get_grpo_profiler(profiler_config, role: str = None):

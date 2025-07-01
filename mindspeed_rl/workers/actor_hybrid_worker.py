@@ -6,6 +6,7 @@ import copy
 import gc
 from enum import Enum
 from typing import Callable
+import logging as logger
 
 import ray
 from torch import nn
@@ -97,13 +98,13 @@ class ActorHybridWorkerBase(BaseWorker):
 
         self.inference_model = self._build_rollout()
         self.sharding_manager = self._build_sharding_manager()
-        megatron_module = self.get_megatron_module()
 
         if self.generate_config.offload_train_param:
             self.actor_offloader.onload_param()
 
         self.actor_hybrid = ActorRolloutHybrid(
             self.model,
+            megatron_config=self.megatron_config,
             optimizer=self.optimizer,
             opt_param_scheduler=self.opt_param_scheduler,
             inference_model=self.inference_model,
@@ -121,8 +122,9 @@ class ActorHybridWorkerBase(BaseWorker):
             use_dynamic_bsz=self.rl_config.use_dynamic_bsz,
             max_packing_token_size=self.rl_config.max_packing_token_size,
             use_remove_padding=self.rl_config.use_remove_padding,
-            set_actual_seq_len=megatron_module['set_actual_seq_len'],
-            context_parallel_algo=self.megatron_config.context_parallel_algo,
+            set_actual_seq_len=self.set_actual_seq_len,
+            get_actual_seq_len=self.get_actual_seq_len,
+            set_position_ids=self.set_position_ids,
             context_parallel_size=self.megatron_config.context_parallel_size,
             entropy_coeff=self.rl_config.entropy_coeff,
             kl_penalty=self.rl_config.kl_penalty,
@@ -147,7 +149,7 @@ class ActorHybridWorkerBase(BaseWorker):
 
     def get_consumed_train_samples(self):
         return self.args.consumed_train_samples
-    
+
     def enter_infer_mode(self):
         if self.state == ActorState.INFER:
             return
@@ -181,8 +183,6 @@ class ActorHybridWorkerBase(BaseWorker):
 
     @mstx_timer_decorator
     def update(self, kl_ctrl=None, skip_actor_log_prob=False):
-        if skip_actor_log_prob:
-            self.sharding_manager.enter_forward_mode()
         start_sharding_enter_train = time.time()
         self.sharding_manager.enter_train_mode()
         sharding_train_interval = time.time() - start_sharding_enter_train
@@ -195,7 +195,7 @@ class ActorHybridWorkerBase(BaseWorker):
             experience_columns = ['responses', 'advantages', 'old_log_prob', 'input_ids', 'response_length', 'prompt_length']
         else:
             experience_columns = ['responses', 'advantages', 'old_log_prob', 'ref_log_prob', 'input_ids', 'response_length', 'prompt_length']
-            
+
         if is_multimodal():
             experience_columns.extend(['attention_mask', 'position_ids'])
 
@@ -373,6 +373,7 @@ class ActorHybridWorkerBase(BaseWorker):
         if not self.rl_config.filter_groups_enable:
             start_sharding_exit_infer = time.time()
             self.sharding_manager.exit_infer_mode()
+            torch.cuda.empty_cache()
             sharding_infer_interval += (time.time() - start_sharding_exit_infer)
 
             ray.get(
@@ -382,6 +383,7 @@ class ActorHybridWorkerBase(BaseWorker):
                     cumulate=True
                 )
             )
+            logger.info("finish generate_sequences")
 
 
     @mstx_timer_decorator
@@ -437,9 +439,12 @@ class ActorHybridWorkerBase(BaseWorker):
                             cumulate=True
                         )
                 )
+        self.sharding_manager.exit_forward_mode()
+        torch.cuda.empty_cache()
 
         profiler_step(actor_compute_log_prob_profiler)
         MsProbe.debugger_stop('actor_compute_log_prob')
+        logger.info("finish compute_log_prob")
 
     def _build_model_optimizer(self):
         actor_module, optimizer, opt_param_scheduler = self.setup_model_and_optimizer(
@@ -476,6 +481,8 @@ class ActorHybridWorkerBase(BaseWorker):
             gpu_memory_utilization=self.generate_config.gpu_memory_utilization,
             trust_remote_code=self.generate_config.trust_remote_code,
             enforce_eager=self.generate_config.enforce_eager,
+            limit_mm_image_per_prompt=self.generate_config.limit_mm_image_per_prompt,
+            limit_mm_video_per_prompt=self.generate_config.limit_mm_video_per_prompt
         )
         return rollout
 

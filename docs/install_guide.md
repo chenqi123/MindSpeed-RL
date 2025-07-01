@@ -95,7 +95,7 @@ cd ..
 ```shell
 git clone -b main https://github.com/vllm-project/vllm-ascend.git
 cd vllm-ascend
-git checkout 908a851
+git checkout c46632439a59dd43f9062396128119b143561e8a
 pip install -e .
 ```
 
@@ -167,7 +167,7 @@ cd ..
 
 git clone https://gitee.com/ascend/MindSpeed-LLM.git
 cd MindSpeed-LLM
-git checkout b2868282b073394e40172232bd5d60052b130660
+git checkout fe7d93c5b6dd36043203e6080e2d2566604e4860
 cp -r mindspeed_llm ../MindSpeed-RL/
 cd ..
 
