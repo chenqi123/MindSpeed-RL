@@ -122,6 +122,7 @@ class RLConfig(BaseConfig):
 
         self.use_dynamic_bsz = False
         self.max_packing_token_size = 4096
+        self.log_max_throughput = True
 
         # token level loss
         self.token_level_loss = True
