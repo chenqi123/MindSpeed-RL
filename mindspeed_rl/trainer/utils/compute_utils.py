@@ -449,7 +449,7 @@ def compute_ppo_data_metrics(
     Returns:
         Dictionary containing various metric values
     """
-    experience_consumer_stage = "grpo_metrics"
+    experience_consumer_stage = "ppo_metrics"
     experience_columns = [
         "rm_scores",
         "token_level_rewards",

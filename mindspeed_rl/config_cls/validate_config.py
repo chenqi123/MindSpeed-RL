@@ -293,12 +293,12 @@ def validate_rl_args(
                                    rl_config.critic_update_dispatch_size,
                                    "Critic Update")
 
-    if not rl_config.use_integrated_worker:
-        rl_config.actor_update_dispatch_size = (
-            rl_config.actor_update_dispatch_size or
-            (actor_config.global_batch_size  * rl_config.n_samples_per_prompt // actor_data_parallel_size)
-        )
+    rl_config.actor_update_dispatch_size = (
+        rl_config.actor_update_dispatch_size or
+        (actor_config.global_batch_size  * rl_config.n_samples_per_prompt // actor_data_parallel_size)
+    )
 
+    if not rl_config.use_integrated_worker:
         # 若开启dapo动态采样，需要更新用于actor更新的dispatch_size
         if rl_config.filter_groups_enable:
             rl_config.actor_update_dispatch_size = \
