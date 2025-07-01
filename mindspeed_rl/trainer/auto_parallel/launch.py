@@ -1,3 +1,4 @@
+# Copyright (c) 2025, HUAWEI CORPORATION. All rights reserved.
 import os
 import json
 import time

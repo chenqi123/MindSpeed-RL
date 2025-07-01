@@ -1,3 +1,4 @@
+# Copyright (c) 2025, HUAWEI CORPORATION. All rights reserved.
 from functools import wraps
 import torch
 

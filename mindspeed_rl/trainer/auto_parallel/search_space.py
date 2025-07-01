@@ -1,3 +1,4 @@
+# Copyright (c) 2025, HUAWEI CORPORATION. All rights reserved.
 import copy
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
