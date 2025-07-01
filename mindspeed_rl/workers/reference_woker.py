@@ -99,6 +99,10 @@ class ReferenceWorkerBase(BaseWorker):
 
     @mstx_timer_decorator
     def compute_ref_log_prob(self):
+        from mindspeed_rl.trainer.auto_parallel.profiler import AutoProfiler
+        if getattr(self.rl_config.auto_parallel, 'ref_profile_path'):
+            AutoProfiler.set_current_profiling_worker('Reference')
+
         experience_consumer_stage = 'ref_log_prob'
         experience_columns = ['input_ids', 'responses', 'response_length', 'prompt_length']
         if is_multimodal():

@@ -137,11 +137,18 @@ class ActorHybridWorkerBase(BaseWorker):
         self.actor_profiler = profiler_start(self.profiler_config, self.profiler_config.role)
         MsProbe.config_init(self.msprobe_config)
 
+        if getattr(self.rl_config.auto_parallel, 'profile_path'):
+            from mindspeed_rl.trainer.auto_parallel.profiler import AutoProfiler
+            AutoProfiler.register_hook(self.rl_config, self.model, 'Actor', self.rl_config.auto_parallel.profile_path)
+
     def init_transfer_dock(self, td, mm_td, sampling_transfer_dock=None):
         self.td = td
         self.mm_td = mm_td
         self.sampling_transfer_dock = sampling_transfer_dock
         self.empty_cache()
+
+    def get_transfer_dock(self):
+        return self.td
 
     def get_iteration(self):
         return self.args.iteration
@@ -182,6 +189,10 @@ class ActorHybridWorkerBase(BaseWorker):
 
     @mstx_timer_decorator
     def update(self, kl_ctrl=None, skip_actor_log_prob=False):
+        from mindspeed_rl.trainer.auto_parallel.profiler import AutoProfiler
+        if getattr(self.rl_config.auto_parallel, 'profile_path'):
+            AutoProfiler.set_current_profiling_worker('Actor')
+
         start_sharding_enter_train = time.time()
         self.sharding_manager.enter_train_mode()
         sharding_train_interval = time.time() - start_sharding_enter_train

@@ -121,6 +121,17 @@ class RayGRPOTrainer(RayBaseTrainer):
         self.skip_actor_log_prob = (global_batch_size * n_samples_per_prompt == mini_batch_size and epochs == 1)
         self.actor_worker.skip_actor_log_prob = self.skip_actor_log_prob
 
+    def set_auto_parallel_patch(self):
+        from mindspeed_rl.trainer.auto_parallel.patch.actor_hybrid_worker_patch import generate_sequences_decorator
+        from mindspeed_rl.trainer.auto_parallel.patch.actor_hybrid_worker_patch import compute_advantage_decorator
+        self.compute_advantage = compute_advantage_decorator(self.compute_advantage)
+        self.actor_worker.generate_sequences = generate_sequences_decorator(
+            self.actor_worker,
+            self.transfer_dock,
+            self.actor_worker.generate_sequences,
+        )
+            
+
     def fit(self, data_iters):
         """
         The utils loop of GRPO
@@ -135,6 +146,9 @@ class RayGRPOTrainer(RayBaseTrainer):
         else:
             logger.info('async start grpo training at iteration: {}/{} ...'.format(iteration, self.train_iters))
 
+        if self.actor_worker.rl_config.auto_parallel is not None:
+            self.set_auto_parallel_patch()
+
         while iteration < self.train_iters:
             ray.get(self.transfer_dock.clear.remote())
 
@@ -147,6 +161,8 @@ class RayGRPOTrainer(RayBaseTrainer):
             with Timer(name='iteration', logger=None) as all_timer:
                 # generate sequences
                 self.actor_worker.generate_sequences(blocking=self.blocking)
+                if getattr(self.actor_worker.rl_config.auto_parallel, 'launching_task_name') == 'generate_sequences':
+                    break
 
                 # compute rm scores.
                 rule_reward = []
@@ -158,6 +174,8 @@ class RayGRPOTrainer(RayBaseTrainer):
 
                 # compute advantages, executed on the driver process
                 self.compute_advantage(blocking=False, guarantee_order=self.guarantee_order)
+                if getattr(self.actor_worker.rl_config.auto_parallel, 'launching_task_name') == 'reference':
+                    break
 
                 # compute reference log_prob
                 self.ref_worker.compute_ref_log_prob(blocking=self.blocking)
@@ -203,6 +221,10 @@ class RayGRPOTrainer(RayBaseTrainer):
                 self.wandb.log_metrics(metrics.metric, iteration)
             if iteration % self.save_interval == 0 or iteration == self.train_iters:
                 self.save_checkpoint(iteration)
+
+        if self.actor_worker.rl_config.auto_parallel is not None:
+            from mindspeed_rl.trainer.auto_parallel.profiler import export_profiling
+            export_profiling(self.actor_worker, self.kwargs)
 
         logger.info('after grpo training is done')
         ray.shutdown()

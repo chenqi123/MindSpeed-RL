@@ -143,6 +143,9 @@ class RLConfig(BaseConfig):
         self.filter_groups_max_batches = 1
         self.filter_groups_train_batch_size = 1
 
+        # 多任务并行配置自动寻优
+        self.auto_parallel = None
+
         if config_dict.get("actor_resource") is not None:
             for key, _ in config_dict["actor_resource"].items():
                 if key not in self.actor_resource:
