@@ -81,12 +81,18 @@ MindSpeed RL是基于昇腾生态的强化学习加速框架，旨在为华为 [
   </thead>
   <tbody>
     <tr>
-      <td> GRPO</td>
+      <td rowspan="2">GRPO</td>
       <td><a href="docs/algorithms/grpo.md">Doc</a></td>
       <td  rowspan="1">
         <a href="docs/solutions/r1_zero_qwen25_7b.md">Qwen2.5-7B</a> <br>
         <a href="docs/solutions/r1_zero_qwen25_32b.md">Qwen2.5-32B</a> <br>
         <a href="examples/grpo/grpo_trainer_deepseek_r1_671b.sh"> DeepSeek-R1-671B </a> <br>
+      </td>
+      <td> Released</td>
+    </tr>
+    <tr>
+      <td><a href="https://gitee.com/ascend/MindSpeed-MM/tree/2.1.0/examples/rl">Doc</a></td>
+      <td  rowspan="1">
         <a href="https://gitee.com/ascend/MindSpeed-MM/tree/2.1.0/examples/rl">Qwen2.5VL-3B</a> <br>
         <a href="https://gitee.com/ascend/MindSpeed-MM/tree/2.1.0/examples/rl">Qwen2.5VL-7B</a> <br>
         <a href="https://gitee.com/ascend/MindSpeed-MM/tree/2.1.0/examples/rl">Qwen2.5VL-32B</a> <br>
