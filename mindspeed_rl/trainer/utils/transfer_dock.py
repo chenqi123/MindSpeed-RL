@@ -989,8 +989,6 @@ def unpack_pad_experience(batch_data, batch_data_length, pad_id, multiple):
     return padded_batch_data
 
 
-
-
 def put_prompts_experience(
         batch: Dict[str, torch.Tensor], n_samples_per_prompt, dataset_additional_keys: List[str] = None, indexes=None,
 ):
