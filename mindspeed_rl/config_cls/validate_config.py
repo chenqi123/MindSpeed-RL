@@ -3,6 +3,7 @@ import os
 from mindspeed_rl.config_cls.rl_config import RLConfig
 from mindspeed_rl.config_cls.megatron_config import MegatronConfig
 from mindspeed_rl.config_cls.generate_config import GenerateConfig
+from mindspeed_rl.utils.utils import get_node_nums
 
 
 def validate_rl_args(
@@ -10,9 +11,10 @@ def validate_rl_args(
         ref_config: MegatronConfig,
         reward_config: MegatronConfig,
         rl_config: RLConfig,
-        generate_config: GenerateConfig
+        generate_config: GenerateConfig,
+        critic_config: MegatronConfig = None
     ):
-    
+
     #检查后端参数设置
     if hasattr(actor_config, "ai_framework"):
         ai_framework = actor_config.ai_framework
@@ -48,10 +50,18 @@ def validate_rl_args(
             f"Sequence length exceeds vLLM max_model_len! "
             f"Actor.seq_length={actor_config.seq_length} vs "
             f"GenerateConfig.max_model_len={generate_config.max_model_len}")
-        
+
     if actor_config.context_parallel_size > 1 and actor_config.context_parallel_algo is not None:
-        if actor_config.context_parallel_algo not in ["ulysses_cp_algo"]:
-            raise ValueError("Now just support ulysses CP")
+        if actor_config.context_parallel_algo not in ["ulysses_cp_algo", "megatron_cp_algo"]:
+            raise ValueError("Now just support ulysses CP and megatron cp(ring)")
+    if actor_config.cp_attention_mask_type not in ["causal"]:
+        raise ValueError("Now just support causal attention_mask_type")
+    if actor_config.context_parallel_algo == "megatron_cp_algo" and actor_config.context_parallel_size > 1 and rl_config.use_remove_padding:
+        if not actor_config.reset_attention_mask:
+            raise ValueError("when use ring cp and remove_padding, reset_attention_mask must be true")
+    if actor_config.context_parallel_size <= 1 or actor_config.context_parallel_algo != "megatron_cp_algo" or not rl_config.use_remove_padding:
+        if actor_config.reset_attention_mask:
+            raise ValueError("Just when use ring cp >=2 with remove_padding, reset_attention_mask must be true; otherwise should be false")
 
     # 校验移除填充特性相关配置
     if rl_config.use_remove_padding:
@@ -64,7 +74,17 @@ def validate_rl_args(
         if not actor_config.reset_position_ids:
             raise ValueError(
                 "'use_remove_padding' feature requires 'reset_position_ids=True'! ")
-     
+            
+        if rl_config.is_multimodal:
+            raise ValueError(
+                "'multimodal' models cannot use 'use_remove_padding' feature! "
+                "Please set 'use_remove_padding=False' in the RLConfig.")
+
+    # 校验图模式配置
+    if not generate_config.enforce_eager:
+        raise ValueError(
+            "'enforce eager' feature is not available to be False at present.")
+              
     # 校验资源分配合理性
     def _validate_resource(resource, t_size, p_size, c_size, component):
         product = t_size * p_size * c_size
@@ -79,11 +99,13 @@ def validate_rl_args(
                        actor_config.context_parallel_size,
                        "Actor")
 
-    _validate_resource(rl_config.reference_resource,
-                       ref_config.tensor_model_parallel_size,
-                       ref_config.pipeline_model_parallel_size,
-                       ref_config.context_parallel_size,
-                       "Reference")
+    if ref_config:
+        _validate_resource(rl_config.reference_resource,
+                        ref_config.tensor_model_parallel_size,
+                        ref_config.pipeline_model_parallel_size,
+                        ref_config.context_parallel_size,
+                        "Reference")
+
     if rl_config.reward_resource:
         _validate_resource(rl_config.reward_resource,
                            reward_config.tensor_model_parallel_size,
@@ -104,10 +126,11 @@ def validate_rl_args(
                           rl_config.n_samples_per_prompt,
                           "Actor")
 
-    _validate_batch_ratio(ref_config.global_batch_size,
-                          ref_config.micro_batch_size,
-                          rl_config.n_samples_per_prompt,
-                          "Reference")
+    if ref_config:
+        _validate_batch_ratio(ref_config.global_batch_size,
+                            ref_config.micro_batch_size,
+                            rl_config.n_samples_per_prompt,
+                            "Reference")
 
     if rl_config.reward_resource:
         _validate_batch_ratio(reward_config.global_batch_size,
@@ -130,18 +153,32 @@ def validate_rl_args(
 
     # 计算数据并行度
     actor_data_parallel_size = rl_config.actor_resource.num_npus // (
-            actor_config.tensor_model_parallel_size *
-            actor_config.pipeline_model_parallel_size *
-            actor_config.context_parallel_size)
+        actor_config.tensor_model_parallel_size *
+        actor_config.pipeline_model_parallel_size *
+        actor_config.context_parallel_size
+    )
 
     generate_config.data_parallel_size = rl_config.actor_resource.num_npus // (
-            generate_config.infer_tensor_parallel_size *
-            generate_config.infer_pipeline_parallel_size)
+        generate_config.infer_tensor_parallel_size *
+        generate_config.infer_pipeline_parallel_size
+    )
 
-    ref_data_parallel_size = rl_config.reference_resource.num_npus // (
+    if rl_config.critic_resource:
+        critic_data_parallel_size = rl_config.critic_resource.num_npus // (
+            critic_config.tensor_model_parallel_size *
+            critic_config.pipeline_model_parallel_size *
+            critic_config.context_parallel_size)
+
+    if generate_config.infer_pipeline_parallel_size > 1:
+        raise ValueError(
+            "pipeline_parallel for vllm is not supported yet ! ")
+
+    if ref_config:
+        ref_data_parallel_size = rl_config.reference_resource.num_npus // (
             ref_config.tensor_model_parallel_size *
             ref_config.pipeline_model_parallel_size *
-            ref_config.context_parallel_size)
+            ref_config.context_parallel_size
+        )
 
     _validate_data_parallel(actor_config.global_batch_size,
                             actor_data_parallel_size,
@@ -159,7 +196,7 @@ def validate_rl_args(
                             rl_config.n_samples_per_prompt,
                             "Generation")
 
-    if not rl_config.use_integrated_worker:
+    if not rl_config.use_integrated_worker and ref_config:
         _validate_data_parallel(ref_config.global_batch_size,
                                 ref_data_parallel_size,
                                 ref_config.micro_batch_size,
@@ -168,9 +205,10 @@ def validate_rl_args(
 
     if rl_config.reward_resource:
         reward_data_parallel_size = rl_config.reward_resource.num_npus // (
-                reward_config.tensor_model_parallel_size *
-                reward_config.pipeline_model_parallel_size *
-                reward_config.context_parallel_size)
+            reward_config.tensor_model_parallel_size *
+            reward_config.pipeline_model_parallel_size *
+            reward_config.context_parallel_size
+        )
 
         if not rl_config.use_integrated_worker:
             _validate_data_parallel(reward_config.global_batch_size,
@@ -184,25 +222,50 @@ def validate_rl_args(
         rl_config.actor_logprob_dispatch_size or
         (actor_config.global_batch_size * rl_config.n_samples_per_prompt // actor_data_parallel_size)
     )
-    rl_config.ref_dispatch_size = (
-        rl_config.ref_dispatch_size or
-        (ref_config.global_batch_size * rl_config.n_samples_per_prompt // ref_data_parallel_size)
-    )
+    if ref_config:
+        rl_config.ref_dispatch_size = (
+            rl_config.ref_dispatch_size or
+            (ref_config.global_batch_size * rl_config.n_samples_per_prompt // ref_data_parallel_size)
+        )
     rl_config.adv_dispatch_size = (
         rl_config.adv_dispatch_size or (actor_config.global_batch_size * rl_config.n_samples_per_prompt)
     )
     if rl_config.reward_resource:
         reward_data_parallel_size = rl_config.reward_resource.num_npus // (
-                reward_config.tensor_model_parallel_size *
-                reward_config.pipeline_model_parallel_size *
-                reward_config.context_parallel_size)
+            reward_config.tensor_model_parallel_size *
+            reward_config.pipeline_model_parallel_size *
+            reward_config.context_parallel_size)
         rl_config.reward_dispatch_size = (
             rl_config.reward_dispatch_size or
             (reward_config.global_batch_size * rl_config.n_samples_per_prompt // reward_data_parallel_size)
         )
     else:
+        rule_reward_num_process = get_node_nums()
         rl_config.reward_dispatch_size = (
-            rl_config.reward_dispatch_size or (reward_config.global_batch_size * rl_config.n_samples_per_prompt)
+            rl_config.reward_dispatch_size or (reward_config.global_batch_size * rl_config.n_samples_per_prompt // rule_reward_num_process)
+        )
+        if reward_config.global_batch_size % rule_reward_num_process != 0:
+            raise ValueError(
+                f"Reward dispatch size configuration error!"
+                f"global_batch_size {reward_config.global_batch_size} must be divisible by the number of nodes in the ray cluster")
+
+    # 若开启dapo动态采样，需要更新用于计算adv和logp的dispatch_size
+    if rl_config.filter_groups_enable:
+        rl_config.actor_logprob_dispatch_size = \
+            (rl_config.filter_groups_train_batch_size * rl_config.n_samples_per_prompt // actor_data_parallel_size)
+        rl_config.adv_dispatch_size = (rl_config.filter_groups_train_batch_size * rl_config.n_samples_per_prompt)
+
+    if rl_config.critic_resource:
+        rl_config.critic_update_dispatch_size = (
+            rl_config.critic_update_dispatch_size or
+            (critic_config.global_batch_size * rl_config.n_samples_per_prompt // critic_data_parallel_size)
+        )
+        rl_config.critic_value_dispatch_size = (
+            rl_config.critic_value_dispatch_size or
+            (critic_config.global_batch_size * rl_config.n_samples_per_prompt // critic_data_parallel_size)
+        )
+        rl_config.kl_dispatch_size = (
+            rl_config.kl_dispatch_size or (critic_config.global_batch_size * rl_config.n_samples_per_prompt)
         )
 
     # 校验经验计数与全局批次关系
@@ -215,9 +278,10 @@ def validate_rl_args(
                                rl_config.actor_logprob_dispatch_size,
                                "Actor Infer")
 
-    _validate_experience_ratio(ref_config.global_batch_size,
-                               rl_config.ref_dispatch_size,
-                               "Reference")
+    if ref_config:
+        _validate_experience_ratio(ref_config.global_batch_size,
+                                rl_config.ref_dispatch_size,
+                                "Reference")
 
     if rl_config.reward_resource:
         _validate_experience_ratio(reward_config.global_batch_size,
@@ -228,15 +292,31 @@ def validate_rl_args(
                                    rl_config.reward_dispatch_size,
                                    "Rule Reward")
 
-    _validate_experience_ratio(reward_config.global_batch_size,
+    _validate_experience_ratio(actor_config.global_batch_size,
                                rl_config.adv_dispatch_size,
                                "Advantages")
+    if rl_config.critic_resource:
+        _validate_experience_ratio(critic_config.global_batch_size,
+                                   rl_config.critic_value_dispatch_size,
+                                   "Critic Infer")
+        _validate_experience_ratio(critic_config.global_batch_size,
+                                   rl_config.kl_dispatch_size,
+                                   "KL")
+        _validate_experience_ratio(critic_config.global_batch_size,
+                                   rl_config.critic_update_dispatch_size,
+                                   "Critic Update")
+
+    rl_config.actor_update_dispatch_size = (
+        rl_config.actor_update_dispatch_size or
+        (actor_config.global_batch_size  * rl_config.n_samples_per_prompt // actor_data_parallel_size)
+    )
 
     if not rl_config.use_integrated_worker:
-        rl_config.actor_update_dispatch_size = (
-            rl_config.actor_update_dispatch_size or
-            (actor_config.global_batch_size  * rl_config.n_samples_per_prompt // actor_data_parallel_size)
-        )
+        # 若开启dapo动态采样，需要更新用于actor更新的dispatch_size
+        if rl_config.filter_groups_enable:
+            rl_config.actor_update_dispatch_size = \
+                (rl_config.filter_groups_train_batch_size * rl_config.n_samples_per_prompt // actor_data_parallel_size)
+
         _validate_experience_ratio(reward_config.global_batch_size,
                                    rl_config.actor_update_dispatch_size,
                                    "Actor Update")
@@ -247,6 +327,26 @@ def validate_rl_args(
             f"Verifier function and weight length mismatch: "
             f"{len(rl_config.verifier_function)} vs {len(rl_config.verifier_weight)}")
 
+    # DAPO Response Overlong 校验
+    if rl_config.overlong_buffer_enable and rl_config.overlong_buffer >= generate_config.sampling_config["max_tokens"]:
+        max_tokens = generate_config.sampling_config["max_tokens"]
+        raise ValueError(
+            f"Response max length {max_tokens} "
+            f"must greater than Dapo overlong buffer {rl_config.overlong_buffer}")
+
+    if rl_config.overlong_buffer_enable and rl_config.rollout_max_tokens != generate_config.sampling_config["max_tokens"]:
+        max_tokens = generate_config.sampling_config["max_tokens"]
+        raise ValueError(
+            f"overlong rollout_max_tokens and generate rollout_max_tokens mismatch: "
+            f"{len(rl_config.rollout_max_tokens)} vs {max_tokens}")
+
+    # DAPO Clip Higher 校验
+    if rl_config.clip_higher_enable:
+        if rl_config.clip_ratio_low > rl_config.clip_ratio_high:
+            raise ValueError(
+                f"clip_ratio_low {actor_config.clip_ratio_low} "
+                f"must less than clip_ratio_high {actor_config.clip_ratio_high}")
+
 
 def validate_data_handler_config(config):
     support_prompt_type_handler = [
@@ -254,6 +354,7 @@ def validate_data_handler_config(config):
         "AlpacaStylePairwiseHandler",
         "AlpacaStyleProcessRewardHandler",
         "R1AlpacaStyleInstructionHandler",
+        "Math17kAlpacaStyleInstructionHandler",
     ]
     if config.prompt_type is not None and config.handler_name not in support_prompt_type_handler:
         raise ValueError(f'If specify prompt_type , handler name must be in:\n{support_prompt_type_handler}.')

@@ -17,13 +17,13 @@ MindSpeed RL是基于昇腾生态的强化学习加速框架，旨在为华为 [
   </tr>
   <tr>
     <td>昇腾NPU驱动</td>
-    <td rowspan="2">25.0.RC1</td>
+    <td rowspan="2">在研版本</td>
   <tr>
     <td>昇腾NPU固件</td>
   </tr>
   <tr>
     <td>Toolkit（开发套件）</td>
-      <td rowspan="3">8.1.RC1</td>
+      <td rowspan="3">在研版本</td>
   </tr>
   <tr>
     <td>Kernel（算子包）</td>
@@ -35,30 +35,18 @@ MindSpeed RL是基于昇腾生态的强化学习加速框架，旨在为华为 [
   </tr>
   <tr>
     <td>Python</td>
-    <td>3.10</td>
+    <td><a href="https://gitee.com/ascend/pytorch#pytorch%E4%B8%8Epython%E7%89%88%E6%9C%AC%E9%85%8D%E5%A5%97%E8%A1%A8">PT配套版本</a></td>
   </tr>
   <tr>
-    <td>Torch</td>
-    <td rowspan="2">>=2.5.1</td>
+    <td>PyTorch</td>
+    <td>2.5</td>
   </tr>
   <tr>
-    <td>Torch_npu</td>
+    <td>torch_npu插件</td>
+    <td rowspan="2">在研版本</td>
   </tr>
   <tr>
-    <td>Apex</td>
-    <td rowspan="1">0.1</td>
-  </tr>
-  <tr>
-    <td>Ray</td>
-    <td>2.42.1</td>
-  </tr>
-  <tr>
-    <td>Vllm</td>
-    <td>Main</td>
-  </tr>
-  <tr>
-    <td>Vllm-Ascend</td>
-    <td>Main</td>
+    <td>apex</td>
   </tr>
 </table>
 
@@ -87,6 +75,14 @@ MindSpeed RL是基于昇腾生态的强化学习加速框架，旨在为华为 [
         <a href="docs/solutions/r1_zero_qwen25_7b.md">Qwen2.5-7B</a> <br>
         <a href="docs/solutions/r1_zero_qwen25_32b.md">Qwen2.5-32B</a> <br>
       </td>
+      <td> Released</td>
+    </tr>
+    <tr>
+      <td> DAPO</td>
+      <td><a href="docs/algorithms/dapo.md">Doc</a></td>
+      <td  rowspan="1">
+        Qwen2.5-32B <br>
+      </td>
       <td> Preview</td>
     </tr>
   </tbody>
@@ -103,7 +99,6 @@ MindSpeed RL是基于昇腾生态的强化学习加速框架，旨在为华为 [
       <th>核心特性</th>
       <th>特性指南</th>
       <th>适用算法</th>
-      <th>适用模型</th>
       <th>发布状态</th>
     </tr>
   </thead>
@@ -111,50 +106,48 @@ MindSpeed RL是基于昇腾生态的强化学习加速框架，旨在为华为 [
     <tr>
       <td>训推共卡</td>
       <td><a href="docs/features/integrated_worker.md">Doc</a></td>
-      <td  rowspan="1">GRPO</td>
       <td  rowspan="1">
-        Qwen2.5-7B <br>
-        Qwen2.5-32B <br>
+        GRPO <br>
+        DAPO <br>
       </td>
-      <td> Preview</td>
+      </td>
+      <td> Released</td>
     </tr>
     <tr>
       <td>数据调度</td>
       <td><a href="docs/features/data_module_design.md">Doc</a></td>
-      <td  rowspan="1">GRPO</td>
       <td  rowspan="1">
-        Qwen2.5-7B <br>
-        Qwen2.5-32B <br>
+        GRPO <br>
+        DAPO <br>
+      </td>
       </td>
       <td> Preview</td>
     </tr>
     <tr>
       <td>权重重切分</td>
       <td><a href="docs/features/resharding.md">Doc</a></td>
-      <td  rowspan="1">GRPO</td>
       <td  rowspan="1">
-        Qwen2.5-7B <br>
-        Qwen2.5-32B <br>
+        GRPO <br>
+        DAPO <br>
+      </td>
       </td>
       <td> Preview</td>
     </tr>
     <tr>
       <td>填充移除</td>
       <td><a href="docs/features/remove_padding.md">Doc</a></td>
-      <td  rowspan="1">GRPO</td>
       <td  rowspan="1">
-        Qwen2.5-7B <br>
-        Qwen2.5-32B <br>
+        GRPO <br>
+      </td>
       </td>
       <td> Preview</td>
     </tr>
     <tr>
       <td>长序列并行</td>
       <td><a href="docs/features/context_parallel.md">Doc</a></td>
-      <td  rowspan="1">GRPO</td>
       <td  rowspan="1">
-        Qwen2.5-7B <br>
-        Qwen2.5-32B <br>
+        GRPO <br>
+      </td>
       </td>
       <td> Preview</td>
     </tr>
@@ -171,7 +164,6 @@ MindSpeed RL是基于昇腾生态的强化学习加速框架，旨在为华为 [
       <th>工具特性</th>
       <th>特性指南</th>
       <th>适用算法</th>
-      <th>适用模型</th>
       <th>发布状态</th>
     </tr>
   </thead>
@@ -179,40 +171,39 @@ MindSpeed RL是基于昇腾生态的强化学习加速框架，旨在为华为 [
     <tr>
       <td>训练监控</td>
       <td>  <a href="docs/features/logging_wandb_tensorboard.md">Doc</a> </td>
-      <td  rowspan="1">GRPO</td>
       <td  rowspan="1">
-        Qwen2.5-7B <br>
-        Qwen2.5-32B <br>
+        GRPO <br>
+      </td>
       </td>
       <td> Preview</td>
     </tr>
     <tr>
       <td>性能调优</td>
       <td>  <a href="docs/features/profiler.md">Doc</a> </td>
-      <td  rowspan="1">GRPO</td>
       <td  rowspan="1">
-        Qwen2.5-7B <br>
-        Qwen2.5-32B <br>
+        GRPO <br>
+        DAPO <br>
+      </td>>
       </td>
       <td> Preview</td>
     </tr>
     <tr>
       <td>数据采集</td>
       <td>  <a href="docs/features/msprobe.md">Doc</a> </td>
-      <td  rowspan="1">GRPO</td>
       <td  rowspan="1">
-        Qwen2.5-7B <br>
-        Qwen2.5-32B <br>
+        GRPO <br>
+        DAPO <br>
+      </td>
       </td>
       <td> Preview</td>
     </tr>
     <tr>
       <td>确定性计算</td>
       <td>  <a href="docs/features/deterministic_computation.md">Doc</a> </td>
-      <td  rowspan="1">GRPO</td>
       <td  rowspan="1">
-        Qwen2.5-7B <br>
-        Qwen2.5-32B <br>
+        GRPO <br>
+        DAPO <br>
+      </td>
       </td>
       <td> Preview</td>
     </tr>
@@ -237,6 +228,7 @@ MindSpeed RL已发布版本维护策略：
 
 | **MindSpeed RL版本** | **对应标签** | **维护策略** | **当前状态** | **发布时间**  | **后续状态** | **EOL日期** |
 |--------------------| ------------ |----------|----------|-----------|----------|-----------|
+| 2.1.0              | \            | 正式版本     |  商用      |   \  | \        | 2025/12/30 |
 | 2.0.0              | \            | 预览版本     |  预览      |   \  | \        | 2025/9/30 |
 
 

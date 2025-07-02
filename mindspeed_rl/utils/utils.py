@@ -4,18 +4,23 @@
 import os
 import sys
 import json
-
 import time
 import math
 import random
 from functools import wraps
 from typing import Dict, List
 
+import ray
 import omegaconf
 import numpy as np
 import torch
 import torch_npu
 from torch import Tensor
+
+
+def get_node_nums():
+    nodes = ray.nodes()
+    return len([node for node in nodes if node.get("Alive", False)])
 
 
 def get_current_dp_range_indexes(experience_count, assign_batch_size, current_dp_rank=0):
@@ -93,6 +98,13 @@ def append_to_dict(data: Dict, new_data: Dict):
             data[key] = []
         data[key].append(val)
 
+
+def extract_from_dict(data: Dict, index_list: List[int]):
+    result = {}
+    for key, value in data.items():
+        result[key] = [value[idx] for idx in index_list]
+    return result
+    
 
 def num_floating_point_operations(args, batch_size):
     """
@@ -208,17 +220,29 @@ def metrics_post_processing(metrics) -> Dict[str, Tensor]:
 
 def metrics_sort(metrics, time_all) -> Dict[str, Tensor]:
     custom_order = ['timing/all', 'timing/update', 'timing/rollout', 'timing/old_log_p', 'timing/reference_model', 'timing/resharding_to_infer', 'timing/resharding_to_train', 'timing/adv', 'timing/non_overlap_reference_model']    
-    special_keys = ['timing/non_overlap_rule_reward', 'timing/non_overlap_reward_model', 'timing/non_overlap_adv', 'timing/rule_reward', 'timing/reward_model', 'timing/ref_onload', 'timing/ref_offload']
+    special_keys = ['timing/non_overlap_rule_reward', 'timing/non_overlap_reward_model', 'timing/non_overlap_adv', 'timing/rule_reward', 'timing/reward_model', 'timing/ref_onload', 'timing/ref_offload', "timing/critic_model", "timing/update_critic"]
     old_log_p_end_time = metrics.pop('end_time/old_log_p', None)
     end_adv_time = metrics.pop('end_time/end_adv_time', None)
 
     reference_start_time = metrics.pop('start_time/reference_model', None)
     reference_end_time = metrics.pop('end_time/reference', None)
+    is_reference_exist = True if reference_end_time is not None else False
+
+    if is_reference_exist:
+        custom_order = ['timing/all', 'timing/update', 'timing/resharding_to_infer', 'timing/rollout', 'timing/resharding_to_train', 'timing/old_log_p', 'timing/reference_model', 'timing/non_overlap_reference_model']
+    else:
+        custom_order = ['timing/all', 'timing/update', 'timing/resharding_to_infer', 'timing/rollout', 'timing/resharding_to_train', 'timing/old_log_p']
+        reference_end_time = 0
 
     if old_log_p_end_time is None:
         old_log_p_end_time = reference_end_time
         custom_order.remove('timing/old_log_p')
-    non_overlap_reference_model_time = max(reference_end_time - max(old_log_p_end_time, reference_start_time), 0)
+
+    if is_reference_exist:
+        non_overlap_reference_model_time = max(reference_end_time - max(old_log_p_end_time, reference_start_time), 0)
+    else:
+        non_overlap_reference_model_time = 0 
+
     non_overlap_adv_time = max(max(old_log_p_end_time, end_adv_time) - old_log_p_end_time, 0)
 
     if "timing/rule_reward" in metrics.keys():
@@ -257,12 +281,27 @@ def compute_tps(compute_kwargs, metrics_result, gbs, n_samples, time_all):
     actor_resource_only = compute_kwargs.get('use_integrated_worker', False)
 
     actor_npus = actor_resource.get('num_npus', 0)
-    reference_npus = reference_resource.get('num_npus', 0)
+    reference_npus = reference_resource.get('num_npus', 0) if reference_resource is not None else 0
     reward_npus = reward_resource.get('num_npus', 0) if reward_resource is not None else 0
 
     world_size = actor_npus + reference_npus + reward_npus if not actor_resource_only else actor_npus
     tps = (metrics_result['response_length/mean'] + metrics_result['prompt_length/mean']) * gbs * n_samples / world_size / time_all
     return tps
+
+
+def compute_vllm_throughput(compute_kwargs, metrics_result, gbs, n_samples, time_rollout):
+    actor_resource = compute_kwargs.get('actor_resource', {})
+    reference_resource = compute_kwargs.get('reference_resource', {})
+    reward_resource = compute_kwargs.get('reward_resource', None)
+    actor_resource_only = compute_kwargs.get('use_integrated_worker', False)
+
+    actor_npus = actor_resource.get('num_npus', 0)
+    reference_npus = reference_resource.get('num_npus', 0) if reference_resource is not None else 0
+    reward_npus = reward_resource.get('num_npus', 0) if reward_resource is not None else 0
+
+    world_size = actor_npus + reference_npus + reward_npus if not actor_resource_only else actor_npus
+    vllm_throughput = metrics_result['response_length/mean'] * gbs * n_samples / world_size / time_rollout
+    return vllm_throughput
 
 
 def seed_all(seed=1234):
@@ -417,23 +456,6 @@ def get_attr_wrapped_model(model, attr, allow_none=True, return_model_obj=False)
     if return_model_obj:
         return model
     return getattr(model, attr)
-
-
-def get_batch_on_this_cp_rank(context_parallel_algo, context_parallel_size, batch):
-    """ Slice batch input along sequence dimension into multiple chunks,
-        which are parallelized across GPUs in a context parallel group.
-    """
-    from mindspeed.utils import (set_actual_seq_len, set_position_ids,
-                         _get_batch_on_this_cp_rank_in_ulysses_cp)
-
-    if context_parallel_size <= 1:
-        return batch
-    
-    if context_parallel_algo == 'ulysses_cp_algo':
-        batch = _get_batch_on_this_cp_rank_in_ulysses_cp(batch)
-    else:
-        raise NotImplementedError("only support ulysses_cp_algo.")
-    return batch
 
 
 def get_grpo_profiler(profiler_config, role: str = None):

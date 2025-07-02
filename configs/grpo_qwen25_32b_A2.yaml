@@ -56,8 +56,6 @@ actor_config:
   no_load_rng: true
 
 rl_config:
-  use_dynamic_bsz: true
-  max_packing_token_size: 8192
   use_remove_padding: true
   blocking: true
   actor_forward_micro_batch_size: 64
@@ -85,7 +83,6 @@ rl_config:
     num_npus: 16
 
 generate_config:
-  enforce_eager: True
   trust_remote_code: true
   offload_train_optimizer: true
   offload_train_grad: true

@@ -19,7 +19,7 @@ from mindspeed_rl.config_cls.validate_config import validate_rl_args
 from mindspeed_rl.utils import get_tokenizer
 from mindspeed_rl.datasets.build_dataset import build_train_valid_test_datasets
 from mindspeed_rl.utils import seed_all
-from mindspeed_rl.utils.utils import MsProbe
+from mindspeed_rl.utils.utils import MsProbe, get_node_nums
 from mindspeed_rl.utils.loggers import Loggers
 from mindspeed_rl.utils.utils import parse_args_from_config
 from mindspeed_rl.config_cls.megatron_config import MegatronConfig
@@ -124,10 +124,6 @@ def train(config):
             ).initialize()
 
             reward_list.append(reward_worker)
-
-    def get_node_nums():
-        nodes = ray.nodes()
-        return len([node for node in nodes if node.get("Alive", False)])
 
     rule_reward_num_process = get_node_nums()
     if rl_config.rule_reward:
@@ -265,7 +261,7 @@ def get_megatron_module():
     from megatron.training.training import setup_model_and_optimizer
     from megatron.core.enums import ModelType
     from megatron.core.distributed import finalize_model_grads
-    from mindspeed.utils import set_actual_seq_len
+    from mindspeed.utils import set_actual_seq_len, set_position_ids, get_actual_seq_len
 
     return {
         'parallel_state': parallel_state,
@@ -285,7 +281,9 @@ def get_megatron_module():
         'model_type': ModelType,
         'distributed_data_parallel': DistributedDataParallel,
         'finalize_model_grads': finalize_model_grads,
-        'set_actual_seq_len': set_actual_seq_len
+        'set_actual_seq_len': set_actual_seq_len,
+        'get_actual_seq_len': get_actual_seq_len,
+        'set_position_ids': set_position_ids
     }
 
 
@@ -502,7 +500,7 @@ def _initialize_distributed():
             logger.info("> initializing torch distributed...")
         # Manually set the device ids.
         if device_count > 0:
-            if args.stage in ["ray_ppo", "ray_online_dpo", "ray_grpo"]:
+            if args.stage in ["ray_ppo", "ray_online_dpo", "ray_grpo", "ray_dapo"]:
                 allocated_device = int(ray.get_runtime_context().get_accelerator_ids()["NPU"][0])
                 torch.cuda.set_device(allocated_device)
             else:
