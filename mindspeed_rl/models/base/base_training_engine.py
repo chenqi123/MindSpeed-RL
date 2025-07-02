@@ -64,6 +64,7 @@ class BaseTrainingEngine(ABC):
             micro_batch_size: int = 1,
             use_dynamic_bsz: bool = False,
             max_packing_token_size: bool = 4096,
+            dynamic_max_batch_size: int = None,
             use_remove_padding: bool = False,
             set_actual_seq_len: Callable = None,
             get_actual_seq_len: Callable = None,
@@ -82,6 +83,7 @@ class BaseTrainingEngine(ABC):
         self.micro_batch_size = micro_batch_size
         self.use_dynamic_bsz = use_dynamic_bsz
         self.max_packing_token_size = max_packing_token_size
+        self.dynamic_max_batch_size = dynamic_max_batch_size
         self.use_remove_padding = use_remove_padding
         self.set_actual_seq_len = set_actual_seq_len
         self.get_actual_seq_len = get_actual_seq_len
@@ -132,11 +134,11 @@ class BaseTrainingEngine(ABC):
         return batches
 
     @staticmethod
-    def _split_batches_with_dynamic_bsz(batch: Dict, max_packing_token: int) -> (List[Dict], List[List[int]]):
+    def _split_batches_with_dynamic_bsz(batch: Dict, max_packing_token: int, dynamic_max_batch_size: int) -> tuple[List[Dict], List[List[int]]]:
         seq_len_list = []
         for prompt_len, response_len in zip(batch['prompt_length'], batch['response_length']):
             seq_len_list.append(prompt_len.item() + response_len.item())
-        partitions = rearrange_micro_batches(seq_len_list, max_packing_token)
+        partitions = rearrange_micro_batches(seq_len_list, max_packing_token, dynamic_max_batch_size=dynamic_max_batch_size)
         batches = []
         for key, tensors in batch.items():
             for batch_idx, partition in enumerate(partitions):
@@ -147,7 +149,7 @@ class BaseTrainingEngine(ABC):
 
     def _forward_backward_batch(self, batch: Dict[str, torch.Tensor], forward_only: bool = False):
         if self.use_dynamic_bsz:
-            batches, indices = self._split_batches_with_dynamic_bsz(batch, self.max_packing_token_size)
+            batches, indices = self._split_batches_with_dynamic_bsz(batch, self.max_packing_token_size, self.dynamic_max_batch_size)
         else:
             batches = self._split_batches(batch, batch_size=self.micro_batch_size,
                                           shuffle_mini_batch=self.shuffle_mini_batch)
@@ -169,26 +171,26 @@ class BaseTrainingEngine(ABC):
                     output = postprocess_packed_seqs(output=output['logits'],
                                                      seqlens_in_batch=seqlens_in_batch,
                                                      cu_seqlens_padded=cu_seqlens_padded,
-                                                     seq_len=seq_len,
-                                                     return_tensor=True)
+                                                     seq_len=seq_len)
                     output.div_(self.temperature)
+                
             elif self.use_remove_padding:
                 input_ids, position_ids, process_batch, seqlens_in_batch, cu_seqlens_padded, index = self._get_forward_batch_info(batch_iter)
-                output_orig = model(input_ids=input_ids, attention_mask=None, position_ids=position_ids)
-                if not post_process:
-                    output = output_orig
-                    output.div_(self.temperature)
-                else:
+                output = model(input_ids=input_ids, attention_mask=None, position_ids=position_ids)
+                if post_process:
                     if cp_size > 1:
-                        output_orig = get_output_allgather_cp_with_pack(output_orig, cp_size, index)
+                        output = get_output_allgather_cp_with_pack(output, cp_size, index)
                     if self.megatron_config.cp_attention_mask_type == 'causal':
                         cu_seqlens_padded *= get_ring_degree(self.megatron_config)
-                    output = postprocess_packed_seqs(output=output_orig,
-                                                     seqlens_in_batch=seqlens_in_batch,
-                                                     cu_seqlens_padded=cu_seqlens_padded,
-                                                     seq_len=seq_len)
-                    for item in output:
-                        item.div_(self.temperature)
+                output.div_(self.temperature)
+                return output, partial(self.loss_func.compute_loss,
+                                       batch=process_batch,
+                                       forward_only=forward_only,
+                                       use_remove_padding=self.use_remove_padding,
+                                       seqlens_in_batch=seqlens_in_batch,
+                                       cu_seqlens_padded=cu_seqlens_padded,
+                                       use_dynamic_bsz=self.use_dynamic_bsz,
+                                       actual_micro_batch_size=batch_size / n_micro_batch)
             else:
                 input_ids, position_ids, process_batch, index = self._get_forward_batch_info(batch_iter)
                 output = model(input_ids=input_ids, attention_mask=None, position_ids=position_ids)
@@ -196,6 +198,7 @@ class BaseTrainingEngine(ABC):
                     if cp_size > 1:
                         output = get_output_allgather_cp_without_pack(output, cp_size, index)
                 output.div_(self.temperature)
+                
             return output, partial(self.loss_func.compute_loss,
                                    batch=process_batch,
                                    forward_only=forward_only,
