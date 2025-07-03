@@ -596,6 +596,12 @@ class GRPOTransferDock(TransferDock):
 
         return sampled_indexes
 
+    def print_consumer_status(self, consumer: str, td_type: str):
+        if consumer == 'actor_train':
+            logger.info(f"td_type={td_type},consumer status ={self.experience_consumer_status[consumer]}")
+
+
+
     def all_consumed(self, consumer: str):
         """If consumer has consumed all data in GRPOTransferDock.
 
