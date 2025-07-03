@@ -436,6 +436,7 @@ class GRPOTransferDock(TransferDock):
         experience_batch = {}
         for i, experience_column in enumerate(experience_columns):
             experience_batch[experience_column] = experience[i]
+        experience_batch = padding_dict_to_tensor_dict(experience_batch)
         return experience_batch, indexes
 
     def put_experience(
