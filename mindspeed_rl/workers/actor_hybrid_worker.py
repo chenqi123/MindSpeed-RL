@@ -479,6 +479,14 @@ class ActorHybridWorkerBase(BaseWorker):
             enforce_eager=self.generate_config.enforce_eager,
             limit_mm_image_per_prompt=self.generate_config.limit_mm_image_per_prompt,
             limit_mm_video_per_prompt=self.generate_config.limit_mm_video_per_prompt
+            chunked_prefill_enabled=self.generate_config.chunked_prefill_enabled,
+            torchair_graph=self.generate_config.torchair_graph,
+            enable_expert_parallel=self.generate_config.enable_expert_parallel,
+            max_num_batched_tokens=self.generate_config.max_num_batched_tokens,
+            enable_multistream_mla=self.generate_config.enable_multistream_mla,
+            enable_multistream_moe=self.generate_config.enable_multistream_moe,
+            enable_view_optimize=self.generate_config.enable_view_optimize,
+            enable_kv_nz=self.generate_config.enable_kv_nz,
         )
         return rollout
 
