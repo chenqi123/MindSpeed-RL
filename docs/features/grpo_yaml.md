@@ -22,6 +22,8 @@ MindSpeed RL 通过将模型参数和训练配置解耦的层级化参数配置�
 * `tokenizer_name_or_path`: 分词器路径配置，可以配置为 Hugging Face 权重文件的文件夹路径，例如 /ckpt/qwen2.5_7b_hf/ ;
 * `其余参数`: 其余参数为Megatron训练中的特性配置；
 
+> 注：基于 MindSpore 框架启动训练时，需在 megatron_training 部分添加参数 `ai_framework: mindspore`，指定任务基于 MindSpore 框架启动。
+
 #### 全量重计算
 * `recompute-granularity`: 对于内存非常有限的情况，全量重计算只保存 Transformer 层或层组的输入激活值，其他部分全部重新计算，设置该属性为 full；
 * `recompute-num-layers`: 指定重计算分组层数 or 指定重计算层数；

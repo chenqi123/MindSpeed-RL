@@ -64,18 +64,24 @@ MindSpeed RL是基于昇腾生态的强化学习加速框架，旨在为华为 [
       <th>训练算法</th>
       <th>训练指南</th>
       <th>支持模型</th>
+      <th>后端支持</th>
       <th>发布状态</th>
     </tr>
   </thead>
   <tbody>
     <tr>
-      <td> GRPO</td>
-      <td><a href="docs/algorithms/grpo.md">Doc</a></td>
-      <td  rowspan="1">
+      <td rowspan="2"> GRPO</td>
+      <td rowspan="2"><a href="docs/algorithms/grpo.md">Doc</a></td>
+      <td  rowspan="2">
         <a href="docs/solutions/r1_zero_qwen25_7b.md">Qwen2.5-7B</a> <br>
         <a href="docs/solutions/r1_zero_qwen25_32b.md">Qwen2.5-32B</a> <br>
       </td>
-      <td> Released</td>
+      <td > PyTorch </td>
+      <td > Released </td>
+    </tr>
+    <tr>
+      <td > MindSpore </td>
+      <td > Preview </td>
     </tr>
     <tr>
       <td> DAPO</td>
@@ -84,6 +90,7 @@ MindSpeed RL是基于昇腾生态的强化学习加速框架，旨在为华为 [
         <a href="examples/dapo/dapo_trainer_qwen25_32b.sh">Qwen2.5-32B</a> <br>
         <a href="examples/dapo/dapo_trainer_qwen3_30b_a3b.sh">Qwen3-30B-A3B</a> <br>
       </td>
+      <td > PyTorch </td>
       <td> Preview</td>
     </tr>
   </tbody>
@@ -100,39 +107,47 @@ MindSpeed RL是基于昇腾生态的强化学习加速框架，旨在为华为 [
       <th>核心特性</th>
       <th>特性指南</th>
       <th>适用算法</th>
+      <th>后端支持</th>
       <th>发布状态</th>
     </tr>
   </thead>
   <tbody>
     <tr>
-      <td>训推共卡</td>
-      <td><a href="docs/features/integrated_worker.md">Doc</a></td>
-      <td  rowspan="1">
+      <td rowspan="2">训推共卡</td>
+      <td rowspan="2"><a href="docs/features/integrated_worker.md">Doc</a></td>
+      <td rowspan="1">
         GRPO <br>
         DAPO <br>
       </td>
-      </td>
+      <td> PyTorch </td>
       <td> Released</td>
     </tr>
     <tr>
-      <td>数据调度</td>
-      <td><a href="docs/features/data_module_design.md">Doc</a></td>
-      <td  rowspan="1">
-        GRPO <br>
-        DAPO <br>
-      </td>
-      </td>
-      <td> Preview</td>
+      <td rowspan="1">GRPO </td>
+      <td > MindSpore </td>
+      <td > Preview </td>
     </tr>
     <tr>
-      <td>权重重切分</td>
-      <td><a href="docs/features/resharding.md">Doc</a></td>
-      <td  rowspan="1">
-        GRPO <br>
-        DAPO <br>
-      </td>
-      </td>
-      <td> Preview</td>
+      <td rowspan="2">数据调度</td>
+      <td rowspan="2"><a href="docs/features/data_module_design.md">Doc</a></td>
+      <td rowspan="1">GRPO <br> DAPO</td>
+      <td > PyTorch </td>
+      <td rowspan="2"> Preview </td>
+    </tr>
+    <tr>
+      <td rowspan="1">GRPO </td>
+      <td > MindSpore </td>
+    </tr>
+    <tr>
+      <td rowspan="2">权重重切分</td>
+      <td rowspan="2"><a href="docs/features/resharding.md">Doc</a></td>
+      <td rowspan="1">GRPO <br> DAPO</td>
+      <td > PyTorch </td>
+      <td rowspan="2"> Preview </td>
+    </tr>
+    <tr>
+      <td rowspan="1">GRPO </td>
+      <td > MindSpore </td>
     </tr>
     <tr>
       <td>填充移除</td>
@@ -140,6 +155,9 @@ MindSpeed RL是基于昇腾生态的强化学习加速框架，旨在为华为 [
       <td  rowspan="1">
         GRPO <br>
       </td>
+      </td>
+      <td  rowspan="1">
+        PyTorch <br>
       </td>
       <td> Preview</td>
     </tr>
@@ -149,6 +167,9 @@ MindSpeed RL是基于昇腾生态的强化学习加速框架，旨在为华为 [
       <td  rowspan="1">
         GRPO <br>
       </td>
+      </td>
+      <td  rowspan="1">
+        PyTorch <br>
       </td>
       <td> Preview</td>
     </tr>
@@ -165,6 +186,7 @@ MindSpeed RL是基于昇腾生态的强化学习加速框架，旨在为华为 [
       <th>工具特性</th>
       <th>特性指南</th>
       <th>适用算法</th>
+      <th>后端支持</th>
       <th>发布状态</th>
     </tr>
   </thead>
@@ -176,6 +198,9 @@ MindSpeed RL是基于昇腾生态的强化学习加速框架，旨在为华为 [
         GRPO <br>
       </td>
       </td>
+      <td  rowspan="1">
+        PyTorch <br>
+      </td>
       <td> Preview</td>
     </tr>
     <tr>
@@ -186,27 +211,38 @@ MindSpeed RL是基于昇腾生态的强化学习加速框架，旨在为华为 [
         DAPO <br>
       </td>
       </td>
-      <td> Preview</td>
-    </tr>
-    <tr>
-      <td>数据采集</td>
-      <td>  <a href="docs/features/msprobe.md">Doc</a> </td>
       <td  rowspan="1">
-        GRPO <br>
-        DAPO <br>
-      </td>
+        PyTorch <br>
       </td>
       <td> Preview</td>
     </tr>
     <tr>
-      <td>确定性计算</td>
-      <td>  <a href="docs/features/deterministic_computation.md">Doc</a> </td>
-      <td  rowspan="1">
+      <td rowspan="2">数据采集</td>
+      <td rowspan="2">  <a href="docs/features/msprobe.md">Doc</a> </td>
+      <td rowspan="1">
         GRPO <br>
         DAPO <br>
       </td>
+      <td> PyTorch </td>
+      <td rowspan="2"> Preview </td>
+    </tr>
+    <tr>
+      <td rowspan="1">GRPO </td>
+      <td > MindSpore </td>
+    </tr>
+    <tr>
+      <td rowspan="2">确定性计算</td>
+      <td rowspan="2">  <a href="docs/features/deterministic_computation.md">Doc</a> </td>
+      <td rowspan="1">
+        GRPO <br>
+        DAPO <br>
       </td>
-      <td> Preview</td>
+      <td > PyTorch </td>
+      <td rowspan="2"> Preview </td>
+    </tr>
+    <tr>
+      <td rowspan="1">GRPO </td>
+      <td > MindSpore </td>
     </tr>
   </tbody>
 </table>
