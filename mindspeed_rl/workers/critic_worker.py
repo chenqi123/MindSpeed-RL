@@ -69,7 +69,6 @@ class CriticWorkerBase(BaseWorker):
         self.critic_offloader.offload_grad()
         self.critic_offloader.offload_param()
 
-        megatron_module = self.get_megatron_module()
         self.critic = Critic(
             self.model,
             optimizer=self.optimizer,
@@ -81,11 +80,7 @@ class CriticWorkerBase(BaseWorker):
             epochs=self.rl_config.epochs,
             shuffle_mini_batch=self.rl_config.shuffle_mini_batch,
             forward_backward_func=self.forward_backward_func,
-            micro_batch_size=self.megatron_config.micro_batch_size,
-            use_dynamic_bsz=self.rl_config.use_dynamic_bsz,
-            max_packing_token_size=self.rl_config.max_packing_token_size,
-            use_remove_padding=self.rl_config.use_remove_padding,
-            set_actual_seq_len=megatron_module['set_actual_seq_len']
+            micro_batch_size=self.megatron_config.micro_batch_size
         )
         self.empty_cache()
 

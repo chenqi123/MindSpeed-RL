@@ -121,8 +121,12 @@ class RLConfig(BaseConfig):
         self.mini_batch_size = 1
 
         self.use_dynamic_bsz = False
-        self.max_packing_token_size = 4096
-        self.dynamic_max_batch_size = None
+        self.ref_max_packing_token_size = 4096
+        self.actor_max_packing_token_size = 4096
+        self.update_max_packing_token_size = 4096
+        self.ref_dynamic_max_batch_size = None
+        self.actor_dynamic_max_batch_size = None
+        self.update_dynamic_max_batch_size = None
 
         # token level loss
         self.token_level_loss = True

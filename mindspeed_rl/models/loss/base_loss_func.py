@@ -45,35 +45,31 @@ class BaseLossFunc(ABC):
         return responses, logits
 
     def compute_log_probs(self, output, batch: Dict[str, torch.Tensor], update=False, **kwargs):
+        # 当 use_remove_padding 为 True 时，输入的 output 是一个 pack 后的 tensor，形状为 [1, seq_len, vocab_size]。
+        # 计算 log_probs 时需要根据 seqlens_in_batch 和 cu_seqlens_padded 对 output 进行切片。
         use_remove_padding = kwargs.get('use_remove_padding', False)
-        if use_remove_padding:
-            seqlens_in_batch = kwargs.get('seqlens_in_batch', None)
-            cu_seqlens_padded = kwargs.get('cu_seqlens_padded', None)
-            batch_size = seqlens_in_batch.shape[0]
-            log_probs_list = []
-            entropy_list = []
-            for i in range(batch_size):
+        seqlens_in_batch = kwargs.get('seqlens_in_batch', None)
+        cu_seqlens_padded = kwargs.get('cu_seqlens_padded', None)
+        batch_size = seqlens_in_batch.shape[0] if use_remove_padding else output.shape[0]
+        log_probs_list = []
+        entropy_list = []
+        for i in range(batch_size):
+            if use_remove_padding:
                 start = cu_seqlens_padded[i].item()
                 length = seqlens_in_batch[i].item()
                 single_output = output[0, start:start + length].unsqueeze(0)  # [1, length, vocab_size]
-                single_batch = {key: value[i].unsqueeze(0) for key, value in batch.items()}
-                response, logits = self._get_compute_log_probs_input(single_output, single_batch)
-                single_log_probs = compute_log_probs(logits, response)
-                log_probs_list.append(single_log_probs)
-                if update:
-                    single_entropy = vocab_parallel_entropy(logits)
-                    entropy_list.append(single_entropy)
-            log_probs = torch.cat(log_probs_list, dim=0)
-            if update:
-                entropy = torch.cat(entropy_list, dim=0)
-                return log_probs, entropy
             else:
-                return log_probs
+                single_output = output[i].unsqueeze(0)
+            single_batch = {key: value[i].unsqueeze(0) for key, value in batch.items()}
+            response, logits = self._get_compute_log_probs_input(single_output, single_batch)
+            single_log_probs = compute_log_probs(logits, response)
+            log_probs_list.append(single_log_probs)
+            if update:
+                single_entropy = vocab_parallel_entropy(logits)
+                entropy_list.append(single_entropy)
+        log_probs = torch.cat(log_probs_list, dim=0)
+        if update:
+            entropy = torch.cat(entropy_list, dim=0)
+            return log_probs, entropy
         else:
-            responses, logits = self._get_compute_log_probs_input(output, batch)
-            log_probs = compute_log_probs(logits, responses)
-            if update:
-                entropy = vocab_parallel_entropy(logits)
-                return log_probs, entropy
-            else:
-                return log_probs
+            return log_probs
