@@ -497,7 +497,7 @@ class ActorHybridWorkerBase(BaseWorker):
                 server_info.global_rank = self._rank
                 server_info.dp_world_size = (vpu.get_tensor_model_parallel_world_size() *
                                              vpu.get_pp_group().world_size)
-                server_info.ip_addr = self._master_addr
+                server_info.ip_addr = self._get_current_node_ip()
                 server_info.register_port = self._get_free_port()
                 server_info.publisher_port = self._get_free_port()
                 server_info.reliability_port = self._get_free_port()
