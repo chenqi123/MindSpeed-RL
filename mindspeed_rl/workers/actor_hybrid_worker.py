@@ -319,7 +319,7 @@ class ActorHybridWorkerBase(BaseWorker):
                 torch.cuda.empty_cache()
 
                 if self.rl_config.async_engine:
-                    print(f'do async generate process.')
+                    logger.info(f"do async generate process.")
                     prompts_data = batch_data['prompts']
                     prompt_length_data = batch_data['prompt_length']
                     prompts = truncate_rows(prompts_data, prompt_length_data)
