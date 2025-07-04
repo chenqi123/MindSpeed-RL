@@ -10,14 +10,16 @@ import torch
 from mindspeed_rl.config_cls.megatron_config import MegatronConfig
 from mindspeed_rl.config_cls.rl_config import RLConfig
 from mindspeed_rl.config_cls.generate_config import GenerateConfig
+from mindspeed_rl.config_cls.mindstudio_config import ProfilerConfig, MsprobeConfig
 from mindspeed_rl.models.critic import Critic
 from mindspeed_rl.utils.pad_process import truncate_rows
 from mindspeed_rl.utils.tokenizer import BaseTokenizer
 from mindspeed_rl.workers.base_worker import BaseWorker
+from mindspeed_rl.utils.utils import MsProbe
 from mindspeed_rl.workers.resharding.megatron_sharding_manager import MegatronOffLoader
 from mindspeed_rl.utils.compute import get_parallel_state
 from mindspeed_rl.trainer.utils.parallel_state import is_pipeline_last_stage, get_tensor_model_parallel_rank
-from mindspeed_rl.utils.utils import num_floating_point_operations, get_attr_wrapped_model
+from mindspeed_rl.utils.utils import num_floating_point_operations, get_attr_wrapped_model, profiler_start, profiler_step
 
 
 class CriticWorkerBase(BaseWorker):
@@ -32,6 +34,8 @@ class CriticWorkerBase(BaseWorker):
         initialize_func: Callable Function to initialize the model and environment.
         tokenizer: BaseTokenizer = None Object to retrieve the tokenizer.
         get_megatron_module: Callable = megatron_module from get_megatron_module.
+        profiler_config: ProfilerConfig, Configuration for profiling.
+        msprobe_config: MsprobeConfig, Configuration for msprobe.
         **kwargs: Additional parameters for base class argument passing.
     """
 
@@ -44,6 +48,8 @@ class CriticWorkerBase(BaseWorker):
             initialize_func: Callable,
             tokenizer: BaseTokenizer = None,
             get_megatron_module: Callable = None,
+            profiler_config: ProfilerConfig = None,
+            msprobe_config: MsprobeConfig = None,
             **kwargs
     ):
         super().__init__(
@@ -54,11 +60,15 @@ class CriticWorkerBase(BaseWorker):
             initialize_func=initialize_func,
             tokenizer=tokenizer,
             get_megatron_module=get_megatron_module,
+            profiler_config=profiler_config,
+            msprobe_config=msprobe_config,
             **kwargs
         )
         self.reward = None
         self.num_floating_point_operations_so_far = 0
         self.critic_offloader = None
+        self.critic_profiler = None
+        self.prof_iteration = 1
 
     def initialize(self):
         self.setup_distributed_rank()
@@ -88,6 +98,8 @@ class CriticWorkerBase(BaseWorker):
             set_actual_seq_len=megatron_module['set_actual_seq_len']
         )
         self.empty_cache()
+        self.critic_profiler = profiler_start(self.profiler_config, self.profiler_config.role)
+        MsProbe.config_init(self.msprobe_config)
 
     def init_transfer_dock(self, td, mm_td, sampling_transfer_dock=None):
         self.td = td
@@ -105,6 +117,9 @@ class CriticWorkerBase(BaseWorker):
         sorted_indexes = self.get_dp_range_indexes(experience_count,
                                                    use_vllm=False) if self.rl_config.guarantee_order else None
 
+        critic_compute_log_prob_profiler = profiler_start(self.profiler_config, role="critic_compute_log_prob",
+                                                         profiler_iteration=self.prof_iteration)
+        MsProbe.debugger_start(self.model[0], tag='critic_compute_log_prob')
         start_time_defined = False
         while self.all_consumed(experience_consumer_stage, sorted_indexes) > 0:
             batch_data, index = self.dispatch_transfer_dock_data(experience_consumer_stage,
@@ -150,6 +165,8 @@ class CriticWorkerBase(BaseWorker):
                         value=[round(rwd_end_time, 4)]
                     )
             )
+        profiler_step(critic_compute_log_prob_profiler)
+        MsProbe.debugger_stop('critic_compute_log_prob')
         logger.info("finish compute_values")
 
 
@@ -171,6 +188,9 @@ class CriticWorkerBase(BaseWorker):
         ray.get(self.td.update_metrics.remote(key='ppo/lr', value=learning_rate))
         sorted_indexes = self.get_dp_range_indexes(experience_count,
                                                    use_vllm=False) if self.rl_config.guarantee_order else None
+        critic_update_profiler = profiler_start(self.profiler_config, role="critic_update",
+                                               profiler_iteration=self.prof_iteration)
+        MsProbe.debugger_start(self.model[0], tag='critic_update')
         start_time_defined = False
 
         while self.all_consumed(experience_consumer_stage, sorted_indexes) > 0:
@@ -204,6 +224,11 @@ class CriticWorkerBase(BaseWorker):
         self.critic_offloader.offload_param()
         self.empty_cache()
         self.iteration += 1
+        profiler_step(critic_update_profiler)
+        MsProbe.debugger_stop(tag='critic_update')
+        MsProbe.step()
+        self.prof_iteration += 1
+        profiler_step(self.critic_profiler)
         logger.info("finish critic update")
 
 
