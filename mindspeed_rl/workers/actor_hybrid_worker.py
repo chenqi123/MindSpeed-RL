@@ -314,12 +314,6 @@ class ActorHybridWorkerBase(BaseWorker):
                 start_time = time.time()
                 start_time_defined = True
             if batch_data and index:
-                indexes = list(range(0, experience_count, self.rl_config.n_samples_per_prompt))
-                prompts_data = batch_data['prompts'][indexes]
-                prompt_length_data = batch_data['prompt_length'][indexes]
-                # preprocess, remove padding
-                prompts = truncate_rows(prompts_data, prompt_length_data)
-                prompts_list = [prompt.numpy().tolist() for prompt in prompts]
 
                 gc.collect()
                 torch.cuda.empty_cache()
@@ -332,8 +326,7 @@ class ActorHybridWorkerBase(BaseWorker):
                     prompts_list = [prompt.numpy().tolist() for prompt in prompts]
                     self.async_generate_process(experience_count, index, pad_token_id, prompts_list, start_time)
                 else:
-                    self.sync_generate_process(batch_data, index, indexes, pad_token_id, prompts, prompts_list,
-                                               start_time)
+                    self.sync_generate_process(batch_data, experience_count, index, pad_token_id, start_time)
         profiler_step(actor_generate_profiler)
         MsProbe.debugger_stop('actor_generate_sequences')
 
@@ -353,7 +346,14 @@ class ActorHybridWorkerBase(BaseWorker):
             )
             logger.info("finish generate_sequences")
 
-    def sync_generate_process(self, batch_data, index, indexes, pad_token_id, prompts, prompts_list, start_time):
+    def sync_generate_process(self, batch_data, experience_count, index, pad_token_id, start_time):
+        indexes = list(range(0, experience_count, self.rl_config.n_samples_per_prompt))
+        prompts_data = batch_data['prompts'][indexes]
+        prompt_length_data = batch_data['prompt_length'][indexes]
+        # preprocess, remove padding
+        prompts = truncate_rows(prompts_data, prompt_length_data)
+        prompts_list = [prompt.numpy().tolist() for prompt in prompts]
+
         responses_pad_right = self.actor_hybrid.generate_sequences(copy.deepcopy(prompts_list), indexes,
                                                                    n_samples_per_prompt=self.rl_config.n_samples_per_prompt,
                                                                    async_engine=self.rl_config.async_engine,

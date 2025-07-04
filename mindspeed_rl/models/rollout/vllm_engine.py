@@ -387,8 +387,6 @@ class VLLMInferEngine(BaseInferEngine):
                         request_id = output.request_id
                         index = int(request_id.split("_")[1])
                         prompt_ids = [torch.tensor(idx_list[indexes.index(index)])]
-                        # prompt_ids = [torch.tensor(idx_list[indexes.index(index)]) for _ in range(n_samples_per_prompt)]
-                        # index = [index + i for i in range(n_samples_per_prompt)]
                         index = [index]
                         response_ids = self._post_process_outputs([output])
                         yield (prompt_ids, *response_ids), index
