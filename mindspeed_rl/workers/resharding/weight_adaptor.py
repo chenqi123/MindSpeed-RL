@@ -86,7 +86,7 @@ class MegatronVLLMWeightAdaptor(BaseWeightAdaptor):
     def _transfer_loaded_weight(self, loaded_weight, name, infer_tp_size):
         return loaded_weight
 
-    def convert_weight_t2i(self, actor_weights, vllm_model, **kargs):
+    def convert_weight_t2i(self, weight_name, vllm_model, **kargs):
         """
         Transfer weight format to inference engine's format, and load weight to inference engine.
         This will be implemented in the next version.
@@ -96,9 +96,9 @@ class MegatronVLLMWeightAdaptor(BaseWeightAdaptor):
     def convert_weight_name_meta(self, weight_names):
         return weight_names
 
-    def get_weight_buffer_meta(self, model, valid_names=None):
+    def get_weight_buffer_meta(self, param_dict, valid_names=None):
         weight_buffer_meta = {}
-        for name, param in sorted(model.named_parameters()):
+        for name, param in sorted(param_dict.named_parameters()):
             if valid_names and name not in valid_names:
                 continue
             else:
@@ -117,7 +117,7 @@ class MegatronVLLMWeightAdaptor(BaseWeightAdaptor):
             split_name = name.split('.')
 
             # find the num next to split_name
-            for layer_num_idx, name in enumerate(split_name, start=1):
+            for _, name in enumerate(split_name, start=1):
                 if name == layer_name:
                     break
 
@@ -160,8 +160,9 @@ class MegatronVLLMWeightAdaptor(BaseWeightAdaptor):
             layer_idx_list = [layer_idx for layer_idx in range(start, end + 1)]
             if noop_layers:
                 layer_idx_list = [
-                    layer_idx - sum(1 for i in noop_layers if i <= layer_idx) for layer_idx in layer_idx_list if
-                    layer_idx not in noop_layers
+                    layer_idx - sum(1 for i in noop_layers if i <= layer_idx) 
+                    for layer_idx in layer_idx_list 
+                    if layer_idx not in noop_layers
                 ]
             last_layer_index = end_layer
             names_in_range = []

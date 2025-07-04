@@ -102,7 +102,7 @@ def build_memory_buffer(weight_buffer_meta: Dict[str, Dict]) -> Dict[torch.dtype
     """
     memory_buffers = {}
     total_numel_map = {}  # map from dtype to the total numel
-    for name, meta_info in sorted(weight_buffer_meta.items()):
+    for _, meta_info in sorted(weight_buffer_meta.items()):
         shape = meta_info['shape']
         dtype = meta_info['dtype']
 

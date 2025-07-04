@@ -37,7 +37,7 @@ def synchronize_time():
 
 def generate_position_ids(input_ids: Tensor):
     position_ids_list = []
-    for i in range(input_ids.size(0)):
+    for _ in range(input_ids.size(0)):
         position_ids = list(range(input_ids.size(1)))
         position_ids_list.append(position_ids)
     return position_ids_list
@@ -550,9 +550,9 @@ def profiler_step(profiler):
 _COMPILE = None
 
 
-def init_torch_compile(compile):
+def init_torch_compile(compile_func):
     global _COMPILE
-    _COMPILE = compile
+    _COMPILE = compile_func
 
 
 @contextmanager

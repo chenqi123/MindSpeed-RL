@@ -244,7 +244,7 @@ def validate_rl_args(
     if not rl_config.use_integrated_worker:
         rl_config.actor_update_dispatch_size = (
             rl_config.actor_update_dispatch_size or
-            (actor_config.global_batch_size  * rl_config.n_samples_per_prompt // actor_data_parallel_size)
+            (actor_config.global_batch_size * rl_config.n_samples_per_prompt // actor_data_parallel_size)
         )
         _validate_experience_ratio(reward_config.global_batch_size,
                                    rl_config.actor_update_dispatch_size,

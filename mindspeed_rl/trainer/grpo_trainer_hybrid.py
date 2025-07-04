@@ -117,7 +117,7 @@ class RayGRPOTrainer(RayBaseTrainer):
         self.skip_actor_log_prob = (global_batch_size * n_samples_per_prompt == mini_batch_size and epochs == 1)
         self.actor_worker.skip_actor_log_prob = self.skip_actor_log_prob
 
-    def fit(self, data_iters):
+    def fit(self, data_loader):
         """
         The utils loop of GRPO
         """
@@ -134,7 +134,7 @@ class RayGRPOTrainer(RayBaseTrainer):
         while iteration < self.train_iters:
             ray.get(self.transfer_dock.clear.remote())
 
-            batch = next(data_iters)
+            batch = next(data_loader)
             ray.get(self.transfer_dock.put_prompts_experience.remote(batch, self.dataset_additional_keys))
             if is_multimodal():
                 ray.get(self.mm_transfer_dock.clear.remote())

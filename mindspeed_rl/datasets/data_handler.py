@@ -424,7 +424,7 @@ class R1AlpacaStyleInstructionHandler(BaseDatasetHandler):
         else:
             messages = example["prompt"] + example["response"]
 
-        for source_ids, target_ids in self.llama_factory_template.encode_multiturn(
+        for source_ids, _ in self.llama_factory_template.encode_multiturn(
                 tokenizer, messages, example["system"][0], example["tools"][0]
         ):
             input_ids += source_ids

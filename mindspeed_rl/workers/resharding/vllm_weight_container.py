@@ -114,7 +114,6 @@ class MegatronStyleVllmWeightContainer:
         self._infer_ep_size = infer_expert_parallel_size
         self.moe_tp_extend_ep = moe_tp_extend_ep
 
-        # TODO: infer_expert_tensor_parallel_size and num_process is fixed.
         self.infer_expert_tensor_parallel_size = 1
         self.num_process = 1
         self._infer_ep_size = self._infer_ep_size * self._infer_tp_size
@@ -171,7 +170,7 @@ class MegatronStyleVllmWeightContainer:
         self._update_weight_buffers_inter_pp()
 
         # 执行_update_weight_buffers_ep+_send_receive_experts的前提条件
-        if(self.moe_tp_extend_ep and self._infer_ep_size >= self._ep_size):
+        if self.moe_tp_extend_ep and self._infer_ep_size >= self._ep_size:
             self._update_weight_buffers_ep()
             self._send_receive_experts()
 
@@ -198,6 +197,7 @@ class MegatronStyleVllmWeightContainer:
                 raise ValueError("num_layers_per_pp % vpp_size != 0, please specify pp_size and vpp_size")
         return [int(layers_in_pp_rank / self._vpp_size) for layers_in_pp_rank in num_layer_list]
 
+    @staticmethod
     def _build_global2local_map(self, layer_list, vpp_size, noop_layers):
         stage_layers_num = sum(layer_list)
         glb2local_map = []
@@ -205,7 +205,8 @@ class MegatronStyleVllmWeightContainer:
             start_layer = vpp_rank * stage_layers_num
             for _, layers_in_vpp_rank in enumerate(layer_list):
                 layer_idx_list = [
-                    layer_idx for layer_idx in range(start_layer, start_layer + layers_in_vpp_rank)
+                    layer_idx 
+                    for layer_idx in range(start_layer, start_layer + layers_in_vpp_rank)
                     if layer_idx not in noop_layers
                 ]
                 glb2local_map += [layer_idx % layers_in_vpp_rank for layer_idx in layer_idx_list]
@@ -213,6 +214,7 @@ class MegatronStyleVllmWeightContainer:
 
         return glb2local_map
 
+    @staticmethod
     def _unwrap_megatron_model(self, model):
         """
         Remove consecutive 'module.' prefixes from the model based on the state_dict's first key.
@@ -401,7 +403,7 @@ class MegatronStyleVllmWeightContainer:
             self.experts_memory_buffers = build_experts_memory_buffer(self.experts_weight_buffer_meta, self.experts_memory_expend_N)
 
             # Step2 将weights_buffer上对应的权重放到experts_buffer中
-            if(cur_pp_rank == pp_rank):
+            if cur_pp_rank == pp_rank:
                 weight_names = self.weight_names_per_pp[pp_rank]
                 weight_names_meta = self.weight_adaptor.convert_weight_name_meta(weight_names)
                 normal_layer_func = partial(self.weight_adaptor.global2local_layer, num_layer_list=self._vpp_layer_list, global2local_map=self._global2local_map)
@@ -416,7 +418,7 @@ class MegatronStyleVllmWeightContainer:
                     megatron_params_dict[vpp_rank].update(true_megatron_model[vpp_rank].named_parameters())
 
                 for hf_name, vpp_rank, megatron_name in name_pairs:
-                    if((self._infer_ep_size > 1 or self._ep_size > 1) and "mlp.experts" in megatron_name):
+                    if (self._infer_ep_size > 1 or self._ep_size > 1) and "mlp.experts" in megatron_name:
                         megatron_param = megatron_params_dict[vpp_rank][megatron_name]
                         dtype = self.experts_weight_buffer_meta[hf_name]['dtype']
                         self.experts_memory_buffers[dtype].copy_by_name(hf_name, megatron_param)
@@ -563,6 +565,7 @@ class MegatronStyleVllmWeightContainer:
         if self._infer_tp_size > self._tp_size:
             mindspeed_rl.workers.resharding.utils._TP_GROUP = self.parallel_state.get_tensor_model_parallel_group()
 
+    @staticmethod
     def _default_tp_concat_fn(self, name, param, infer_params):
         """
         name: name of the parameter
