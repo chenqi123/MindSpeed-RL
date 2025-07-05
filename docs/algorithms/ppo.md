@@ -46,12 +46,12 @@ bash examples/data/preprocess_data.sh deepscaler
 
 根据 PPO 算法要求，Actor 和 Reference 模型应该使用 SFT 微调后的模型进行初始化，Reward 模型应该使用规则奖励。PPO 算法模型权重均使用 Megatron-mcore 格式，其他格式的权重需要进行模型权重转换。
 
-接下来，以 Qwen25-7B 模型的权重转换脚本为参考，相应的权重转换步骤如下:
+接下来，以 Qwen25-32B 模型的权重转换脚本为参考，相应的权重转换步骤如下:
 
 ### 获取权重文件
 
 权重文件可以从 Huggingface 网站上获取，可以根据模型的使用场景灵活选择，在这里以
-[Qwen2.5-7B](https://huggingface.co/Qwen/Qwen2.5-7B)  为参考。
+[Qwen2.5-32B](https://huggingface.co/Qwen/Qwen2.5-32B/tree/main)  为参考。
 
 ### hf 转 mcore
 
@@ -64,7 +64,7 @@ bash examples/data/preprocess_data.sh deepscaler
 
 ## 启动训练
 
-以 Qwen25 7B 模型为例,在启动训练之前，需要修改[ 启动脚本 ](../../examples/ppo/ppo_trainer_qwen25_7b.sh)的配置：
+以 Qwen25 32B 模型为例,在启动训练之前，需要修改[ 启动脚本 ](../../examples/ppo/ppo_trainer_qwen25_32b.sh)的配置：
 
 1. 根据实际安装路径设置 jemalloc 环境变量，用于更好管理内存，避免长跑过程中内存 OOM ，例如：export LD_PRELOAD=/usr/local/lib/libjemalloc.so.2
 2. 修改 DEFAULT_YAML 为指定的 yaml，目前已支持的配置文件放置在 configs / 文件夹下，具体参数说明可见 [配置文件参数介绍](../features/ppo_yaml.md)；
@@ -73,7 +73,7 @@ bash examples/data/preprocess_data.sh deepscaler
 
 ```bash
 #上述注意点修改完毕后，可启动脚本开启训练
-bash examples/ppo/ppo_trainer_qwen25_7b.sh
+bash examples/ppo/ppo_trainer_qwen25_32b.sh
 ```
 
 ***注意：critic model与actor model的模型结构有差异，转换时需要额外添加--orm参数***
@@ -100,7 +100,7 @@ critic_config:
 
 rl_config:
   integrated_mode_config:
-    ref_model_load_path: ./Qwen2.5-7B-tp4 <------- 断点续训时，应在 ref_model_load_path 中配置原始模型权重路径，供 reference model 加载
+    ref_model_load_path: ./Qwen2.5-32B-tp8 <------- 断点续训时，应在 ref_model_load_path 中配置原始模型权重路径，供 reference model 加载
 ```
 
 ## 日志打点指标说明
