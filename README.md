@@ -90,7 +90,6 @@ MindSpeed RL是基于昇腾生态的强化学习加速框架，旨在为华为 [
       <td> PPO</td>
       <td><a href="docs/algorithms/ppo.md">Doc</a></td>
       <td  rowspan="1">
-        <a href="examples/ppo/ppo_trainer_qwen25_7b.sh">Qwen2.5-7B</a> <br>
         <a href="examples/ppo/ppo_trainer_qwen25_32b.sh">Qwen2.5-32B</a> <br>
       </td>
       <td> Preview</td>

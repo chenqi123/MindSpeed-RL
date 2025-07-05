@@ -100,6 +100,7 @@ def apply_kl_penalty(td, experience_count, global_batch_size, guarantee_order, t
             output = {
                 "token_level_rewards": token_level_rewards,
             }
+            output = padding_dict_to_tensor_dict(output)
             td.put_experience.remote(data_dict=output, indexes=index)
 
 

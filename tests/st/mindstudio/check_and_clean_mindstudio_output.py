@@ -116,6 +116,10 @@ def check_ppo_msprobe_output(msprobe_dir: str) -> bool:
     if not os.path.exists(msprobe_dir):
         logger.error(f'Msprobe data directory not found: {msprobe_dir}')
         return False
+
+    if not os.path.isfile(os.path.join(msprobe_dir, "configurations.json")):
+        logger.error(f'Configurations directory not found: {os.path.join(msprobe_dir, "configurations.json")}')
+        return False
     
     if not os.path.isfile(os.path.join(msprobe_dir, "data", "values", "step0", "rank0", "values.json")):
         logger.error(f'Msprobe key data response not found: '
@@ -164,6 +168,11 @@ def main():
                 sys.exit(1)
         elif args.stage == "dapo":
             if check_profiler_output(args.profiler_dir) and check_dapo_msprobe_output(args.msprobe_dir):
+                sys.exit(0)
+            else:
+                sys.exit(1)
+        elif args.stage == "ppo":
+            if check_profiler_output(args.profiler_dir) and check_ppo_msprobe_output(args.msprobe_dir):
                 sys.exit(0)
             else:
                 sys.exit(1)

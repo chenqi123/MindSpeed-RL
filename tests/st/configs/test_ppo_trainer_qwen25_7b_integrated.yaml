@@ -89,7 +89,7 @@ rl_config:
   clip_ratio: 0.2
   cliprange_value: 0.5
   entropy_coeff: 0
-  shuffle_minibatch: false
+  shuffle_mini_batch: false
   n_samples_per_prompt: 2
   rule_reward: true
   verifier_function: ["acc_for_ppo"]
@@ -134,13 +134,13 @@ msprobe_config:
   msprobe: true
   dump_path: "./msprobe_dump"
   key_data_dump: true
-  configurations_dump: false
+  configurations_dump: true
   actor_infer_dump: false
   token_range_start: 0
   token_range_end: 0
   actor_train_dump: false
   critic_train_dump: true
-  reference_dump: false
+  reference_dump: true
   step_start: 0
   step_end: 0
 
