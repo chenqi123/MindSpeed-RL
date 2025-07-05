@@ -44,7 +44,7 @@ bash examples/data/preprocess_data.sh deepscaler
 
 ## 模型权重转换
 
-根据 GRPO 算法要求，Actor 和 Reference 模型应该使用 SFT 微调后的模型进行初始化，Reward 模型应该使用规则奖励。GRPO 算法模型权重均使用 Megatron-mcore 格式，其他格式的权重需要进行模型权重转换。
+根据 PPO 算法要求，Actor 和 Reference 模型应该使用 SFT 微调后的模型进行初始化，Reward 模型应该使用规则奖励。PPO 算法模型权重均使用 Megatron-mcore 格式，其他格式的权重需要进行模型权重转换。
 
 接下来，以 Qwen25-7B 模型的权重转换脚本为参考，相应的权重转换步骤如下:
 
@@ -57,6 +57,7 @@ bash examples/data/preprocess_data.sh deepscaler
 
 在训练前，需要将 Hugging Face 权重转换成 Mcore 格式，具体权重转换方式可见[安装指南](../install_guide.md)中对应 commit id 的 [MindSpeed-LLM](https://gitee.com/ascend/MindSpeed-LLM) 权重转换部分 。
 
+***注意：所有节点的代码、权重、数据等路径的层级要保持一致，且启动ray的时候都位于MindSpeed-RL目录下***
 ### mcore 转 hf（可选）
 
 训练结束后，如果需要将生成的 Mcore 格式权重转换回 Hugging Face 格式,具体权重转换方式可见[安装指南](../install_guide.md)中对应 commit id 的 [MindSpeed-LLM](https://gitee.com/ascend/MindSpeed-LLM) 权重转换部分 。
@@ -75,7 +76,7 @@ bash examples/data/preprocess_data.sh deepscaler
 bash examples/ppo/ppo_trainer_qwen25_7b.sh
 ```
 
-***注意：所有节点的代码、权重、数据等路径的层级要保持一致，且启动ray的时候都位于MindSpeed-RL目录下***
+***注意：critic model与actor model的模型结构有差异，转换时需要额外添加--orm参数***
 
 ## 断点续训
 

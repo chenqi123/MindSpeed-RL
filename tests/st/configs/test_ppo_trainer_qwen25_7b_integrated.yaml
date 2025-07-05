@@ -130,6 +130,20 @@ generate_config:
     temperature: 1.0
     detokenize: false
 
+msprobe_config:
+  msprobe: true
+  dump_path: "./msprobe_dump"
+  key_data_dump: true
+  configurations_dump: false
+  actor_infer_dump: false
+  token_range_start: 0
+  token_range_end: 0
+  actor_train_dump: false
+  critic_train_dump: true
+  reference_dump: false
+  step_start: 0
+  step_end: 0
+
 profiler_config:
   integrated:
     profile: true
@@ -147,13 +161,3 @@ profiler_config:
     profile_with_module: false
     profile_analysis: true
     profile_ranks: [0, 1]
-
-msprobe_config:
-  msprobe: true
-  dump_path: "./msprobe_dump"
-  key_data_dump: true
-  configurations_dump: true
-  actor_train_dump: true
-  reference_dump: true
-  step_start: 0
-  step_end: 0
