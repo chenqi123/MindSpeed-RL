@@ -134,13 +134,13 @@ msprobe_config:
   msprobe: true
   dump_path: "./msprobe_dump"
   key_data_dump: true
-  configurations_dump: false
-  actor_infer_dump: false
+  configurations_dump: true
+  actor_infer_dump: true
   token_range_start: 0
   token_range_end: 0
-  actor_train_dump: false
+  actor_train_dump: true
   critic_train_dump: true
-  reference_dump: false
+  reference_dump: true
   step_start: 0
   step_end: 0
 
