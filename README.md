@@ -152,6 +152,7 @@ MindSpeed RL是基于昇腾生态的强化学习加速框架，旨在为华为 [
       <td  rowspan="1">
         GRPO <br>
         PPO <br>
+        DAPO <br>
       </td>
       </td>
       <td> Preview</td>
@@ -162,6 +163,7 @@ MindSpeed RL是基于昇腾生态的强化学习加速框架，旨在为华为 [
       <td  rowspan="1">
         GRPO <br>
         PPO <br>
+        DAPO <br>
       </td>
       </td>
       <td> Preview</td>
@@ -189,6 +191,7 @@ MindSpeed RL是基于昇腾生态的强化学习加速框架，旨在为华为 [
       <td  rowspan="1">
         GRPO <br>
         PPO <br>
+        DAPO <br>
       </td>
       </td>
       <td> Preview</td>

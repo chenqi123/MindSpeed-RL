@@ -162,6 +162,7 @@ class BaseWorker(BaseRayWorker, ABC):
         self.model = None
         self.td = None
         self.mm_td = None
+        self.sampling_transfer_dock = None
         self.args = None
 
     @mstx_timer_decorator
@@ -329,8 +330,6 @@ class BaseWorker(BaseRayWorker, ABC):
         )
 
         if index[0].item() == -1:
-            self.sampling_transfer_dock.print_consumer_status(experience_consumer_stage, "sampling_transfer_dock")
-            self.td.print_consumer_status(experience_consumer_stage, "td")
             return None, None
 
         if rank_flg:
