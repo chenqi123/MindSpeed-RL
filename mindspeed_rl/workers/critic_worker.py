@@ -194,7 +194,7 @@ class CriticWorkerBase(BaseWorker):
 
         experience_consumer_stage = 'critic_train'
 
-        experience_columns = ['responses', 'advantages', 'old_log_prob', 'values', 'returns',
+        experience_columns = ['responses', 'advantages', 'values', 'returns',
                              'input_ids', 'response_length', 'prompt_length']
 
         experience_count = self.rl_config.critic_update_dispatch_size

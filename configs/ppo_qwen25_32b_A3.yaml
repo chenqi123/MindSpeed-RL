@@ -84,6 +84,7 @@ rl_config:
   kl_penalty: kl
   kl_ctrl_type: fixed
   init_kl_coef: 0.0
+  use_kl_in_reward: False
   mini_batch_size: 64
   max_prompt_length: 2048
   epochs: 1
