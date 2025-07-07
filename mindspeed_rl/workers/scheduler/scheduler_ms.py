@@ -103,6 +103,7 @@ class WorkerMS:
                 os.environ[key] = str(val)
         os.environ["REDIS_STORE_SERVER_HOST"] = ""
 
+    @staticmethod
     def _get_node_ip_ms(self):
 
         def get_node_ip_by_sdk():
@@ -117,6 +118,7 @@ class WorkerMS:
 
         return ms_host_ip_by_env or ms_host_ip_by_sdk
     
+    @staticmethod
     def _get_free_port(self):
         with socket.socket() as sock_ms:
             sock_ms.bind(('', 0))

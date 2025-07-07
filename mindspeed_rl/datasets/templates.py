@@ -124,6 +124,7 @@ class Template:
 
         return self._make_pairs(encoded_messages, cutoff_len, reserved_label_len)
 
+    @staticmethod
     def _convert_elements_to_ids(
             self, tokenizer: "PreTrainedTokenizer", elements: List[Union[str, Dict[str, str]]]
     ) -> List[int]:
@@ -147,6 +148,7 @@ class Template:
 
         return token_ids
 
+    @staticmethod
     def _make_pairs(
             self,
             encoded_messages: Sequence[List[int]],

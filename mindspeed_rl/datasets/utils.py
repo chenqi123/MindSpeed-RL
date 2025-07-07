@@ -9,9 +9,9 @@ import torch
 import numpy as np
 
 
-def cyclic_iter(iter):
+def cyclic_iter(iterator):
     while True:
-        for x in iter:
+        for x in iterator:
             yield x
 
 

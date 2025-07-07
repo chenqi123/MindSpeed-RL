@@ -67,7 +67,11 @@ def _check_data_types(keys, data, target_dtype):
 def _build_key_size_numel_dictionaries(keys, data, parallel_state):
     """Build the size on rank 0 and broadcast."""
     max_dim = _MAX_DATA_DIM
-    sizes = [0 for _ in range(max_dim) for _ in keys]
+    sizes = [
+        0 
+        for _ in range(max_dim) 
+        for _ in keys
+    ]
 
     # Pack the sizes on rank zero.
     if parallel_state.get_tensor_model_parallel_rank() == 0:
