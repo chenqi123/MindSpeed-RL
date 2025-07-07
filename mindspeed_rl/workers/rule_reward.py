@@ -7,6 +7,7 @@ from mindspeed_rl.models.rule_verifier import compute_verifier_score, math_compu
 from mindspeed_rl.utils.loggers import Loggers
 from mindspeed_rl.trainer.utils.transfer_dock import pad_experience
 from mindspeed_rl.utils.utils import get_current_dp_range_indexes, is_multimodal
+from mindspeed_rl.utils.pad_process import remove_padding_tensor_dict_to_dict, padding_dict_to_tensor_dict
 
 logger = Loggers("rule_reward")
 
@@ -45,6 +46,8 @@ class RuleReward(object):
                 )
             )  # cpu数据
 
+            batch_data = remove_padding_tensor_dict_to_dict(batch_data)
+
             if batch_data and index:
                 batch_data = pad_experience(batch_data, pad_token_id) # multiple, tp_size
                 if not is_multimodal():
@@ -66,6 +69,7 @@ class RuleReward(object):
                         ray.get(self.td.update_metrics.remote(key, value=value, cumulate=True))
 
                     output = {"rm_scores": token_level_rewards, "token_level_rewards": token_level_rewards}
+                    output = padding_dict_to_tensor_dict(output)
                 else:
                     mm_columns = ray.get(self.mm_td.get_columns.remote(experience_consumer_stage))
                     batch_mm_data = ray.get(self.mm_td.get_experience.remote(mm_columns, index))
@@ -90,4 +94,5 @@ class RuleReward(object):
                     reward_tensor_normalized = (reward_tensor_reshaped - reward_mean) / reward_std
                     reward_tensor = reward_tensor_normalized.reshape(original_shape)
                     output = {"rm_scores": rm_scores, "token_level_rewards": reward_tensor}
+                    output = padding_dict_to_tensor_dict(output)
                 self.td.put_experience.remote(data_dict=output, indexes=index)
