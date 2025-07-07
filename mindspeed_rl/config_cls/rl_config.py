@@ -48,6 +48,7 @@ class RLConfig(BaseConfig):
     wandb_exp_name: The wandb experiment name. If use_wandb is True, you need to set the wandb experiment name (default: "")
     wandb_save_dir: Path to save the wandb results locally. (default: "")
     blocking: Whether to enable blocking mode (default: False)
+    async_engine: Whether to enable the asynchronous generate process, which means that sample completed first will come out first.  (default: False)
     num_cpus_for_local_task: Number of CPUs for local ray task (default: 1)
     num_cpus_for_placement_group: Number of CPUs for ray worker placement group
 
@@ -55,6 +56,7 @@ class RLConfig(BaseConfig):
     use_dp_batch_balance: Whether to use dynamic batch size balancing across data parallel ranks (default: False)
     # Default values can still be defined if no config is provided
     use_remove_padding: Whether to use packed sequences for forward (default: False)
+    require_max_age_all_finished: wherther to require the reponses that have reached max_age must be completed in this iteration or can be incomplete (default: True)
     '''
 
     def __init__(self, config_dict):
@@ -96,6 +98,7 @@ class RLConfig(BaseConfig):
         self.wandb_exp_name = ""
         self.wandb_save_dir = ""
         self.blocking = True
+        self.async_engine = False
         self.guarantee_order = False
         self.num_cpus_for_local_task = 1
         self.num_cpus_for_placement_group = 8
@@ -143,6 +146,10 @@ class RLConfig(BaseConfig):
         self.filter_groups_metric = "acc"
         self.filter_groups_max_batches = 1
         self.filter_groups_train_batch_size = 1
+
+        self.partial_rollout_max_split = 1
+        self.require_max_age_all_finished = True
+
 
         if config_dict.get("actor_resource") is not None:
             for key, _ in config_dict["actor_resource"].items():

@@ -3,6 +3,7 @@
 # Copyright 2023 The vLLM team.
 
 import os
+import uuid
 from contextlib import contextmanager
 
 import gc
@@ -29,6 +30,7 @@ torch.jit.script = dummy_compile
 
 from vllm import LLM, SamplingParams
 from vllm.v1.core.kv_cache_utils import get_kv_cache_config, unify_kv_cache_configs
+
 from mindspeed_rl.utils.loggers import Loggers
 from mindspeed_rl.models.base.base_inference_engine import BaseInferEngine
 from mindspeed_rl.models.rollout.vllm_adapter.vllm_parallel_state import initialize_parallel_state
@@ -200,6 +202,7 @@ class VLLMInferEngine(BaseInferEngine):
             }
         )
 
+        self.engine = self.llm.llm_engine
         self.model = self.llm.llm_engine.model_executor.driver_worker.worker.model_runner.get_model()
         self.kv_cache_configs = None
 
@@ -259,13 +262,10 @@ class VLLMInferEngine(BaseInferEngine):
     def free_cache_engine(self):
         if os.environ['VLLM_USE_V1'] == '1':
             worker = self.llm.llm_engine.model_executor.driver_worker.worker
-
             ctx = worker.model_runner.vllm_config.compilation_config.static_forward_context
-
         else:
             ctx = self.llm.llm_engine.model_executor.driver_worker.worker.compilation_config.static_forward_context
         from vllm.attention import AttentionType
-
         layer_need_kv_cache = []
         for layer_name in ctx:
             if hasattr(ctx[layer_name], 'attn_type') and ctx[layer_name].attn_type in (AttentionType.DECODER, AttentionType.ENCODER_DECODER):
@@ -365,6 +365,40 @@ class VLLMInferEngine(BaseInferEngine):
             outs = self._post_process_outputs(response)
         self.free_cache_engine()
         return outs
+
+    @torch.no_grad()
+    def async_generate_sequences(self, idx_list, indexes, stop_singal_func=None, **kwargs):
+        STOP_SIGNAL = None
+        with self.update_sampling_params(**kwargs):
+            for i, prompt_token_ids in enumerate(idx_list):
+                request_id = f"req_{indexes[i]}_{uuid.uuid4().hex[:6]}"
+
+                self.engine.add_request(
+                    request_id=request_id,
+                    prompt={"prompt_token_ids": prompt_token_ids},
+                    params=self.sampling_params
+                )
+            count = 0
+            while self.engine.has_unfinished_requests():
+                count += 1
+                if stop_singal_func is not None and count % 20 == 0: #每次调用一次stop_signal_func不必
+                    STOP_SIGNAL = stop_singal_func()
+
+                step_outputs = self.engine.step()
+
+                for output in step_outputs:
+                    if output.finished or STOP_SIGNAL:
+                        request_id = output.request_id
+                        index = int(request_id.split("_")[1])
+                        prompt_ids = [torch.tensor(idx_list[indexes.index(index)])]
+                        index = [index]
+                        response_ids = self._post_process_outputs([output])
+                        yield (prompt_ids, *response_ids), index
+                    if STOP_SIGNAL:
+                        print(f"@@@@@@STOP_SIGNAL@@@@@@@@@: {response_ids[0].shape}")
+                        print(f"@@@@@@STOP_SIGNAL@@@@@@@@@: {len(response_ids[0][0])}")
+                        self.engine.abort_request([request_id]) # (request_id) # ([request_id])
+
 
     def _post_process_outputs(self, request_outputs):
         output_token_ids = []

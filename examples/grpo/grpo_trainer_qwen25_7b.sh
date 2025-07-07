@@ -1,9 +1,9 @@
 pkill -9 python
 ray stop --force
-export RAY_DEDUP_LOGS=0
+export RAY_DEDUP_LOGS=1
 export HYDRA_FULL_ERROR=1 
 
-DEFAULT_YAML="grpo_qwen25_7b_A3"
+DEFAULT_YAML="grpo_qwen25_7b_A2_4096"
 YAML=${1:-$DEFAULT_YAML}
 echo "Use $YAML"
 
@@ -14,11 +14,11 @@ export TASK_QUEUE_ENABLE=2
 export HCCL_IF_BASE_PORT=24703
 
 NNODES=1
-NPUS_PER_NODE=16
+NPUS_PER_NODE=8
 #修改为对应主节点IP
-MASTER_ADDR="localhost"
+MASTER_ADDR=90.90.94.182
 #获取当前机器IP
-CURRENT_IP=$(ip -4 addr show $(ip -o -4 route show to default | awk '{print $5}') | grep -oP '(?<=inet\s)\d+(\.\d+){3}')
+CURRENT_IP=90.90.94.182
 
 if [ "$MASTER_ADDR" = "$CURRENT_IP" ]; then
   # 主节点启动
