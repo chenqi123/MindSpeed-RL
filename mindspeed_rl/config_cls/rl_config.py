@@ -28,6 +28,7 @@ class RLConfig(BaseConfig):
     kl_target: Target value for KL divergence (used in adaptive methods) (default: 100.0)
     adv_estimator: Method for estimating advantages (e.g., 'group_norm', 'gae') (default: 'group_norm')
     kl_penalty: Type of KL penalty to apply (e.g., 'kl', 'reverse_kl') (default: 'kl')
+    use_kl_in_reward: Whether to enable in-reward kl penalty. (default: 'False').
 
     actor_forward_micro_batch_size: micro batch size for actor log_p calculation
     ref_forward_micro_batch_size: micro batch size for ref log_p calculation
@@ -48,6 +49,7 @@ class RLConfig(BaseConfig):
     wandb_exp_name: The wandb experiment name. If use_wandb is True, you need to set the wandb experiment name (default: "")
     wandb_save_dir: Path to save the wandb results locally. (default: "")
     blocking: Whether to enable blocking mode (default: False)
+    async_engine: Whether to enable the asynchronous generate process, which means that sample completed first will come out first.  (default: False)
     num_cpus_for_local_task: Number of CPUs for local ray task (default: 1)
     num_cpus_for_placement_group: Number of CPUs for ray worker placement group
 
@@ -85,6 +87,7 @@ class RLConfig(BaseConfig):
         self.verifier_parallel = 1
         self.verifier_timeout = 30
         self.integrated_mode_config = None
+        self.use_kl_in_reward = False
 
         self.shuffle_mini_batch = False
         self.enable_sharding_validate = False
@@ -96,6 +99,7 @@ class RLConfig(BaseConfig):
         self.wandb_exp_name = ""
         self.wandb_save_dir = ""
         self.blocking = True
+        self.async_engine = False
         self.guarantee_order = False
         self.num_cpus_for_local_task = 1
         self.num_cpus_for_placement_group = 8
@@ -108,6 +112,7 @@ class RLConfig(BaseConfig):
         self.actor_logprob_dispatch_size = None
         self.ref_dispatch_size = None
         self.reward_dispatch_size = None
+        self.dynamic_sampling_dispatch_size = None
         self.adv_dispatch_size = None
         self.actor_update_dispatch_size = None
         self.critic_update_dispatch_size = None

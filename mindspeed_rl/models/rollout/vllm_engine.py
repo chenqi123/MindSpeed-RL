@@ -3,6 +3,7 @@
 # Copyright 2023 The vLLM team.
 
 import os
+import uuid
 from contextlib import contextmanager
 
 import gc
@@ -69,6 +70,7 @@ class VLLMInferEngine(BaseInferEngine):
             enforce_eager: bool = False,
             limit_mm_image_per_prompt: int = 1,
             limit_mm_video_per_prompt: int = 0,
+            enable_expert_parallel: bool = False,
             **kwargs
     ):
         """
@@ -191,6 +193,7 @@ class VLLMInferEngine(BaseInferEngine):
             max_model_len=max_model_len,
             seed=self.sampling_params.seed,
             limit_mm_per_prompt=limit_mm_per_prompt_dict,
+            enable_expert_parallel=enable_expert_parallel,
             additional_config={
                 'expert_tensor_parallel_size': infer_expert_tensor_parallel_size,
                 'enable_graph_mode': int(os.environ.get('VLLM_ENABLE_GRAPH_MODE', '0')),
@@ -198,6 +201,7 @@ class VLLMInferEngine(BaseInferEngine):
             }
         )
 
+        self.engine = self.llm.llm_engine
         self.model = self.llm.llm_engine.model_executor.driver_worker.worker.model_runner.get_model()
         self.kv_cache_configs = None
 
@@ -266,7 +270,7 @@ class VLLMInferEngine(BaseInferEngine):
 
         layer_need_kv_cache = []
         for layer_name in ctx:
-            if ctx[layer_name].attn_type in (AttentionType.DECODER, AttentionType.ENCODER_DECODER):
+            if hasattr(ctx[layer_name], 'attn_type') and ctx[layer_name].attn_type in (AttentionType.DECODER, AttentionType.ENCODER_DECODER):
                 layer_need_kv_cache.append(layer_name)
 
         pipeline_parallel_size = self.llm.llm_engine.vllm_config.parallel_config.pipeline_parallel_size
@@ -363,6 +367,30 @@ class VLLMInferEngine(BaseInferEngine):
             outs = self._post_process_outputs(response)
         self.free_cache_engine()
         return outs
+
+    @torch.no_grad()
+    def async_generate_sequences(self, idx_list, indexes, n_samples_per_prompt=None, **kwargs):
+        with self.update_sampling_params(**kwargs):
+            for i, prompt_token_ids in enumerate(idx_list):
+                request_id = f"req_{indexes[i]}_{uuid.uuid4().hex[:6]}"
+
+                self.engine.add_request(
+                    request_id=request_id,
+                    prompt={"prompt_token_ids": prompt_token_ids},
+                    params=self.sampling_params
+                )
+
+            while self.engine.has_unfinished_requests():
+                step_outputs = self.engine.step()
+                for output in step_outputs:
+                    if output.finished:
+                        request_id = output.request_id
+                        index = int(request_id.split("_")[1])
+                        prompt_ids = [torch.tensor(idx_list[indexes.index(index)])]
+                        index = [index]
+                        response_ids = self._post_process_outputs([output])
+                        yield (prompt_ids, *response_ids), index
+
 
     def _post_process_outputs(self, request_outputs):
         output_token_ids = []
