@@ -4,7 +4,6 @@ from tests.test_tools.dist_test import DistributedTest
 
 
 class TestVerifier(DistributedTest):
-    is_dist_test = False
 
     def test_verifier(self):
         """测试日志格式"""

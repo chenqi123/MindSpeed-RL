@@ -14,7 +14,6 @@ from tests.test_tools.dist_test import DistributedTest
 
 
 class TestReward(DistributedTest):
-    is_dist_test = False
 
     @pytest.fixture
     def setUp(self):
