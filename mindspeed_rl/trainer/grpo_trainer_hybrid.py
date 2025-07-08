@@ -174,11 +174,11 @@ class RayGRPOTrainer(RayBaseTrainer):
 
                 # compute advantages, executed on the driver process
                 self.compute_advantage(blocking=False, guarantee_order=self.guarantee_order)
-                if getattr(self.actor_worker.rl_config.auto_parallel, 'launching_task_name') == 'reference':
-                    break
 
                 # compute reference log_prob
                 self.ref_worker.compute_ref_log_prob(blocking=self.blocking)
+                if getattr(self.actor_worker.rl_config.auto_parallel, 'launching_task_name') == 'reference':
+                    break
 
                 # compute old log_prob
                 if not self.skip_actor_log_prob:

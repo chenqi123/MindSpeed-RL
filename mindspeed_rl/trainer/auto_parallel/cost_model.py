@@ -35,7 +35,7 @@ class Sheet:
         self.path = "{}/{}_modle_results.csv".format(SystemConfig.rl_config.auto_parallel.work_dir, worker)
         self.config = config
         self.worker = worker
-        atexit.register(functools.partial(Sheet.save, self.sheet, self.path))
+        atexit.register(lambda: Sheet.save(self.sheet, self.path))
 
     def update(self, parallel_config, memory, e2etime):
         if not (self.sheet['config'] == str(parallel_config)).any():
@@ -49,6 +49,9 @@ class Sheet:
 
     def get_minimum_e2etime_row(self):
         return self.sheet.loc[self.sheet['E2Etime'].idxmin()]
+    
+    def set_path(self, path):
+        self.path = path
 
     @staticmethod
     def save(data_frame, path):
