@@ -23,7 +23,8 @@ from mindspeed_rl.models.rollout.vllm_engine import VLLMInferEngine
 from mindspeed_rl.utils.tokenizer import BaseTokenizer
 from mindspeed_rl.utils.utils import MsProbe
 from mindspeed_rl.workers.base_worker import BaseWorker
-from mindspeed_rl.workers.resharding.megatron_sharding_manager import MegatronShardingManager, MegatronOffLoader
+from mindspeed_rl.workers.resharding.megatron_sharding_manager import MegatronShardingManager
+from mindspeed_rl.workers.resharding.megatron_off_loader import MegatronOffLoader
 from mindspeed_rl.utils.utils import num_floating_point_operations, get_attr_wrapped_model, mstx_timer_decorator, profiler_start, profiler_step, is_multimodal
 from mindspeed_rl.utils.pad_process import remove_padding_and_split_to_list, truncate_rows
 
@@ -88,13 +89,44 @@ class ActorHybridWorkerBase(BaseWorker):
         self.setup_distributed_rank()
         self.model, self.optimizer, self.opt_param_scheduler = self._build_model_optimizer()
         self._set_no_sync_func()
-        self.actor_offloader = MegatronOffLoader(self.model, self.optimizer)
+        self.actor_offloader = MegatronOffLoader(
+            self.model,
+            self.optimizer,
+            megatron_config=self.megatron_config,
+            distributed_optimizer=self.distributed_optimizer,
+            float16_optimizer_with_float16_params=self.float16_optimizer_with_float16_params)
+        print('daikang========================== Before optimizer OffLoad ============', flush=True)
+        print(
+            f'Before optimizer OffLoad',
+            f'torch allocated {torch.cuda.memory_allocated() / 1e9:.4f} GB, '
+            f'reserved {torch.cuda.memory_reserved() / 1e9:.4f} GB', flush=True)
+
         if self.generate_config.offload_train_optimizer:
             self.actor_offloader.offload_optimizer()
+
+        print('daikang========================== After optimizer OffLoad ============', flush=True)
+        print(
+            f'After optimizer OffLoad',
+            f'torch allocated {torch.cuda.memory_allocated() / 1e9:.4f} GB, '
+            f'reserved {torch.cuda.memory_reserved() / 1e9:.4f} GB', flush=True)
+
         if self.generate_config.offload_train_grad:
             self.actor_offloader.offload_grad()
+
+        print('daikang========================== After grad OffLoad ============', flush=True)
+        print(
+            f'After grad OffLoad',
+            f'torch allocated {torch.cuda.memory_allocated() / 1e9:.4f} GB, '
+            f'reserved {torch.cuda.memory_reserved() / 1e9:.4f} GB', flush=True)
+
         if self.generate_config.offload_train_param:
             self.actor_offloader.offload_param()
+
+        print('daikang========================== After param OffLoad ============')
+        print(
+            f'After param OffLoad',
+            f'torch allocated {torch.cuda.memory_allocated() / 1e9:.4f} GB, '
+            f'reserved {torch.cuda.memory_reserved() / 1e9:.4f} GB')
 
         self.inference_model = self._build_rollout()
         self.sharding_manager = self._build_sharding_manager()
