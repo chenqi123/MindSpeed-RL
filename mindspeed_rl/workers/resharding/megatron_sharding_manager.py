@@ -192,12 +192,23 @@ class MegatronShardingManager:
             1. onload training optimizer
             2. onload training grad
         """
+        import torch
+        print('daikang========================== Before train mode ============', flush=True)
+        print(
+            f'Before train mode',
+            f'torch allocated {torch.cuda.memory_allocated() / 1e9:.4f} GB, '
+            f'reserved {torch.cuda.memory_reserved() / 1e9:.4f} GB', flush=True)
         if self.train_param_offload:
             self.megatron_offloader.onload_param()
         if self.optimizer_offload:
             self.megatron_offloader.onload_optimizer()
         if self.grad_offload:
             self.megatron_offloader.onload_grad()
+        print('daikang========================== After train mode ============', flush=True)
+        print(
+            f'After train mode',
+            f'torch allocated {torch.cuda.memory_allocated() / 1e9:.4f} GB, '
+            f'reserved {torch.cuda.memory_reserved() / 1e9:.4f} GB', flush=True)
 
     @mstx_timer_decorator
     def exit_train_mode(self):
