@@ -57,7 +57,8 @@ bash examples/data/preprocess_data.sh deepscaler
 
 在训练前，需要将 Hugging Face 权重转换成 Mcore 格式，具体权重转换方式可见[安装指南](../install_guide.md)中对应 commit id 的 [MindSpeed-LLM](https://gitee.com/ascend/MindSpeed-LLM) 权重转换部分 。
 
-***注意：所有节点的代码、权重、数据等路径的层级要保持一致，且启动ray的时候都位于MindSpeed-RL目录下***
+***注意： 1、所有节点的代码、权重、数据等路径的层级要保持一致，且启动ray的时候都位于MindSpeed-RL目录下; 2、critic model与actor model的模型结构有差异，转换时需要额外添加--orm参数***
+
 ### mcore 转 hf（可选）
 
 训练结束后，如果需要将生成的 Mcore 格式权重转换回 Hugging Face 格式,具体权重转换方式可见[安装指南](../install_guide.md)中对应 commit id 的 [MindSpeed-LLM](https://gitee.com/ascend/MindSpeed-LLM) 权重转换部分 。
@@ -76,7 +77,6 @@ bash examples/data/preprocess_data.sh deepscaler
 bash examples/ppo/ppo_trainer_qwen25_32b.sh
 ```
 
-***注意：critic model与actor model的模型结构有差异，转换时需要额外添加--orm参数***
 
 ## 断点续训
 
@@ -190,3 +190,10 @@ $$
 $$
 (\text{response_length_mean} + \text{prompt_length_mean}) \times \text{global_batch_size} \times \text{n_samples_per_prompt} / \text{world_size} \ / \text{time_rollout}
 $$
+
+## 性能数据
+| 模型         | 机器型号 | GBS | n_samples | max_prompt_length | max_tokens | 端到端 tps | 
+|------------|------|-----|-----------|-------------------|------------|---------| 
+| Qwen25-32B | Atlas A3   | 64  | 16 | 2048              | 2048       | 102     | 
+
+注：模型 token/p/s 性能数据会打印在日志中, 当前计算公式下，A3单卡性能需要将日志打印的token/p/s性能指数*2。
