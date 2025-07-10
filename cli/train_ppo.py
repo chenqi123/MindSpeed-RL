@@ -93,6 +93,8 @@ def train(config):
             tokenizer=tokenizer,
             initialize_func=initialize_megatron,
             get_megatron_module=get_megatron_module,
+            profiler_config=profiler_config["integrated"],
+            msprobe_config=msprobe_config,
             global_batch_size=actor_config.global_batch_size * rl_config.n_samples_per_prompt
         ).initialize()
 
@@ -145,6 +147,8 @@ def train(config):
             tokenizer=tokenizer,
             initialize_func=initialize_megatron,
             get_megatron_module=get_megatron_module,
+            profiler_config=profiler_config["integrated"],
+            msprobe_config=msprobe_config,
             global_batch_size=actor_config.global_batch_size * rl_config.n_samples_per_prompt
         ).initialize()
 
@@ -571,7 +575,7 @@ def _initialize_distributed():
                 )
 
 
-@hydra.main(config_path='../configs', config_name='ppo_qwen25_7b_integrated', version_base=None)
+@hydra.main(config_path='../configs', config_name='ppo_qwen25_32b_A3', version_base=None)
 def main(config):
     if not ray.is_initialized():
         # this is for local ray cluster
