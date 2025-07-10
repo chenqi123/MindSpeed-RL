@@ -324,6 +324,7 @@ class ActorHybridWorkerBase(BaseWorker):
                 cp_algo=self.megatron_config.context_parallel_algo,
                 indexes=sorted_indexes.pop(0) if self.rl_config.guarantee_order else None,
                 use_vllm=True,
+                get_n_samples=not self.enable_partial_rollout,
                 enable_partial_rollout=self.enable_partial_rollout
             )
 
@@ -336,8 +337,6 @@ class ActorHybridWorkerBase(BaseWorker):
                     prompts = truncate_rows(prompts_data, prompt_length_data)
                     prompts_list = [prompt.numpy().tolist() for prompt in prompts]
 
-                    gc.collect()
-                    torch.cuda.empty_cache()
                 elif self.enable_partial_rollout:
                     prompts_data = batch_data['prompts']
                     prompt_length_data = batch_data['prompt_length']
@@ -361,17 +360,23 @@ class ActorHybridWorkerBase(BaseWorker):
                 if not self.rl_config.async_engine:
                     if self.enable_partial_rollout:
                         responses_pad_right = self.actor_hybrid.generate_sequences(copy.deepcopy(prompts_list),
-                                                                                   max_tokens=max_tokens, n=1)
+                                                                                   max_tokens=max_tokens, n=1, extra_info=batch_data)
                     else:
-                        responses_pad_right = self.actor_hybrid.generate_sequences(copy.deepcopy(prompts_list))
+                        responses_pad_right = self.actor_hybrid.generate_sequences(copy.deepcopy(prompts_list), extra_info=batch_data)
 
                     responses = remove_padding_and_split_to_list(responses_pad_right, self.tokenizer.eod,
                                                                  pad_token_id)
 
 
                     if self.enable_partial_rollout:
-                        responses = [torch.cat((response_partial, response), dim=0) for response_partial, response
-                                     in zip(responses_partial, responses)]
+                        new_responses = []
+                        for response_partial, response in zip(responses_partial_new, responses):
+                            new_resp = torch.cat((response_partial, response), dim=0)
+                            test_resp = new_resp >= self.tokenizer.vocab_size
+                            if test_resp.sum() > 0:
+                                new_resp[test_resp] = 0
+                            new_responses.append(new_resp)
+                        responses = new_responses
                     else:
                         if is_multimodal():
                             prompts_data = batch_data['input_ids'][indexes].cpu().unbind()
@@ -410,11 +415,6 @@ class ActorHybridWorkerBase(BaseWorker):
                 else:
                     self.actor_hybrid.inference_actor.init_cache_engine()
                     if self.enable_partial_rollout:
-                        # max_age_min_resp_len = ray.get(self.td.get_max_age_min_length.remote())
-                        # if max_age_min_resp_len > 0:
-                        #     logger.info(f'{max_age_min_resp_len=}')
-                        #     max_tokens = self.generate_config.sampling_config["max_tokens"] - max_age_min_resp_len
-                        #     logger.info(f'{max_tokens=}')
                         response_generator = self.actor_hybrid.generate_sequences(
                             copy.deepcopy(prompts_list),
                             indexes=index,
@@ -447,9 +447,14 @@ class ActorHybridWorkerBase(BaseWorker):
                                 responses_partial_new.append(responses_partial[iidx])
                                 prompt_length_new.append(prompt_length_data[iidx])
 
-                            responses = [torch.cat((response_partial, response), dim=0) for
-                                         response_partial, response
-                                         in zip(responses_partial_new, responses)]
+                            new_responses = []
+                            for response_partial, response in zip(responses_partial_new, responses):
+                                new_resp = torch.cat((response_partial, response), dim=0)
+                                test_resp = new_resp >= self.tokenizer.vocab_size
+                                if test_resp.sum() > 0:
+                                    new_resp[test_resp] = 0
+                                new_responses.append(new_resp)
+                            responses = new_responses
                         responses_length = [torch.tensor([len(response)]) for response in responses]
 
                         input_ids_list = []
