@@ -13,7 +13,7 @@ from mindspeed_rl.config_cls.rl_config import RLConfig
 from mindspeed_rl.config_cls.generate_config import GenerateConfig
 from mindspeed_rl.config_cls.mindstudio_config import ProfilerConfig, MsprobeConfig
 from mindspeed_rl.utils.tokenizer import BaseTokenizer
-from mindspeed_rl.workers.resharding.megatron_sharding_manager import MegatronOffLoader
+from mindspeed_rl.workers.resharding.megatron_off_loader import MegatronOffLoader
 from mindspeed_rl.utils.utils import mstx_timer_decorator, profiler_start, profiler_step
 from mindspeed_rl.utils.utils import MsProbe
 
@@ -103,15 +103,16 @@ class IntegratedWorker(ActorHybridWorkerBase, ReferenceWorkerBase, RewardWorkerB
             stage=self.megatron_config.stage,
             forward_backward_func=self.forward_backward_func,
             micro_batch_size=self.megatron_config.micro_batch_size,
-            use_dynamic_bsz=self.rl_config.use_dynamic_bsz,
-            max_packing_token_size=self.rl_config.max_packing_token_size,
-            dynamic_max_batch_size=self.rl_config.dynamic_max_batch_size,
+            temperature=self.generate_config.sampling_config["temperature"],
+            
             use_remove_padding=self.rl_config.use_remove_padding,
+            use_dynamic_bsz=self.rl_config.use_dynamic_bsz,
+            ref_max_packing_token_size=self.rl_config.ref_max_packing_token_size,
+            ref_dynamic_max_batch_size=self.rl_config.ref_dynamic_max_batch_size,
             set_actual_seq_len=self.set_actual_seq_len,
             get_actual_seq_len=self.get_actual_seq_len,
             set_position_ids=self.set_position_ids,
-            context_parallel_size=self.megatron_config.context_parallel_size,
-            temperature=self.generate_config.sampling_config["temperature"]
+            context_parallel_size=self.megatron_config.context_parallel_size
         )
         MsProbe.config_init(self.msprobe_config)
 

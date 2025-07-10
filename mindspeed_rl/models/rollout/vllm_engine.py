@@ -368,6 +368,14 @@ class VLLMInferEngine(BaseInferEngine):
         self.free_cache_engine()
         return outs
 
+        # outs = []
+        # for _ in idx_list:
+        #     for _ in range(self.sampling_params.n):
+        #         outs.append((torch.rand(
+        #             (self.sampling_params.max_tokens,)) * 1000).long() + 10)
+        # outs = pad_sequence(outs, batch_first=True, padding_value=0)
+        # return outs, outs
+
     @torch.no_grad()
     def async_generate_sequences(self, idx_list, indexes, n_samples_per_prompt=None, **kwargs):
         with self.update_sampling_params(**kwargs):
