@@ -608,6 +608,7 @@ class Qwen2_5_VLWeightAdaptor(MegatronVLLMWeightAdaptor):
             weight_names_per_pp[i] = [weight_name_list]
         return weight_names_per_pp
 
+
 class Qwen3MvWeightAdaptor(MegatronVLLMWeightAdaptor):
     def __init__(self, model_config):
         super(MegatronVLLMWeightAdaptor, self).__init__(model_config)
@@ -648,6 +649,7 @@ class Qwen3MvWeightAdaptor(MegatronVLLMWeightAdaptor):
             else:
                 param_name = inference_name.replace(v_name, m_name)
                 return param_name
+
 
 class Qwen3MoeMVWeightAdaptor(MegatronVLLMWeightAdaptor):
     """
