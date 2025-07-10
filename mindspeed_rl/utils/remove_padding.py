@@ -82,17 +82,20 @@ def postprocess_packed_seqs(
     output: torch.Tensor,
     seqlens_in_batch: torch.Tensor,
     cu_seqlens_padded: torch.Tensor,
-    seq_len: int
+    seq_len: int,
+    prompt_length: torch.Tensor = None
 ) -> torch.Tensor:
     """
     Unpacks a packed output tensor back into the original batch shape, restoring padding.
+    Optionally truncates the beginning of each sequence based on prompt_length.
 
     Parameters:
         output (torch.Tensor): Packed tensor of shape (1, pack_length, ...), typically the model output.
         seqlens_in_batch (torch.Tensor): 1D int32 tensor of original sequence lengths, shape (batch_size,).
         cu_seqlens_padded (torch.Tensor): 1D int32 tensor of cumulative padded lengths, shape (batch_size+1,).
-        batch_size (int): Original batch size.
         seq_len (int): Maximum sequence length (including padding) for the output reconstruction.
+        prompt_length (torch.Tensor, optional): 1D tensor specifying the length to truncate from the beginning of each sequence.
+            If None, no truncation is applied. Default is None.
 
     Returns:
         output_new (torch.Tensor): Tensor of shape (batch_size, seq_len, ...), with original outputs
@@ -101,7 +104,6 @@ def postprocess_packed_seqs(
     Raises:
         ValueError: If output tensor does not have expected batch dimension of 1.
     """
-
     if output.shape[0] != 1:
         raise ValueError("Expected output tensor to have shape[0] == 1 (packed batch dimension)")
 
@@ -109,9 +111,17 @@ def postprocess_packed_seqs(
     batch_size = seqlens_in_batch.shape[0]
     full_shape = [batch_size, seq_len] + list(output.shape[2:])
     output_new = torch.zeros(full_shape, dtype=output.dtype, device=output.device)
+
     for i in range(batch_size):
         start = cu_seqlens_padded[i].item()
         length = seqlens_in_batch[i].item()
-        output_new[i, :length] = output[0, start:start + length]
-    return output_new
 
+        if prompt_length is not None:
+            trunc_length = prompt_length[i].item() - 1  # Subtract 1 for the BOS token
+            if trunc_length < length:
+                length -= trunc_length + 1 # Subtract 1 for the EOS token
+                start += trunc_length
+
+        output_new[i, :length] = output[0, start:start + length]
+
+    return output_new
