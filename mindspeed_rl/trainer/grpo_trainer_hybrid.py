@@ -122,6 +122,33 @@ class RayGRPOTrainer(RayBaseTrainer):
         self.skip_actor_log_prob = (global_batch_size * n_samples_per_prompt == mini_batch_size and epochs == 1)
         self.actor_worker.skip_actor_log_prob = self.skip_actor_log_prob
 
+    def get_all_rank_groups(self):
+        """
+            It returns the rank groups, like [[0, 1, 2, 3], [4, 5, 6, 7]].
+        """
+        num_tensor_model_parallel_groups: int = self.actor_worker.rl_config.actor_resource.num_npus // self.actor_worker.generate_config.infer_tensor_parallel_size
+        all_rank_groups = []
+        for i in range(num_tensor_model_parallel_groups):
+            ranks = range(i * self.actor_worker.generate_config.infer_tensor_parallel_size, (i + 1) * self.actor_worker.generate_config.infer_tensor_parallel_size)
+            all_rank_groups.append(list(ranks))
+        return all_rank_groups
+
+    def dispatch_ref(self):
+        """
+            Dispatch ref job once the individul actor job finished.
+        """
+        # unready_actor_tasks contains the master actor task for each rank group
+        unready_actor_tasks = self.actor_worker.temp_actor_ref_objs[::self.actor_worker.generate_config.infer_tensor_parallel_size]
+        actor_task_to_rank_group = {}
+        all_rank_groups = self.get_all_rank_groups()
+        for index, task in enumerate(unready_actor_tasks):
+            actor_task_to_rank_group[task] = all_rank_groups[index]
+
+        while (len(unready_actor_tasks) != 0):
+            ready_actor_tasks, unready_actor_tasks = ray.wait(unready_actor_tasks, num_returns=1, timeout=None)
+            available_rank_group = actor_task_to_rank_group[ready_actor_tasks[0]]
+            self.ref_worker.compute_ref_log_prob_by_group(available_rank_group)
+    
     def fit(self, data_iters):
         """
         The utils loop of GRPO
@@ -163,7 +190,10 @@ class RayGRPOTrainer(RayBaseTrainer):
                 self.compute_advantage(blocking=False, guarantee_order=self.guarantee_order)
 
                 # compute reference log_prob
-                self.ref_worker.compute_ref_log_prob(blocking=self.blocking)
+                if self.actor_worker.rl_config.ref_overlap:
+                    self.dispatch_ref()
+                else:
+                    self.ref_worker.compute_ref_log_prob(blocking=self.blocking)
 
                 # compute old log_prob
                 if not self.skip_actor_log_prob:
