@@ -424,7 +424,12 @@ def initialize_megatron(
             raise ValueError("--use-checkpoints-args requires --load argument.")
         load_args_from_checkpoint(args)
 
+    _ori_vari = None
+    _ori_vari = args.variable_seq_lengths
+    args.variable_seq_lengths = False
     validate_args(args, args_defaults)
+    if _ori_vari is not None:
+        args.variable_seq_lengths = _ori_vari
 
     set_global_variables(args)
 
