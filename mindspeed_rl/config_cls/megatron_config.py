@@ -171,6 +171,7 @@ class MegatronConfig(BaseConfig):
     ai_framework: choose mindspore or not (default: None) choices=[None, 'mindspore']
     num_layer_list: a list of number of layers, seperated by comma; e.g., 4,4,4,4 (default: None)
     dataset_additional_keys: Additional keys need to be add from dataset (default: [])
+    dpo_loss_type: DPO loss computation method type (default: sigmoid)
 
     inference_parameters:
     use_kv_cache: Use kv cache to accelerate inference
@@ -207,6 +208,7 @@ class MegatronConfig(BaseConfig):
     coc_mode: 0=original, 1=rewrite, 2=coc default
     coc_parallel_num: number of parallel in CoC features (default: 1)
     coc_fused_kernel: switch to use fused kernel in CoC (default: False)
+    swap_optimizer: switch to swap-optimizer feature (default: False)
     mm_model: config for multimodal models
     '''
 
@@ -374,13 +376,18 @@ class MegatronConfig(BaseConfig):
         self.noop_layers = None
         self.cp_attention_mask_type = 'causal'
         self.reset_attention_mask = False
+        self.dpo_loss_type = 'sigmoid'
 
         self.use_ascend_coc = False
         self.coc_mode = -1
         self.coc_parallel_num = 1
         self.coc_fused_kernel = False
+        self.swap_optimizer = False
 
         # used for multimodal models
         self.mm_model = None
+        self.attention_bias = False
+        self.moe_aux_loss_coeff = 0.001
+        self.gemm_gradient_accumulation_fusion = False
 
         self.update(training_config, model_config)
