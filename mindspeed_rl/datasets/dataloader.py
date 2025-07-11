@@ -30,8 +30,8 @@ class PromptDataLoader(torch.utils.data.DataLoader):
                  seed,
                  dataset_additional_keys,
                  no_shuffle,
-                 is_pairwise_dataset,
-                 tokenizer):
+                 is_pairwise_dataset=False,
+                 tokenizer=None):
         def collator(features, return_tensors=None):
             features_dict = {}
 
@@ -42,12 +42,13 @@ class PromptDataLoader(torch.utils.data.DataLoader):
 
             return features_dict
 
-        collator_fn = PairwiseDataCollatorWithPadding(
-            tokenizer,
-            pad_to_multiple_of=8,
-            return_tensors='pt',
-            padding=True
-        )
+        if tokenizer is not None:
+            collator_fn = PairwiseDataCollatorWithPadding(
+                tokenizer,
+                pad_to_multiple_of=8,
+                return_tensors='pt',
+                padding=True
+            )
 
         if not no_shuffle:
             train_dataloader_generator = torch.Generator()

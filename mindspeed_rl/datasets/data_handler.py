@@ -328,7 +328,7 @@ class AlpacaStyleInstructionHandler(BaseDatasetHandler):
         self.args.output_prefix = self.args.output_prefix + "_packed"
         self.ignored_label = -100
         self.is_multi_turn = True
-        self.llama_factory_template = get_model_template(args.prompt_type.strip(), args.prompt_type_path.strip(), args.enable_thinking)
+        self.llama_factory_template = get_model_template(args.prompt_type.strip(), args.prompt_type_path.strip())
 
     def _format_msg(self, sample):
         return sample
@@ -405,7 +405,7 @@ class R1AlpacaStyleInstructionHandler(BaseDatasetHandler):
         self.args.output_prefix = self.args.output_prefix + "_packed"
         self.ignored_label = -100
         self.is_multi_turn = True
-        self.llama_factory_template = get_model_template(args.prompt_type.strip(), args.prompt_type_path.strip(), args.enable_thinking)
+        self.llama_factory_template = get_model_template(args.prompt_type.strip(), args.prompt_type_path.strip())
 
     def _format_msg(self, sample):
         return sample

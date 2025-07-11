@@ -55,7 +55,7 @@ class PromptDataset(BaseDataset):
                                                        num_samples=self.num_samples,
                                                        seed=seed,
                                                        full_shuffle_instruction_dataset=full_shuffle_instruction_dataset,
-                                                       parallel_state=kwargs['parallel_state'],
+                                                       parallel_state=kwargs.get('parallel_state'),
                                                        no_shuffle=True)
             dataset_type = "Prompt_DS_Packed"
         else:
