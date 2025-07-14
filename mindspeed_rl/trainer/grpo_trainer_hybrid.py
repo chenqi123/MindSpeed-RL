@@ -137,7 +137,7 @@ class RayGRPOTrainer(RayBaseTrainer):
             ray.get(self.transfer_dock.clear.remote())
 
             batch = next(data_iters)
-            ray.get(self.transfer_dock.put_prompts_experience.remote(batch, self.dataset_additional_keys, stage_tag="put_prompts_experience"))
+            ray.get(self.transfer_dock.put_prompts_experience.remote(batch, self.dataset_additional_keys))
             if is_multimodal():
                 ray.get(self.mm_transfer_dock.clear.remote())
                 ray.get(self.mm_transfer_dock.put_experience.remote(batch, indexes=[i for i in range(len(batch['prompts']) * self.n_samples_per_prompt)], stage_tag="put_prompts_experience"))

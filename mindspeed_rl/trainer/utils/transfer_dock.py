@@ -429,6 +429,8 @@ class GRPOTransferDock(TransferDock):
             )
         experience_columns, experience = trans_input_to_experience(data_dict)
         self._put(experience_columns, experience, indexes)
+        if self.td_status_log and sum(sum(self.experience_data_status[single_column]) for single_column in experience_columns)==self.max_len*len(experience_columns):
+            logger.info(f" stage {stage_tag}:successfully put experience into {experience_columns}")
 
     def put_prompts_experience(
         self, batch: Dict[str, Tensor], dataset_additional_keys: List[str] = None
@@ -472,7 +474,7 @@ class GRPOTransferDock(TransferDock):
 
         self._put(experience_columns, experience, indexes)
         if self.td_status_log and sum(sum(self.experience_data_status[single_column]) for single_column in experience_columns)==self.max_len*len(experience_columns):
-            logger.info(f" stage {stage_tag}:successfully put experience into {experience_columns}")
+            logger.info(f" stage put_prompts_experience:successfully put experience into {experience_columns}")
 
     def _sample_ready_index(
         self,
