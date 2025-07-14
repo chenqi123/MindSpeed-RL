@@ -14,7 +14,7 @@ Core functions to implement PPO algorithms.
 The function implemented in this file should be used by trainer with different distributed strategies to
 implement PPO
 """
-
+import time
 from copy import deepcopy
 
 import ray
@@ -22,7 +22,8 @@ import torch
 import numpy as np
 
 import mindspeed_rl.utils.torch_functional as F
-from mindspeed_rl.utils.pad_process import truncate_rows
+from mindspeed_rl.utils.pad_process import truncate_rows, remove_padding_tensor_dict_to_dict, \
+    padding_dict_to_tensor_dict
 from mindspeed_rl.utils.utils import generate_mask, get_current_dp_range_indexes, extract_from_dict
 from mindspeed_rl.trainer.utils.transfer_dock import pad_experience
 from mindspeed_rl.utils.utils import mstx_timer_decorator
@@ -72,6 +73,7 @@ def apply_kl_penalty(td, experience_count, global_batch_size, guarantee_order, t
                 indexes=sorted_indexes.pop(0) if guarantee_order else None
             )
         )
+        batch_data = remove_padding_tensor_dict_to_dict(batch_data)
         if batch_data and index:
             batch_data = pad_experience(batch_data, pad_token_id)
             token_level_scores = batch_data["rm_scores"]
@@ -98,6 +100,7 @@ def apply_kl_penalty(td, experience_count, global_batch_size, guarantee_order, t
             output = {
                 "token_level_rewards": token_level_rewards,
             }
+            output = padding_dict_to_tensor_dict(output)
             td.put_experience.remote(data_dict=output, indexes=index)
 
 
@@ -172,6 +175,7 @@ def dynamic_sampling(num_prompt_in_batch, data_num, n_samples_per_prompt, sampli
         batch_data, index = ray.get(
             sampling_transfer_dock.get_experience.remote(experience_consumer_stage, experience_columns, experience_count=data_num,
                                                      indexes=sorted_indexes.pop(0) if guarantee_order else None))
+        batch_data = remove_padding_tensor_dict_to_dict(batch_data)
         if batch_data and index:
             # filter by metric values
             metric_values = batch_data['metric_for_dapo']
@@ -190,6 +194,7 @@ def dynamic_sampling(num_prompt_in_batch, data_num, n_samples_per_prompt, sampli
             experience_data = extract_from_dict(batch_data, kept_idx_list)
             index_list = ray.get(transfer_dock.prefetch_request_index.remote(len(kept_idx_list)))
             if index_list:
+                experience_data = padding_dict_to_tensor_dict(experience_data)
                 ray.get(transfer_dock.put_experience.remote(experience_data, index_list))
 
     return num_prompt_in_batch
@@ -239,7 +244,7 @@ def compute_group_norm_advantage_return(
 
 @ray.remote
 @mstx_timer_decorator
-def compute_advantage(td, gamma, lam, adv_estimator, experience_count, tokenizer, global_batch_size, guarantee_order, n_sample_per_prompt):
+def compute_advantage(td, gamma, lam, adv_estimator, experience_count, tokenizer, global_batch_size, guarantee_order, n_sample_per_prompt, use_kl_in_reward=False):
     """
     Compute the advantage function based on different adv_estimator
 
@@ -259,6 +264,8 @@ def compute_advantage(td, gamma, lam, adv_estimator, experience_count, tokenizer
     experience_consumer_stage = "compute_advantage"
     if adv_estimator == "gae":
         experience_columns = ["values", "responses", "token_level_rewards", "response_length"]
+        if not use_kl_in_reward:
+            experience_columns = ["values", "responses", "rm_scores", "response_length"]
     else:
         experience_columns = ["responses", "rm_scores", "response_length"]
     pad_token_id = tokenizer.pad if tokenizer.pad is not None else tokenizer.eod
@@ -271,12 +278,21 @@ def compute_advantage(td, gamma, lam, adv_estimator, experience_count, tokenizer
                 indexes=sorted_indexes.pop(0) if guarantee_order else None
             )
         )
+        batch_data = remove_padding_tensor_dict_to_dict(batch_data)
         if batch_data and index:
             batch_data = pad_experience(batch_data, pad_token_id) # multiple, tp_size
             response_mask = generate_mask(batch_data["responses"], batch_data["response_length"])
             response_length = batch_data["response_length"]
             if adv_estimator == "gae":
-                token_level_rewards = batch_data["token_level_rewards"]
+                if use_kl_in_reward:
+                    token_level_rewards = batch_data["token_level_rewards"]
+                else:
+                    rm_scores = batch_data["rm_scores"]
+                    reward_tensor = torch.zeros_like(batch_data['responses'], dtype=torch.float32)
+                    for i in range(batch_data['responses'].shape[0]):
+                        valid_response_length = batch_data['response_length'][i] - 1
+                        reward_tensor[i, int(valid_response_length.item())] = rm_scores[i]
+                    token_level_rewards = reward_tensor
                 values = batch_data["values"]
                 advantages, returns = compute_gae_advantage_return(
                     token_level_rewards=token_level_rewards,
@@ -301,6 +317,7 @@ def compute_advantage(td, gamma, lam, adv_estimator, experience_count, tokenizer
                 "advantages": advantages,
                 "returns": returns,
             }
+            output = padding_dict_to_tensor_dict(output)
             td.put_experience.remote(data_dict=output, indexes=index)
 
 
@@ -354,6 +371,7 @@ def compute_grpo_data_metrics(
             td.get_experience.remote(experience_consumer_stage, experience_columns, experience_count,
                                      indexes=sorted_indexes.pop(0) if guarantee_order else None)
         )
+        batch = remove_padding_tensor_dict_to_dict(batch)
         if batch and index:
             batch = pad_experience(batch, pad_token_id) # multiple, tp_size
             sequence_score = batch["rm_scores"].sum(-1)
@@ -410,6 +428,7 @@ def compute_dapo_data_metrics(
             td.get_experience.remote(experience_consumer_stage, experience_columns, experience_count,
                                      indexes=sorted_indexes.pop(0) if guarantee_order else None)
         )
+        batch = remove_padding_tensor_dict_to_dict(batch)
         if batch and index:
             batch = pad_experience(batch, pad_token_id) # multiple, tp_size
             sequence_score = batch["rm_scores"].sum(-1)
@@ -452,7 +471,6 @@ def compute_ppo_data_metrics(
     experience_consumer_stage = "ppo_metrics"
     experience_columns = [
         "rm_scores",
-        "token_level_rewards",
         "responses",
         "advantages",
         "returns",
@@ -468,10 +486,10 @@ def compute_ppo_data_metrics(
             td.get_experience.remote(experience_consumer_stage, experience_columns, experience_count,
                                      indexes=sorted_indexes.pop(0) if guarantee_order else None)
         )
+        batch = remove_padding_tensor_dict_to_dict(batch)
         if batch and index:
             batch = pad_experience(batch, pad_token_id)
             sequence_score = batch["rm_scores"].sum(-1)
-            sequence_reward = batch["token_level_rewards"].sum(-1)
             prompt_length = batch["prompt_length"]
             response_length = batch["response_length"]
             advantages = batch['advantages']
@@ -483,10 +501,6 @@ def compute_ppo_data_metrics(
                 'critic/score/mean': torch.mean(sequence_score).detach().item(),
                 'critic/score/max': torch.max(sequence_score).detach().item(),
                 'critic/score/min': torch.min(sequence_score).detach().item(),
-                # reward
-                'critic/rewards/mean': torch.mean(sequence_reward).detach().item(),
-                'critic/rewards/max': torch.max(sequence_reward).detach().item(),
-                'critic/rewards/min': torch.min(sequence_reward).detach().item(),
                 # adv
                 'critic/advantages/mean': F.masked_mean(advantages, response_mask).detach().item(),
                 'critic/advantages/max': torch.max(advantages[response_mask]).detach().item(),
