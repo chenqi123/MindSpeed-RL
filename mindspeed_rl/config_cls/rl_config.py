@@ -100,6 +100,7 @@ class RLConfig(BaseConfig):
         self.wandb_save_dir = ""
         self.blocking = True
         self.async_engine = False
+        self.td_status_log = False
         self.guarantee_order = False
         self.num_cpus_for_local_task = 1
         self.num_cpus_for_placement_group = 8

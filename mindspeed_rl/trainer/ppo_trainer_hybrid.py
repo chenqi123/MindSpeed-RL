@@ -64,6 +64,7 @@ class RayPPOTrainer(RayBaseTrainer):
             tokenizer: BaseTokenizer = None,
             dataset_additional_keys: List[str] = None,
             blocking: bool = False,
+            td_status_log: bool = False,
             guarantee_order: bool = False,
             num_cpus_for_local_task: int = 1,
             use_kl_in_reward: bool = False,
@@ -87,6 +88,7 @@ class RayPPOTrainer(RayBaseTrainer):
             tokenizer=tokenizer,
             dataset_additional_keys=dataset_additional_keys,
             blocking=blocking,
+            td_status_log=td_status_log,
             guarantee_order=guarantee_order,
             num_cpus_for_local_task=num_cpus_for_local_task,
             use_kl_in_reward=use_kl_in_reward,
@@ -109,7 +111,8 @@ class RayPPOTrainer(RayBaseTrainer):
             self.n_samples_per_prompt,
             self.metrics,
             addition_columns=self.addition_columns,
-            addition_consumers=self.addition_consumers
+            addition_consumers=self.addition_consumers,
+            td_status_log=self.td_status_log
         )
         self.actor_worker.sync_init_transfer_dock(self.transfer_dock)
         self.ref_worker.sync_init_transfer_dock(self.transfer_dock)
@@ -146,7 +149,7 @@ class RayPPOTrainer(RayBaseTrainer):
 
             batch = next(data_iters)
             batch, indexes = put_prompts_experience(batch, self.n_samples_per_prompt, self.dataset_additional_keys)
-            ray.get(self.transfer_dock.put_experience.remote(data_dict=batch, indexes=indexes))
+            ray.get(self.transfer_dock.put_experience.remote(data_dict=batch, indexes=indexes, stage_tag="put_prompts_experience"))
 
             with Timer(name='iteration', logger=None) as all_timer:
                 # generate sequences

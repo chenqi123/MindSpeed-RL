@@ -46,7 +46,8 @@ class RuleReward(object):
                     experience_consumer_stage,
                     experience_columns,
                     experience_count,
-                    indexes=sorted_indexes.pop(0) if self.rl_config.guarantee_order else None
+                    indexes=sorted_indexes.pop(0) if self.rl_config.guarantee_order else None,
+                    stage_tag="compute_rm_score"
                 )
             )  # cpu数据
             batch_data = remove_padding_tensor_dict_to_dict(batch_data)
@@ -83,10 +84,10 @@ class RuleReward(object):
                         output["metric_for_dapo"] = metric
                     logger.info("finish compute scores")
                     output = padding_dict_to_tensor_dict(output)
-                    cur_td.put_experience.remote(data_dict=output, indexes=index)
+                    cur_td.put_experience.remote(data_dict=output, indexes=index, stage_tag="compute_rm_score")
                 else:
                     mm_columns = ray.get(self.mm_td.get_columns.remote(experience_consumer_stage))
-                    batch_mm_data = ray.get(self.mm_td.get_experience.remote(mm_columns, index))
+                    batch_mm_data = ray.get(self.mm_td.get_experience.remote(mm_columns, index, stage_tag="compute_rm_score"))
                     batch_data.update(batch_mm_data)
 
                     reward_tensor = torch.zeros((batch_data['responses'].size(0), 1), dtype=torch.float32)
@@ -109,4 +110,4 @@ class RuleReward(object):
                     reward_tensor = reward_tensor_normalized.reshape(original_shape)
                     output = {"rm_scores": rm_scores, "token_level_rewards": reward_tensor}
                     output = padding_dict_to_tensor_dict(output)
-                    self.td.put_experience.remote(data_dict=output, indexes=index)
+                    self.td.put_experience.remote(data_dict=output, indexes=index, stage_tag="compute_rm_score")

@@ -149,7 +149,8 @@ class CriticWorkerBase(BaseWorker):
                 cp_size=self.megatron_config.context_parallel_size,
                 cp_algo=self.megatron_config.context_parallel_algo,
                 indexes=sorted_indexes.pop(0) if self.rl_config.guarantee_order else None,
-                get_n_samples=False
+                get_n_samples=False,
+                stage_tag="critic_compute_values"
             )
             if not start_time_defined:
                 start_time = time.time()
@@ -161,7 +162,7 @@ class CriticWorkerBase(BaseWorker):
                     values = values.to(torch.float32)
                     values = truncate_rows(values, batch['response_length'])
                     output = {'values': values}
-                    self.collect_transfer_dock_data(output, index)
+                    self.collect_transfer_dock_data(output, index, stage_tag="critic_compute_values")
 
                 MsProbe.save_data({"values": values})
 
@@ -216,6 +217,7 @@ class CriticWorkerBase(BaseWorker):
         start_time_defined = False
 
         while self.all_consumed(experience_consumer_stage, sorted_indexes) > 0:
+<<<<<<< HEAD
             batch_data, index = self.dispatch_transfer_dock_data(
                 experience_consumer_stage,
                 experience_columns,
@@ -226,6 +228,16 @@ class CriticWorkerBase(BaseWorker):
                 indexes=sorted_indexes.pop(0) if self.rl_config.guarantee_order else None,
                 get_n_samples=False
             )
+=======
+            batch_data, index = self.dispatch_transfer_dock_data(experience_consumer_stage,
+                                                                 experience_columns,
+                                                                 experience_count,
+                                                                 self.megatron_config.tensor_model_parallel_size,
+                                                                 indexes=sorted_indexes.pop(
+                                                                     0) if self.rl_config.guarantee_order else None,
+                                                                 get_n_samples=False,
+                                                                 stage_tag="update")
+>>>>>>> 0fe73a7 (add log info in TD)
             if not start_time_defined:
                 start_time = time.time()
                 start_time_defined = True

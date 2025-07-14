@@ -70,7 +70,8 @@ def apply_kl_penalty(td, experience_count, global_batch_size, guarantee_order, t
         batch_data, index = ray.get(
             td.get_experience.remote(
                 experience_consumer_stage, experience_columns, experience_count,
-                indexes=sorted_indexes.pop(0) if guarantee_order else None
+                indexes=sorted_indexes.pop(0) if guarantee_order else None,
+                stage_tag="apply_kl_penalty"
             )
         )
         batch_data = remove_padding_tensor_dict_to_dict(batch_data)
@@ -101,7 +102,7 @@ def apply_kl_penalty(td, experience_count, global_batch_size, guarantee_order, t
                 "token_level_rewards": token_level_rewards,
             }
             output = padding_dict_to_tensor_dict(output)
-            td.put_experience.remote(data_dict=output, indexes=index)
+            td.put_experience.remote(data_dict=output, indexes=index, stage_tag="apply_kl_penalty")
 
 
 def compute_gae_advantage_return(
@@ -174,7 +175,8 @@ def dynamic_sampling(num_prompt_in_batch, data_num, n_samples_per_prompt, sampli
     while not ray.get(sampling_transfer_dock.all_consumed.remote(experience_consumer_stage)):
         batch_data, index = ray.get(
             sampling_transfer_dock.get_experience.remote(experience_consumer_stage, experience_columns, experience_count=data_num,
-                                                     indexes=sorted_indexes.pop(0) if guarantee_order else None))
+                                                     indexes=sorted_indexes.pop(0) if guarantee_order else None,
+                                                     stage_tag="dynamic_sampling"))
         batch_data = remove_padding_tensor_dict_to_dict(batch_data)
         if batch_data and index:
             # filter by metric values
@@ -195,7 +197,7 @@ def dynamic_sampling(num_prompt_in_batch, data_num, n_samples_per_prompt, sampli
             index_list = ray.get(transfer_dock.prefetch_request_index.remote(len(kept_idx_list)))
             if index_list:
                 experience_data = padding_dict_to_tensor_dict(experience_data)
-                ray.get(transfer_dock.put_experience.remote(experience_data, index_list))
+                ray.get(transfer_dock.put_experience.remote(experience_data, index_list), stage_tag="dynamic_sampling")
 
     return num_prompt_in_batch
 
@@ -275,7 +277,8 @@ def compute_advantage(td, gamma, lam, adv_estimator, experience_count, tokenizer
         batch_data, index = ray.get(
             td.get_experience.remote(
                 experience_consumer_stage, experience_columns, experience_count,  # pad_id=pad_token_id
-                indexes=sorted_indexes.pop(0) if guarantee_order else None
+                indexes=sorted_indexes.pop(0) if guarantee_order else None,
+                stage_tag="compute_advantage"
             )
         )
         batch_data = remove_padding_tensor_dict_to_dict(batch_data)
@@ -318,7 +321,7 @@ def compute_advantage(td, gamma, lam, adv_estimator, experience_count, tokenizer
                 "returns": returns,
             }
             output = padding_dict_to_tensor_dict(output)
-            td.put_experience.remote(data_dict=output, indexes=index)
+            td.put_experience.remote(data_dict=output, indexes=index, stage_tag="compute_advantage")
 
 
 def get_last_reward(rm_scores, n_sample_batch: int):
@@ -369,7 +372,7 @@ def compute_grpo_data_metrics(
     while not ray.get(td.all_consumed.remote(experience_consumer_stage)):
         batch, index = ray.get(
             td.get_experience.remote(experience_consumer_stage, experience_columns, experience_count,
-                                     indexes=sorted_indexes.pop(0) if guarantee_order else None)
+                                     indexes=sorted_indexes.pop(0) if guarantee_order else None, stage_tag="compute_grpo_data_metrics")
         )
         batch = remove_padding_tensor_dict_to_dict(batch)
         if batch and index:
@@ -426,7 +429,7 @@ def compute_dapo_data_metrics(
     while not ray.get(td.all_consumed.remote(experience_consumer_stage)):
         batch, index = ray.get(
             td.get_experience.remote(experience_consumer_stage, experience_columns, experience_count,
-                                     indexes=sorted_indexes.pop(0) if guarantee_order else None)
+                                     indexes=sorted_indexes.pop(0) if guarantee_order else None, stage_tag="compute_dapo_data_metrics")
         )
         batch = remove_padding_tensor_dict_to_dict(batch)
         if batch and index:
@@ -484,7 +487,7 @@ def compute_ppo_data_metrics(
     while not ray.get(td.all_consumed.remote(experience_consumer_stage)):
         batch, index = ray.get(
             td.get_experience.remote(experience_consumer_stage, experience_columns, experience_count,
-                                     indexes=sorted_indexes.pop(0) if guarantee_order else None)
+                                     indexes=sorted_indexes.pop(0) if guarantee_order else None, stage_tag="compute_ppo_data_metrics")
         )
         batch = remove_padding_tensor_dict_to_dict(batch)
         if batch and index:
