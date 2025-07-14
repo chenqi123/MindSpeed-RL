@@ -52,6 +52,7 @@ class RLConfig(BaseConfig):
     async_engine: Whether to enable the asynchronous generate process, which means that sample completed first will come out first.  (default: False)
     num_cpus_for_local_task: Number of CPUs for local ray task (default: 1)
     num_cpus_for_placement_group: Number of CPUs for ray worker placement group
+    colocated_worker: Colocate actor and reference on the same pgs
 
     is_multimodal: Whether base model is a multimodal model or not (default: False)
     use_dp_batch_balance: Whether to use dynamic batch size balancing across data parallel ranks (default: False)
@@ -118,6 +119,7 @@ class RLConfig(BaseConfig):
         self.critic_update_dispatch_size = None
         self.critic_value_dispatch_size = None
         self.kl_dispatch_size = None
+        self.colocated_worker = False
 
         self.is_multimodal = False
         self.use_remove_padding = False

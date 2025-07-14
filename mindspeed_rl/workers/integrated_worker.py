@@ -2,7 +2,7 @@
 
 import dataclasses
 from typing import Callable
-from contextlib import contextmanager
+
 
 import time
 import ray
@@ -14,7 +14,7 @@ from mindspeed_rl.config_cls.generate_config import GenerateConfig
 from mindspeed_rl.config_cls.mindstudio_config import ProfilerConfig, MsprobeConfig
 from mindspeed_rl.utils.tokenizer import BaseTokenizer
 from mindspeed_rl.workers.resharding.megatron_sharding_manager import MegatronOffLoader
-from mindspeed_rl.utils.utils import mstx_timer_decorator, profiler_start, profiler_step
+from mindspeed_rl.utils.utils import mstx_timer_decorator, temporary_micro_batch_size
 from mindspeed_rl.utils.utils import MsProbe
 
 from mindspeed_rl.workers.actor_hybrid_worker import ActorHybridWorkerBase
@@ -127,8 +127,6 @@ class IntegratedWorker(ActorHybridWorkerBase, ReferenceWorkerBase, RewardWorkerB
                 cumulate=True
             )
         )
-        compute_log_prob_profiler = profiler_start(self.profiler_config, role="reference_compute_log_prob",
-                                            profiler_iteration=self.prof_iteration)
         MsProbe.debugger_start(model=self.ref_model, tag="reference_compute_log_prob")
         if self.ref_forward_micro_batch_size is not None:
             with temporary_micro_batch_size(
@@ -139,7 +137,6 @@ class IntegratedWorker(ActorHybridWorkerBase, ReferenceWorkerBase, RewardWorkerB
                 ReferenceWorkerBase.compute_ref_log_prob(self)
         else:
             ReferenceWorkerBase.compute_ref_log_prob(self)
-        profiler_step(compute_log_prob_profiler)
         MsProbe.debugger_stop("reference_compute_log_prob")
         start_offload_time = time.time()
         self.ref_manager.offload_param()
@@ -206,14 +203,3 @@ class IntegratedWorker(ActorHybridWorkerBase, ReferenceWorkerBase, RewardWorkerB
             if hasattr(self.get_args(), key):
                 setattr(self.get_args(), key, value)
 
-
-@contextmanager
-def temporary_micro_batch_size(worker, args, new_mbs):
-    original_mbs = args.micro_batch_size
-    try:
-        worker.micro_batch_size = new_mbs
-        args.micro_batch_size = new_mbs
-        yield
-    finally:
-        worker.micro_batch_size = original_mbs
-        args.micro_batch_size = original_mbs

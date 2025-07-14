@@ -34,6 +34,7 @@ from mindspeed_rl.workers.actor_hybrid_worker import ActorHybridWorker
 from mindspeed_rl.workers.reference_woker import ReferenceWorker
 from mindspeed_rl.workers.reward_woker import RewardWorker
 from mindspeed_rl.workers.integrated_worker import IntegratedWorker
+from mindspeed_rl.workers.scheduler.launcher import construct_colocate_placement_groups
 
 cur_file_dir = Path(__file__).absolute().parent.parent
 logger = Loggers("grpo_train")
@@ -42,6 +43,10 @@ logger = Loggers("grpo_train")
 @ray.remote
 def train(config):
     actor_config, ref_config, reward_config, rl_config, generate_config, profiler_config, msprobe_config = parse_training_config(config).values()
+    if rl_config.colocated_worker:
+        pgs = construct_colocate_placement_groups(rl_config)
+    else:
+        pgs = None
     if hasattr(config['megatron_training'], "ai_framework") and config['megatron_training']['ai_framework'] == "mindspore":
         from mindspeed_rl.workers.scheduler.launcher_ms import RayActorGroupMs as RayActorGroup
     else:
@@ -85,10 +90,12 @@ def train(config):
     else:
         actor_worker = RayActorGroup(
             worker=ActorHybridWorker,
-            placement_group=None,
+            placement_group=pgs,
             megatron_config=actor_config,
             rl_config=rl_config,
             generate_config=generate_config,
+            profiler_config=profiler_config["integrated"],
+            msprobe_config=msprobe_config,
             model_provider=gpt_model_provider,
             tokenizer=tokenizer,
             initialize_func=initialize_megatron,
@@ -98,10 +105,12 @@ def train(config):
 
         reference_worker = RayActorGroup(
             worker=ReferenceWorker,
-            placement_group=None,
+            placement_group=pgs,
             megatron_config=ref_config,
             rl_config=rl_config,
             generate_config=generate_config,
+            profiler_config=profiler_config["integrated"],
+            msprobe_config=msprobe_config,
             model_provider=gpt_model_provider,
             tokenizer=tokenizer,
             initialize_func=initialize_megatron,
@@ -112,7 +121,7 @@ def train(config):
         if rl_config.reward_resource:
             reward_worker = RayActorGroup(
                 worker=RewardWorker,
-                placement_group=None,
+                placement_group=pgs,
                 megatron_config=reward_config,
                 rl_config=rl_config,
                 generate_config=generate_config,

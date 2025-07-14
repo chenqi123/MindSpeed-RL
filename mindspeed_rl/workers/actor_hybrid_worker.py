@@ -25,7 +25,7 @@ from mindspeed_rl.utils.utils import MsProbe
 from mindspeed_rl.workers.base_worker import BaseWorker
 from mindspeed_rl.workers.resharding.megatron_sharding_manager import MegatronShardingManager, MegatronOffLoader
 from mindspeed_rl.utils.utils import (num_floating_point_operations, get_attr_wrapped_model, mstx_timer_decorator,
-                                      profiler_start, profiler_step, is_multimodal, replace_torch_compile)
+                                      profiler_start, profiler_step, is_multimodal, replace_torch_compile, temporary_micro_batch_size)
 from mindspeed_rl.utils.pad_process import remove_padding_and_split_to_list, truncate_rows
 
 
@@ -77,12 +77,14 @@ class ActorHybridWorkerBase(BaseWorker):
             **kwargs
         )
 
+        self.actor_forward_micro_batch_size = rl_config.actor_forward_micro_batch_size
+
         self.num_floating_point_operations_so_far = 0
         self.actor_hybrid = None
         self.actor_offloader = None
         self.state = ActorState.NONE
         self.actor_profiler = None
-        self.prof_iteration = 1
+        self.actor_prof_iteration = 1
         self.idx = 0
 
     def initialize(self):
@@ -220,7 +222,7 @@ class ActorHybridWorkerBase(BaseWorker):
         actor_update_profiler = profiler_start(
             self.profiler_config,
             role="actor_update",
-            profiler_iteration=self.prof_iteration
+            profiler_iteration=self.actor_prof_iteration
         )
 
         MsProbe.debugger_start(self.model[0], tag='actor_update')
@@ -260,7 +262,7 @@ class ActorHybridWorkerBase(BaseWorker):
         profiler_step(actor_update_profiler)
         MsProbe.debugger_stop(tag='actor_update')
         MsProbe.step()
-        self.prof_iteration += 1
+        self.actor_prof_iteration += 1
         start_sharding_exit_train = time.time()
         self.sharding_manager.exit_train_mode()
         sharding_train_interval += (time.time() - start_sharding_exit_train)
@@ -300,7 +302,7 @@ class ActorHybridWorkerBase(BaseWorker):
                                                    use_vllm=True) if self.rl_config.guarantee_order else None
 
         actor_generate_profiler = profiler_start(self.profiler_config, role="actor_generate",
-                                                 profiler_iteration=self.prof_iteration)
+                                                 profiler_iteration=self.actor_prof_iteration)
         MsProbe.debugger_start(self.inference_model.model, tag='actor_generate_sequences')
 
         start_time_defined = False
@@ -452,7 +454,7 @@ class ActorHybridWorkerBase(BaseWorker):
         actor_compute_log_prob_profiler = profiler_start(
             self.profiler_config,
             role="actor_compute_log_prob",
-            profiler_iteration=self.prof_iteration
+            profiler_iteration=self.actor_prof_iteration
         )
 
         MsProbe.debugger_start(self.model[0], tag='actor_compute_log_prob')
@@ -473,7 +475,15 @@ class ActorHybridWorkerBase(BaseWorker):
                 start_time = time.time()
                 start_time_defined = True
             if batch_data and index:
-                output, batch = self.actor_hybrid.compute_log_prob(batch_data)
+                if self.actor_forward_micro_batch_size is not None:
+                    with temporary_micro_batch_size(
+                        worker=self.actor_hybrid.train_actor,
+                        args=self.get_args(),
+                        new_mbs=self.actor_forward_micro_batch_size
+                    ):
+                        output, batch = self.actor_hybrid.compute_log_prob(batch_data)
+                else:
+                    output, batch = self.actor_hybrid.compute_log_prob(batch_data)
                 if self.parallel_state.is_pipeline_last_stage(ignore_virtual=True):
                     log_probs = torch.cat(output, dim=0)
                     log_probs = log_probs.to(torch.float32)
