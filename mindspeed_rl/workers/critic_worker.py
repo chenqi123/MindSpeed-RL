@@ -217,7 +217,6 @@ class CriticWorkerBase(BaseWorker):
         start_time_defined = False
 
         while self.all_consumed(experience_consumer_stage, sorted_indexes) > 0:
-<<<<<<< HEAD
             batch_data, index = self.dispatch_transfer_dock_data(
                 experience_consumer_stage,
                 experience_columns,
@@ -226,18 +225,9 @@ class CriticWorkerBase(BaseWorker):
                 self.megatron_config.context_parallel_size,
                 self.megatron_config.context_parallel_algo,
                 indexes=sorted_indexes.pop(0) if self.rl_config.guarantee_order else None,
-                get_n_samples=False
+                get_n_samples=False,
+                stage_tag="update"
             )
-=======
-            batch_data, index = self.dispatch_transfer_dock_data(experience_consumer_stage,
-                                                                 experience_columns,
-                                                                 experience_count,
-                                                                 self.megatron_config.tensor_model_parallel_size,
-                                                                 indexes=sorted_indexes.pop(
-                                                                     0) if self.rl_config.guarantee_order else None,
-                                                                 get_n_samples=False,
-                                                                 stage_tag="update")
->>>>>>> 0fe73a7 (add log info in TD)
             if not start_time_defined:
                 start_time = time.time()
                 start_time_defined = True
