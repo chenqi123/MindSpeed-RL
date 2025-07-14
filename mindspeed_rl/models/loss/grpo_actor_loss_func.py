@@ -8,6 +8,7 @@ from mindspeed_rl.models.loss.base_loss_func import BaseLossFunc
 from mindspeed_rl.utils.compute import compute_kl_penalty
 from mindspeed_rl.utils.utils import generate_mask
 import mindspeed_rl.utils.torch_functional as F
+from mindspeed_rl.utils.utils import MsProbe
 
 
 @LossFuncFactory.register_loss('ray_grpo', 'actor')
@@ -41,19 +42,21 @@ class GRPOActorLossFunc(BaseLossFunc):
 
     def compute_loss(self, output: torch.Tensor,
                      batch: Dict[str, torch.Tensor],
-                     forward_only=False, non_loss_data=True) -> Tuple[torch.Tensor, Dict]:
+                     forward_only=False,
+                     non_loss_data=True,
+                     **kwargs) -> Tuple[torch.Tensor, Dict]:
         """
         计算损失函数，子类必须实现。
         :param output: 模型的输出 logits。
         :param batch: 输入数据，包含 responses、attention_mask 等。
-        :param forward_only
+        :param forward_only: 是否只进行前向计算。
         :return: 损失值和统计信息。
         """
         # compute log probs
         if forward_only:
-            log_probs = super().compute_log_probs(output=output, batch=batch)
+            log_probs = super().compute_log_probs(output=output, batch=batch, **kwargs)
             return log_probs
-        log_probs, entropy = super().compute_log_probs(output=output, batch=batch, update=True)
+        log_probs, entropy = super().compute_log_probs(output=output, batch=batch, update=True, **kwargs)
 
         response_mask, old_log_prob, advantages, ref_log_prob = self._get_policy_loss_input(batch=batch)
         # compute policy loss
@@ -67,7 +70,24 @@ class GRPOActorLossFunc(BaseLossFunc):
                                                                       kl_ctrl=self.kl_ctrl,
                                                                       kl_penalty=self.kl_penalty,
                                                                       entropy_coeff=self.entropy_coeff)
-        policy_loss = pg_loss
+        
+        use_dynamic_bsz = kwargs.get('use_dynamic_bsz', False)
+        actual_micro_batch_size = kwargs.get('actual_micro_batch_size', None)
+        if use_dynamic_bsz and not forward_only:
+            policy_loss = pg_loss * (batch['responses'].size(0) / actual_micro_batch_size)
+        else:
+            policy_loss = pg_loss
+
+        data_tobe_saved = {
+            "old_log_prob": old_log_prob,
+            "log_prob": log_probs,
+            "ref_log_prob": ref_log_prob,
+            "advantages": advantages,
+            "loss": pg_loss,
+            "kl_loss": kl_loss,
+        }
+        MsProbe.save_data(data_tobe_saved)
+
         stats = {
             'actor/pg_loss': abs(pg_loss.detach().item()),
             'actor/pg_clipfrac': pg_clipfrac.detach().item(),

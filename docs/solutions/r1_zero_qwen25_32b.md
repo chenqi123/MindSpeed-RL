@@ -9,11 +9,7 @@ R1-Zero模型是使用base模型，基于GPRO+规则奖励打分进行训练，�
 ## 复现效果
 ### 训练细节
 
-我们使用Qwen-2.5-32B模型在deepscaler数据集上使用准的格式奖励和准确性奖励训练，训练超参如下
-
-|  迭代  | 学习率 |  gbs  |  采样数 | 温度 |  kl-coef | 输入长度 | 输出长度 | 规则奖励 | 奖励模型 |
-|:----:|:----:|:----:|:----:|:----:|:----:|:----:|:----:|:----:|:----:|
-| 1000 | 1e-6 (contant) |  32  |  8  |  1.0  |  0.001  |  2048  |  2048  |  base_acc  | - |
+我们使用Qwen-2.5-32B模型在deepscaler数据集上使用准的格式奖励和准确性奖励训练。
 
 **训练过程记录如下：**
 
@@ -58,16 +54,6 @@ R1-Zero模型是使用base模型，基于GPRO+规则奖励打分进行训练，�
 ### 权重转换
 在进行RL训练之前，模型需要从HuggingFace权重转换为megatron权重，可参考[**权重转换部分**](../algorithms/grpo.md)
 
-```bash
-# 设置需要的权重转换参数
-# 全共卡方案actor和ref model使用TP8PP1，将脚本里改成TP8PP1配置
-bash examples/ckpt/ckpt_convert_qwen25_hf2mcore.sh
-
-# 训练完后如需要转回HF格式
-bash examples/ckpt/ckpt_convert_qwen25_mcore2hf.sh
-```
-
-
 ## 模板构造
 
 * R1-Zero复现需要在数据处理时加上prompt模板激发`<think>...</think><answer>...$\boxed{}</answer>`
@@ -79,7 +65,7 @@ bash examples/ckpt/ckpt_convert_qwen25_mcore2hf.sh
 
 
 ## 数据集
-对于32B模型我们使用DeepScale 40K来训练
+对于32B模型我们使用DeepScaler 40K来训练
 
 * [**DeepScaler**](https://huggingface.co/datasets/agentica-org/DeepScaleR-Preview-Dataset/tree/main)
 
@@ -114,7 +100,7 @@ DeepSeek-R1-Zero的训练过程使用GRPO算法，将ORM（结果奖励模型）
 
 ### 配置准备
 
-模型结构的配置文件位于configs/model下，训练配置文件位于configs/目录下，我们以qwen2.5-32b的A3配置为例[grpo_trainer_qwen25_32b_A3.yaml]，该配置用到了16die，为了进一步加速可以不断增加推理DP的数量。[**参数配置具体含义参考**](../algorithms/grpo.md)
+模型结构的配置文件位于configs/model下，训练配置文件位于configs/目录下，我们以qwen2.5-32b的A3配置为例[grpo_qwen25_32b_A3.yaml]，该配置用到了16die，为了进一步加速可以不断增加推理DP的数量。[**参数配置具体含义参考**](../features/grpo_yaml.md)
 
 ### 手动启动训练
 与基于ray的其他强化训练一样，我们多机需要先在主节点初始化ray：
@@ -135,7 +121,7 @@ ray start --address="IP_ADDRESS:6344"
 export HCCL_CONNECT_TIMEOUT=1800
 export CUDA_DEVICE_MAX_CONNECTIONS=1
 
-python cli/train_grpo.py --config-name grpo_trainer_qwen25_32b_A3.yaml | tee logs/r1_zero_qwen25_32b_full.log
+python cli/train_grpo.py --config-name grpo_qwen25_32b_A3.yaml | tee logs/r1_zero_qwen25_32b_full.log
 ```
 
 ### 脚本启动训练

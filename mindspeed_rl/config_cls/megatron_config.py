@@ -109,7 +109,7 @@ class MegatronConfig(BaseConfig):
     bf16: Whether to use BF16 (default: False)
     use_distributed_optimizer: Use distributed optimizer (default: False)
     is_instruction_dataset: Whether the dataset is instruction-based (default: False)
-    is_pairwise_dataset: Whether the dataset is pairwise format that has a chosen sequence and rejected 
+    is_pairwise_dataset: Whether the dataset is pairwise format that has a chosen sequence and rejected
         sequence, which usually used in reinforce learning (default: False)
     variable_seq_lengths: Whether to use variable sequence lengths (default: False)
     no_shuffle: Whether to shuffle the dataset (default: False)
@@ -119,6 +119,7 @@ class MegatronConfig(BaseConfig):
     tensor_model_parallel_size: Size of tensor model parallelism (default: 1)
     pipeline_model_parallel_size: Size of pipeline model parallelism (default: 1)
     expert_model_parallel_size: Degree of expert model parallelism (default: 1)
+    num_layers_per_virtual_pipeline_stage: Degree of vpp (default: None)
     lr: Learning rate (default: None)
     lr_decay_style: Learning rate decay style (default: 'linear')
     min_lr: Minimum learning rate (default: 0.0)
@@ -137,6 +138,7 @@ class MegatronConfig(BaseConfig):
     dataloader_type: Single pass vs multiple pass data loader (default: None)
     enable_high_availability: Switch of the high availability feature (default: False)
     context_parallel_size: Degree of context parallelism (default: 1)
+    context_parallel_algo: Algorithm of context parallelism (default: ulysses_cp_algo)
     reset_position_ids: Reset posistion ids after end-of-document token (default: False)
     optimizer: Optimizer function (default: 'adam')
     do_sample: Enable doing sample in actor generations (default: False)
@@ -151,7 +153,7 @@ class MegatronConfig(BaseConfig):
     eval_interval: Interval between running evaluation on validation set (default: 1000)
     seed: Random seed used for python, numpy, pytorch, and cuda (default: 1234)
     vocab_extra_ids: Number of additional vocabulary tokens. They are used for span masking in the T5 model (default: 0)
-    use_tp_pp_dp_mapping: If set, distributed ranks initialize order is changed from tp-dp-pp to tp-pp-dp. 
+    use_tp_pp_dp_mapping: If set, distributed ranks initialize order is changed from tp-dp-pp to tp-pp-dp.
         Make sure EP and CP aren't used with this option enabled with this option enabled (default: False)
     log_interval: Report loss and timing interval (default: 100)
     load_checkpoint_loosely: Enable loading checkpoint not strictly (default: False)
@@ -166,9 +168,10 @@ class MegatronConfig(BaseConfig):
     recompute_num_layers: 1) uniform: the number of Transformer layers in each uniformly divided recompute unit,
                           2) block: the number of individual Transformer layers to recompute within each pipeline stage
                           (default: None)
-
+    ai_framework: choose mindspore or not (default: None) choices=[None, 'mindspore']
     num_layer_list: a list of number of layers, seperated by comma; e.g., 4,4,4,4 (default: None)
     dataset_additional_keys: Additional keys need to be add from dataset (default: [])
+    dpo_loss_type: DPO loss computation method type (default: sigmoid)
 
     inference_parameters:
     use_kv_cache: Use kv cache to accelerate inference
@@ -198,6 +201,15 @@ class MegatronConfig(BaseConfig):
     reuse_fp32_param: The distributed training optimizer frees up 'param copies of FP32 to save memory. (default: False)
     moe_tp_extend_ep: use tp group to extend experts parallelism instead of sharding weight tensor of experts in tp group
     moe_alltoall_overlap_comm: moe_alltoall_overlap_comm
+    noop_layers:  noop layers string
+    cp_attention_mask_type: attention mask type in cp
+    reset_attention_mask: reset attention_mask in cp
+    use_ascend_coc: switch to open CoC feature (default: False)
+    coc_mode: 0=original, 1=rewrite, 2=coc default
+    coc_parallel_num: number of parallel in CoC features (default: 1)
+    coc_fused_kernel: switch to use fused kernel in CoC (default: False)
+    swap_optimizer: switch to swap-optimizer feature (default: False)
+    mm_model: config for multimodal models
     '''
 
     def __init__(self, training_config: Dict, model_config: Dict):
@@ -280,7 +292,7 @@ class MegatronConfig(BaseConfig):
         self.no_masked_softmax_fusion = False
         self.attention_softmax_in_fp32 = False
         self.no_gradient_accumulation_fusion = False
-        self.bf16 = False
+        self.bf16 = True
         self.use_distributed_optimizer = False
         self.global_batch_size = None
         self.seq_length = None
@@ -305,6 +317,7 @@ class MegatronConfig(BaseConfig):
         self.tensor_model_parallel_size = 1
         self.pipeline_model_parallel_size = 1
         self.expert_model_parallel_size = 1
+        self.num_layers_per_virtual_pipeline_stage = None
         self.lr = None
         self.lr_decay_style = 'linear'
         self.min_lr = 0.0
@@ -323,6 +336,7 @@ class MegatronConfig(BaseConfig):
         self.dataloader_type = None
         self.enable_high_availability = False
         self.context_parallel_size = 1
+        self.context_parallel_algo = "ulysses_cp_algo"
         self.reset_position_ids = False
         self.optimizer = 'adam'
         self.do_sample = False
@@ -358,5 +372,22 @@ class MegatronConfig(BaseConfig):
         self.overlap_param_gather = False
         self.recompute_activation_function = False
         self.swap_attention = False
+        self.ai_framework = None
+        self.noop_layers = None
+        self.cp_attention_mask_type = 'causal'
+        self.reset_attention_mask = False
+        self.dpo_loss_type = 'sigmoid'
+
+        self.use_ascend_coc = False
+        self.coc_mode = -1
+        self.coc_parallel_num = 1
+        self.coc_fused_kernel = False
+        self.swap_optimizer = False
+
+        # used for multimodal models
+        self.mm_model = None
+        self.attention_bias = False
+        self.moe_aux_loss_coeff = 0.001
+        self.gemm_gradient_accumulation_fusion = False
 
         self.update(training_config, model_config)

@@ -2,19 +2,29 @@
 # Copyright (c) 2025, NVIDIA CORPORATION. All rights reserved.
 
 import os
+import re
+import socket
+import subprocess
 import sys
-
+import json
 import time
-import math
 import random
+from contextlib import contextmanager
 from functools import wraps
 from typing import Dict, List
 
+import ray
 import omegaconf
 import numpy as np
 import torch
 import torch_npu
+import torch.distributed as dist
 from torch import Tensor
+
+
+def get_node_nums():
+    nodes = ray.nodes()
+    return len([node for node in nodes if node.get("Alive", False)])
 
 
 def get_current_dp_range_indexes(experience_count, assign_batch_size, current_dp_rank=0):
@@ -93,10 +103,17 @@ def append_to_dict(data: Dict, new_data: Dict):
         data[key].append(val)
 
 
+def extract_from_dict(data: Dict, index_list: List[int]):
+    result = {}
+    for key, value in data.items():
+        result[key] = [value[idx] for idx in index_list]
+    return result
+    
+
 def num_floating_point_operations(args, batch_size):
     """
     Calculate the number of floating-point operations for a given model configuration and batch size.
-    
+
     Args:
         args (object): An object containing various model configuration parameters, including:
             - kv_channels: The number of key-value channels in attention layers.
@@ -159,7 +176,7 @@ def get_batch_metrices_mean(metrics_list: List[Dict]) -> Dict[str, Tensor]:
         metrics_list: A list of dictionaries, where each dictionary contains metrics as key-value pairs.
 
     Returns:
-        metrics_mean: A dictionary where each key is a metric name and 
+        metrics_mean: A dictionary where each key is a metric name and
                       each value is the mean of that metric across all batches.
     """
     batch_metrics = {}
@@ -178,14 +195,17 @@ def metrics_post_processing(metrics) -> Dict[str, Tensor]:
         metrics_list: A list of dictionaries, where each dictionary contains metrics as key-value pairs.
 
     Returns:
-        metrics_mean: A dictionary where each key is a metric name and 
+        metrics_mean: A dictionary where each key is a metric name and
                       each value is the mean of that metric across all batches.
     """
     new_metrics = {}
     for key, value in metrics.metric.items():
         if "timing" in key:
             if isinstance(value, list):
-                new_metrics[key] = metrics.compute_max(key, value) - metrics.compute_min(key, value)
+                if "resharding" in key:
+                    new_metrics[key] = metrics.compute_max(key, value)
+                else:
+                    new_metrics[key] = metrics.compute_max(key, value) - metrics.compute_min(key, value)
             else:
                 new_metrics[key] = value
         elif "start_time" in key:
@@ -206,31 +226,42 @@ def metrics_post_processing(metrics) -> Dict[str, Tensor]:
 
 
 def metrics_sort(metrics, time_all) -> Dict[str, Tensor]:
-    custom_order = ['timing/all', 'timing/update', 'timing/resharding_to_train', 'timing/rollout', 'timing/resharding_to_infer', 'timing/old_log_p', 'timing/reference_model', 'timing/non_overlap_reference_model']
-    special_keys = ['timing/non_overlap_rule_reward', 'timing/non_overlap_reward_model', 'timing/rule_reward', 'timing/reward_model', 'timing/adv', 'timing/non_overlap_adv', 'timing/onload', 'timing/offload']
+    custom_order = ['timing/all', 'timing/update', 'timing/rollout', 'timing/old_log_p', 'timing/reference_model', 'timing/resharding_to_infer', 'timing/resharding_to_train', 'timing/adv', 'timing/non_overlap_reference_model']    
+    special_keys = ['timing/non_overlap_rule_reward', 'timing/non_overlap_reward_model', 'timing/non_overlap_adv', 'timing/rule_reward', 'timing/reward_model', 'timing/ref_onload', 'timing/ref_offload', "timing/critic_model", "timing/update_critic"]
     old_log_p_end_time = metrics.pop('end_time/old_log_p', None)
     end_adv_time = metrics.pop('end_time/end_adv_time', None)
 
     reference_start_time = metrics.pop('start_time/reference_model', None)
     reference_end_time = metrics.pop('end_time/reference', None)
-    
+    is_reference_exist = True if reference_end_time is not None else False
+
+    if is_reference_exist:
+        custom_order = ['timing/all', 'timing/update', 'timing/resharding_to_infer', 'timing/rollout', 'timing/resharding_to_train', 'timing/old_log_p', 'timing/reference_model', 'timing/non_overlap_reference_model']
+    else:
+        custom_order = ['timing/all', 'timing/update', 'timing/resharding_to_infer', 'timing/rollout', 'timing/resharding_to_train', 'timing/old_log_p']
+        reference_end_time = 0
+
     if old_log_p_end_time is None:
         old_log_p_end_time = reference_end_time
         custom_order.remove('timing/old_log_p')
-    non_overlap_reference_model_time = max(reference_end_time - max(old_log_p_end_time, reference_start_time), 0)
+
+    if is_reference_exist:
+        non_overlap_reference_model_time = max(reference_end_time - max(old_log_p_end_time, reference_start_time), 0)
+    else:
+        non_overlap_reference_model_time = 0 
+
     non_overlap_adv_time = max(max(old_log_p_end_time, end_adv_time) - old_log_p_end_time, 0)
 
     if "timing/rule_reward" in metrics.keys():
         reward_start_time = metrics.pop('start_time/rule_reward', None)
         reward_end_time = metrics.pop('end_time/rule_reward', None)
-        non_overlap_rule_reward_time = max(reward_end_time - max(old_log_p_end_time, reward_start_time), 0)   
+        non_overlap_rule_reward_time = max(reward_end_time - max(old_log_p_end_time, reward_start_time), 0)
         metrics["timing/non_overlap_rule_reward"] = non_overlap_rule_reward_time
     if "timing/reward_model" in metrics.keys():
         reward_start_time = metrics.pop('start_time/reward_model', None)
         reward_end_time = metrics.pop('end_time/reward_model', None)
-        non_overlap_reward_model_time = max(reward_end_time - max(old_log_p_end_time, reward_start_time), 0)  
+        non_overlap_reward_model_time = max(reward_end_time - max(old_log_p_end_time, reward_start_time), 0)
         metrics["timing/non_overlap_reward_model"] = non_overlap_reward_model_time
- 
 
     metrics["timing/non_overlap_reference_model"] = non_overlap_reference_model_time
     metrics["timing/non_overlap_adv"] = non_overlap_adv_time
@@ -248,19 +279,19 @@ def metrics_sort(metrics, time_all) -> Dict[str, Tensor]:
     return sorted_metric
 
 
-def compute_tps(compute_kwargs, metrics_result, gbs, n_samples, time_all):
-    
+def compute_tps(compute_kwargs, metrics_result, gbs, n_samples, time_all, log_max_throughput):
     actor_resource = compute_kwargs.get('actor_resource', {})
     reference_resource = compute_kwargs.get('reference_resource', {})
     reward_resource = compute_kwargs.get('reward_resource', None)
     actor_resource_only = compute_kwargs.get('use_integrated_worker', False)
 
     actor_npus = actor_resource.get('num_npus', 0)
-    reference_npus = reference_resource.get('num_npus', 0)
+    reference_npus = reference_resource.get('num_npus', 0) if reference_resource is not None else 0
     reward_npus = reward_resource.get('num_npus', 0) if reward_resource is not None else 0
 
     world_size = actor_npus + reference_npus + reward_npus if not actor_resource_only else actor_npus
-    tps = (metrics_result['response_length/mean'] + metrics_result['prompt_length/mean']) * gbs * n_samples / world_size / time_all
+    length_type = 'max' if log_max_throughput else 'mean'
+    tps = (metrics_result[f'response_length/{length_type}'] + metrics_result[f'prompt_length/{length_type}']) * gbs * n_samples / world_size / time_all
     return tps
 
 
@@ -271,7 +302,7 @@ def compute_vllm_throughput(compute_kwargs, metrics_result, gbs, n_samples, time
     actor_resource_only = compute_kwargs.get('use_integrated_worker', False)
 
     actor_npus = actor_resource.get('num_npus', 0)
-    reference_npus = reference_resource.get('num_npus', 0)
+    reference_npus = reference_resource.get('num_npus', 0) if reference_resource is not None else 0
     reward_npus = reward_resource.get('num_npus', 0) if reward_resource is not None else 0
 
     world_size = actor_npus + reference_npus + reward_npus if not actor_resource_only else actor_npus
@@ -310,6 +341,107 @@ def parse_args_from_config(config):
             continue
         else:
             sys.argv.append(f"--{key.replace('_', '-')}={value}")
+
+
+class MsProbe:
+    config = None
+    enabled = False
+    debugger = None
+    saver = None
+    hooked_model = []
+
+    @classmethod
+    def config_init(cls, msprobe_config):
+        if not msprobe_config.msprobe:
+            return
+        cls.config = msprobe_config
+
+        try:
+            from msprobe.core import SingleSave
+            from msprobe.pytorch import PrecisionDebugger
+        except Exception as e:
+            print("import msprobe error, msprobe not enabled")
+            return
+
+        cls.saver = SingleSave(cls.config.dump_path)
+        if cls.need_debugger():
+            step = [f"{cls.config.step_start}-{cls.config.step_end}"]
+            cls.debugger = PrecisionDebugger(task="statistics", level="L0", step=step, dump_path=cls.config.dump_path)
+
+        cls.enabled = True
+        print("msprobe enabled")
+
+    @classmethod
+    def save_configs(cls, data):
+        if not cls.enabled:
+            return
+        if not cls.config.configurations_dump:
+            return
+        cls.saver.save_config(data)
+
+    @classmethod
+    def save_data(cls, data):
+        if not cls.enabled:
+            return
+        if not cls.config.key_data_dump:
+            return
+        cls.saver.save(data)
+
+    @classmethod
+    def need_debugger(cls):
+        return cls.config.reference_dump or cls.config.actor_train_dump or cls.config.actor_infer_dump or cls.config.critic_train_dump
+
+    @classmethod
+    def need_debugger_start(cls, tag):
+        if tag == "reference_compute_log_prob" and cls.config.reference_dump:
+            return True
+        if tag == "actor_update" and cls.config.actor_train_dump:
+            return True
+        if tag == "actor_compute_log_prob" and cls.config.actor_train_dump:
+            return True
+        if tag == "actor_generate_sequences" and cls.config.actor_infer_dump:
+            return True
+        if tag == "critic_update" and cls.config.critic_train_dump:
+            return True
+        if tag == "critic_compute_values" and cls.config.critic_train_dump:
+            return True
+        return False
+
+    @classmethod
+    def debugger_start(cls, model=None, tag=None):
+        if not cls.enabled:
+            return
+        if not cls.debugger:
+            return
+        if not cls.need_debugger_start(tag):
+            return
+        cls.debugger.service.first_start = True if model not in cls.hooked_model else False
+        cls.debugger.service.config.dump_path = os.path.join(cls.config.dump_path, tag)
+        if tag == "actor_generate_sequences":
+            cls.debugger.start(model=model, token_range=[cls.config.token_range_start, cls.config.token_range_end])
+        else:
+            cls.debugger.start(model=model)
+        if not cls.debugger.service.first_start and model not in cls.hooked_model:
+            cls.hooked_model.append(model)
+
+    @classmethod
+    def debugger_stop(cls, tag=None):
+        if not cls.enabled:
+            return
+        if not cls.debugger:
+            return
+        if not cls.need_debugger_start(tag):
+            return
+        cls.debugger.stop()
+        cls.debugger.service.reset_status()
+
+    @classmethod
+    def step(cls):
+        if not cls.enabled:
+            return
+        cls.saver.step()
+        if cls.debugger and cls.need_debugger():
+            cls.debugger.step()
 
 
 def get_attr_wrapped_model(model, attr, allow_none=True, return_model_obj=False):
@@ -427,7 +559,7 @@ def profiler_start(profiler_config, role="profiler_data", profiler_iteration=Non
     if not profiler_config:
         return None
     if profiler_iteration is not None and (
-            profiler_iteration < profiler_config.profile_step_start or 
+            profiler_iteration < profiler_config.profile_step_start or
             profiler_iteration >= profiler_config.profile_step_end):
         return None
     if profiler_config.stage == "all" and role != profiler_config.role:
@@ -444,3 +576,85 @@ def profiler_start(profiler_config, role="profiler_data", profiler_iteration=Non
 def profiler_step(profiler):
     if profiler:
         profiler.step()
+
+
+_COMPILE = None
+
+
+def init_torch_compile(compile):
+    global _COMPILE
+    _COMPILE = compile
+
+
+@contextmanager
+def replace_torch_compile():
+    """Context manager to temporarily replace torch.compile with a dummy function"""
+    original_compile = torch.compile  # Save the original function
+    torch.compile = _COMPILE  # Replace with our dummy
+
+    try:
+        yield  # Execute the code inside the 'with' block
+    finally:
+        torch.compile = original_compile  # Restore the original function
+
+
+def get_cluster_info():
+    # 确保分布式环境已初始化
+    if not dist.is_initialized():
+        raise RuntimeError("Distributed environment not initialized")
+
+    world_size = dist.get_world_size()
+
+    # 获取当前节点的IP地址
+    ip_address = get_current_node_ip()
+
+    # 收集所有rank的IP地址
+    ip_list = [None] * world_size
+    dist.all_gather_object(ip_list, ip_address)
+
+    return ip_list
+
+
+def get_current_node_ip() -> str:
+    try:
+        # 创建一个 UDP 套接字（仅用于获取接口信息）
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            # 连接到一个外部地址（无需真实通信）
+            s.connect(("8.8.8.8", 80))  # Google DNS 服务器
+            local_ip = s.getsockname()[0]
+    except Exception:
+        local_ip = _get_ip_by_ifname()
+        if not local_ip:
+            # 如果失败，回退到遍历接口
+            local_ip = "127.0.0.1"
+            hostname = socket.gethostname()
+            for addr in socket.getaddrinfo(hostname, None):
+                ip = addr[4][0]
+                if not ip.startswith("::"):
+                    local_ip = ip
+                    break
+    return local_ip
+
+
+def _get_ip_by_ifname():
+    """
+    通过接口名称（如 eth0、en0）获取 IPv4 地址
+    返回 IP 字符串，失败返回 None
+    """
+    try:
+        # 执行 ifconfig 命令并捕获输出
+        ifname = os.environ.get("HCCL_SOCKET_IFNAME", 0)
+        if ifname:
+            output = subprocess.check_output(["ifconfig", ifname], stderr=subprocess.STDOUT).decode()
+            # 正则匹配 IPv4 地址（排除 127.0.0.1）
+            matches = re.findall(r'inet (?:addr:)?((?:\d{1,3}\.){3}\d{1,3})', output)
+            for ip in matches:
+                if ip != "127.0.0.1":
+                    return ip
+        return None
+    except subprocess.CalledProcessError:
+        return None
+
+
+def is_multimodal():
+    return eval(os.getenv("IS_MULTIMODAL", "False"))

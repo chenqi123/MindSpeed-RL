@@ -8,11 +8,15 @@ megatron_training:
   use_mcore_models: true
   sequence_parallel: true
   use_flash_attn: true
+  reset_position_ids: true
   no_masked_softmax_fusion: true
   attention_softmax_in_fp32: true
   no_gradient_accumulation_fusion: true
   use_fused_swiglu: true
   use_fused_rotary_pos_emb: true
+  use_ascend_coc: True
+  coc_fused_kernel: True
+  coc_parallel_num: 2
   bf16: true
   use_distributed_optimizer: true
   tokenizer_type: PretrainedFromHF
@@ -34,7 +38,7 @@ megatron_training:
 
 actor_config:
   model: qwen25_7b
-  micro_batch_size: 2
+  micro_batch_size: 1
   tensor_model_parallel_size: 4
   pipeline_model_parallel_size: 1
   lr: 5e-7
@@ -55,9 +59,12 @@ actor_config:
 rl_config:
   use_integrated_worker: true
   blocking: true
+  use_dp_batch_balance: true
+  use_dynamic_bsz: true
+  max_packing_token_size: 8192
   actor_forward_micro_batch_size: 8
   ref_forward_micro_batch_size: 8
-  experience_count: 4
+  use_remove_padding: true
   gamma: 1.0
   lam: 0.95
   adv_estimator: group_norm
@@ -71,21 +78,15 @@ rl_config:
   entropy_coeff: 0.001
   n_samples_per_prompt: 8
   rule_reward: true
-  verifier_function: ["base_acc"]
+  verifier_function: ["math_17k_acc"]
   verifier_weight: [1.0]
   verifier_parallel: 4
   verifier_timeout: 120
   use_tensorboard: true
-  actor_micro_batch_size: 1
-  ref_micro_batch_size: 1
-  rew_micro_batch_size: 1
-  adv_micro_batch_size: 1
-  update_micro_batch_size: 1
   actor_resource:
     num_npus: 8
 
 generate_config:
-  gen_micro_batch_size: 16
   trust_remote_code: true
   offload_train_optimizer: true
   offload_train_grad: true
@@ -106,7 +107,7 @@ generate_config:
   # 采样配置
   sampling_config:
     logprobs: 1
-    max_tokens: 2048
+    max_tokens: 64
     top_p: 0.9
     top_k: 50
     min_p: 0.01
@@ -130,3 +131,16 @@ profiler_config:
     profile_with_module: false
     profile_analysis: true
     profile_ranks: [0, 1]
+
+msprobe_config:
+  msprobe: true
+  dump_path: "./msprobe_dump"
+  key_data_dump: true
+  configurations_dump: true
+  actor_infer_dump: true
+  token_range_start: 0
+  token_range_end: 0
+  actor_train_dump: true
+  reference_dump: true
+  step_start: 0
+  step_end: 0

@@ -28,6 +28,7 @@ class RLConfig(BaseConfig):
     kl_target: Target value for KL divergence (used in adaptive methods) (default: 100.0)
     adv_estimator: Method for estimating advantages (e.g., 'group_norm', 'gae') (default: 'group_norm')
     kl_penalty: Type of KL penalty to apply (e.g., 'kl', 'reverse_kl') (default: 'kl')
+    use_kl_in_reward: Whether to enable in-reward kl penalty. (default: 'False').
 
     actor_forward_micro_batch_size: micro batch size for actor log_p calculation
     ref_forward_micro_batch_size: micro batch size for ref log_p calculation
@@ -48,22 +49,29 @@ class RLConfig(BaseConfig):
     wandb_exp_name: The wandb experiment name. If use_wandb is True, you need to set the wandb experiment name (default: "")
     wandb_save_dir: Path to save the wandb results locally. (default: "")
     blocking: Whether to enable blocking mode (default: False)
+    async_engine: Whether to enable the asynchronous generate process, which means that sample completed first will come out first.  (default: False)
     num_cpus_for_local_task: Number of CPUs for local ray task (default: 1)
     num_cpus_for_placement_group: Number of CPUs for ray worker placement group
+
+    is_multimodal: Whether base model is a multimodal model or not (default: False)
+    use_dp_batch_balance: Whether to use dynamic batch size balancing across data parallel ranks (default: False)
     # Default values can still be defined if no config is provided
+    use_remove_padding: Whether to use packed sequences for forward (default: False)
     '''
 
     def __init__(self, config_dict):
         self.runtime_env_path = 'configs/envs/runtime_env.yaml'
         self.rule_reward = True
         self.beta = 0.1
-        self.actor_resource = None
+        self.actor_resource = {"num_npus": None}
         self.reference_resource = None
         self.reward_resource = None
+        self.critic_resource = None
         self.num_samples_per_step = 1
         self.max_prompt_length = 512
         self.epochs = 1
         self.clip_ratio = 0.2
+        self.cliprange_value = 0.5
         self.entropy_coeff = 0.0
         self.gamma = 1.0
         self.lam = 0.95
@@ -79,6 +87,7 @@ class RLConfig(BaseConfig):
         self.verifier_parallel = 1
         self.verifier_timeout = 30
         self.integrated_mode_config = None
+        self.use_kl_in_reward = False
 
         self.shuffle_mini_batch = False
         self.enable_sharding_validate = False
@@ -90,10 +99,12 @@ class RLConfig(BaseConfig):
         self.wandb_exp_name = ""
         self.wandb_save_dir = ""
         self.blocking = True
+        self.async_engine = False
         self.guarantee_order = False
         self.num_cpus_for_local_task = 1
         self.num_cpus_for_placement_group = 8
         self.use_integrated_worker = True
+        self.use_dp_batch_balance = False
         self.ref_forward_micro_batch_size = None
         self.actor_forward_micro_batch_size = None
 
@@ -101,10 +112,49 @@ class RLConfig(BaseConfig):
         self.actor_logprob_dispatch_size = None
         self.ref_dispatch_size = None
         self.reward_dispatch_size = None
+        self.dynamic_sampling_dispatch_size = None
         self.adv_dispatch_size = None
         self.actor_update_dispatch_size = None
+        self.critic_update_dispatch_size = None
+        self.critic_value_dispatch_size = None
+        self.kl_dispatch_size = None
 
-        self.update(config_dict)
+        self.is_multimodal = False
+        self.use_remove_padding = False
 
         self.n_samples_per_prompt = config_dict.get('n_samples_per_prompt', 1)
+        self.mini_batch_size = 1
+
+        self.use_dynamic_bsz = False
+        self.max_packing_token_size = 4096
+        self.log_max_throughput = True
+        self.dynamic_max_batch_size = None
+
+        # token level loss
+        self.token_level_loss = True
+
+        # Clip Higher策略
+        self.clip_higher_enable = False
+        self.clip_ratio_low = 0.1
+        self.clip_ratio_high = 0.1
+
+        # 过长response惩罚措施
+        self.overlong_buffer_enable = False
+        self.overlong_buffer = 0
+        self.overlong_buffer_penalty_factor = 1.0
+        self.rollout_max_tokens = 2048
+
+        # Prompt过滤措施
+        self.filter_groups_enable = False
+        self.filter_groups_metric = "acc"
+        self.filter_groups_max_batches = 1
+        self.filter_groups_train_batch_size = 1
+
+        if config_dict.get("actor_resource") is not None:
+            for key, _ in config_dict["actor_resource"].items():
+                if key not in self.actor_resource:
+                    raise ValueError(f"The key: {key} is missing, causing the setup to fail. Please check."
+                            f" If necessary, register it in the config file.")  
+
+        self.update(config_dict)
         self.mini_batch_size = config_dict.get('mini_batch_size', 1) * self.n_samples_per_prompt

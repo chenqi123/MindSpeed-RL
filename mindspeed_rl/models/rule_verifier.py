@@ -1,4 +1,5 @@
 import re
+import gc
 import time
 import multiprocessing as mp
 from multiprocessing import Process, Queue
@@ -7,11 +8,13 @@ import threading
 import logging
 
 import torch
+from mathruler.grader import extract_boxed_content, grade_answer
 
 from mindspeed_rl.utils.loggers import Loggers
 from mindspeed_rl.utils.math_eval_toolkit.grader import math_equal
 from mindspeed_rl.utils.math_eval_toolkit.parser import extract_answer
 from mindspeed_rl.utils.utils import mstx_timer_decorator
+from mindspeed_rl.models.math_dapo import compute_score
 
 logger = Loggers("Rule verify")
 
@@ -19,7 +22,7 @@ logger = Loggers("Rule verify")
 class GlobalProcessPool:
     _instance = None
     _lock = threading.Lock()
-    
+
     def __init__(self, max_workers=16, reset_threshold=100000):
         self.max_workers = max_workers
         self.reset_threshold = reset_threshold
@@ -27,17 +30,17 @@ class GlobalProcessPool:
         self.executor = None
         self.logger = logging.getLogger(__name__)
         self._initialize_executor()
-    
+
     def _initialize_executor(self):
         """Initialize a new ProcessPoolExecutor and reset task counter."""
         if self.executor is not None:
             self.executor.shutdown(wait=False)
             self.executor = None
-            gc.collect() 
+            gc.collect()
         self.executor = ProcessPoolExecutor(max_workers=self.max_workers)
         self.task_counter = 0
         self.logger.warning(f"Initialized ProcessPoolExecutor with {self.max_workers} workers")
-    
+
     @classmethod
     def get_instance(cls, max_workers=16, reset_threshold=100000) -> 'GlobalProcessPool':
         """Get or create the singleton instance of GlobalProcessPool."""
@@ -46,16 +49,16 @@ class GlobalProcessPool:
                 if cls._instance is None:
                     cls._instance = cls(max_workers=max_workers, reset_threshold=reset_threshold)
         return cls._instance
-    
+
     def submit(self, fn, *args, **kwargs):
         """
         Submit a task to the executor with automatic recovery and periodic reset.
-        
+
         Args:
             fn: Function to execute
             *args: Positional arguments for the function
             **kwargs: Keyword arguments for the function
-            
+
         Returns:
             Future object representing the computation
         """
@@ -104,21 +107,20 @@ def compute_verifier_score(batch, megatron_config, rl_config, tokenizer, ignore_
 
     scores, metrics = verifier(str_responses, extra_data, rl_config)
 
-    scores = torch.tensor(
-        scores,
-        dtype=torch.float64,
-        device=reward_index.device
-    )
-
-    scores = scores.reshape(-1, rl_config.n_samples_per_prompt)
-    scores = (scores - scores.mean(dim=1, keepdim=True)) / (scores.std(dim=1, keepdim=True) + 1e-6)
-    scores = scores.reshape(reward_index.shape)
+    if rl_config.overlong_buffer_enable:
+        overlong_buffer_len = rl_config.overlong_buffer
+        expected_len = rl_config.rollout_max_tokens - overlong_buffer_len
+        exceed_len = [length.item() - expected_len for length in batch["response_length"]]
+        overlong_penalty_factor = rl_config.overlong_buffer_penalty_factor
+        overlong_reward = [min(-length / overlong_buffer_len * overlong_penalty_factor, 0) for length in exceed_len]
+        scores = [score + reward for score, reward in zip(scores, overlong_reward)]
 
     scores = torch.tensor(
         scores,
         dtype=torch.float32,
         device=reward_index.device
     )
+    scores = scores.reshape(reward_index.shape)
 
     end_time = time.time()
     metrics["timing/rule_reward"] = [round(end_time, 4), round(start_time, 4)]
@@ -145,12 +147,16 @@ def verifier(responses, data, config, **kwargs):
     Return:
         scores(List[`float`]): Final scores.
     """
+    logger.info(f"compute_verifier_score: verifier start")
     rule_verifier_function = {
         "acc": accuracy_reward,
         "format": format_reward,
         "step": reasoning_steps_reward,
         "strict_format": strict_format_reward,
         "base_acc": base_model_accuracy_reward,
+        "math_17k_acc": math_17k_accuracy_reward,
+        "acc_for_dapo": accuracy_reward_for_dapo,
+        "acc_for_ppo": ppo_accuracy_reward
     }
 
     labels = data["labels"]
@@ -168,7 +174,7 @@ def verifier(responses, data, config, **kwargs):
         metrics[f'grpo/{fun_verifier}_rewards/mean'] = scores
         rewards = [all_score + tmp_score * verifier_weight[idx]
                   for all_score, tmp_score in zip(rewards, scores)]
-
+    logger.info(f"compute_verifier_score: verifier end")
     return rewards, metrics
 
 
@@ -192,10 +198,56 @@ def base_acc_subprocess(prediction, reference, timeout_seconds=1):
         return 0.0
 
 
+def new_format_and_acc(sequence, answer):
+    pattern = re.compile(r"<think>.*</think>.*<answer>.*\\boxed\{.*\}.*</answer>", re.DOTALL)
+    format_match = re.fullmatch(pattern, sequence)
+
+    extract_output = extract_boxed_content(sequence)
+    if grade_answer(extract_output, answer) and format_match:
+        return 1.0
+    else:
+        return 0.0
+
+
 def base_model_accuracy_reward(sequences, answers, *args, **kwargs):
     scores = []
     for sequence, answer in zip(sequences, answers):
-        box_match = base_acc_subprocess(sequence, answer)
+        box_match = new_format_and_acc(sequence, answer)
+        scores.append(box_match)
+
+    return scores
+
+
+def accuracy_reward_for_dapo(sequences, answers, *args, **kwargs):
+    scores = []
+    for sequence, answer in zip(sequences, answers):
+        box_match = compute_score(sequence, answer)
+        scores.append(box_match)
+
+    return scores
+
+
+def new_acc(sequence, answer):
+    extract_output = extract_boxed_content(sequence)
+    if grade_answer(extract_output, answer):
+        return 1.0
+    else:
+        return 0.0
+
+
+def math_17k_accuracy_reward(sequences, answers, *args, **kwargs):
+    scores = []
+    for sequence, answer in zip(sequences, answers):
+        box_match = new_acc(sequence, answer)
+        scores.append(box_match)
+
+    return scores
+
+
+def ppo_accuracy_reward(sequences, answers, *args, **kwargs):
+    scores = []
+    for sequence, answer in zip(sequences, answers):
+        box_match = math_acc_reward(sequence, answer)
         scores.append(box_match)
 
     return scores
@@ -379,3 +431,50 @@ def reasoning_steps_reward(sequences, *args, **kwargs):
     scores = [min(1.0, count / 3) for count in matches]
 
     return scores
+
+
+def math_format_reward(predict_str: str) -> float:
+    """
+    Reward function that checks if the completion has a specific format for math questions.
+    """
+    pattern = re.compile(r"<think>.*</think>.*\\boxed\{.*\}.*", re.DOTALL)
+    format_match = re.fullmatch(pattern, predict_str)
+    return 1.0 if format_match else 0.0
+
+
+def math_acc_reward(predict_str: str, ground_truth: str) -> float:
+    """
+    Reward function that checks if the answer is right by `mathruler`.
+    """
+    answer = extract_boxed_content(predict_str)
+    return 1.0 if grade_answer(answer, ground_truth) else 0.0
+
+
+def math_compute_score(predict_str: str, ground_truth: str, acc_ratio=0.9, format_ratio=0.1) -> float:
+    """
+    Compute score for math questions by format and accuary reward.
+    """
+    return acc_ratio * math_acc_reward(predict_str, ground_truth) + format_ratio * math_format_reward(predict_str)
+
+
+def math_format_and_acc_score(predict_str: str, ground_truth: str, acc_ratio=0.95, format_ratio=0.05) -> float:
+    """
+    Compute score for math questions by format and accuary reward.
+    """
+    box_match = extract_boxed_content(predict_str)
+    if box_match:
+        if grade_answer(answer, ground_truth):
+            accuracy_score = 1.0
+        else:
+            accuracy_score = 0.05
+    else:
+        accuracy_score = 0.0
+
+    pattern = re.compile(r"<think>.*</think>.*<answer>.*\\boxed\{.*\}.*</answer>", re.DOTALL)
+    format_match = re.fullmatch(pattern, sequence)
+    if format_match:
+        format_score = 1.0
+    else:
+        format_score = 0.0
+
+    return acc_ratio * accuracy_score + format_ratio * format_score

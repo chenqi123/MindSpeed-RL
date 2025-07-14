@@ -280,7 +280,7 @@ class AlpacaStylePairwiseHandler(BaseDatasetHandler):
         self.args.json_keys = ["chosen_input_ids", "chosen_labels", "rejected_input_ids", "rejected_labels"]
         self.args.output_prefix = self.args.output_prefix + "_packed"
         self.ignored_label = -100
-        self.llama_factory_template = get_model_template(args.prompt_type.strip(), args.prompt_type_path.strip())
+        self.llama_factory_template = get_model_template(args.prompt_type.strip(), args.prompt_type_path.strip(), args.enable_thinking)
 
     def _filter(self, sample):
         chosen_messages = sample["prompt"] + [sample["response"][0]]
@@ -456,6 +456,10 @@ class R1AlpacaStyleInstructionHandler(BaseDatasetHandler):
         return tokenized_full_prompt
 
 
+class Math17kAlpacaStyleInstructionHandler(R1AlpacaStyleInstructionHandler):
+    pass
+
+
 def _get_handler_cls(handler_name=None):
     """choose dataset class by dataset_name"""
     current_module = sys.modules.get(__name__)
@@ -569,6 +573,7 @@ def build_dataset(args):
         "AlpacaStyleInstructionHandler",
         "AlpacaStylePairwiseHandler",
         "R1AlpacaStyleInstructionHandler",
+        "Math17kAlpacaStyleInstructionHandler",
     ]:
         handler_dataset_attr = get_handler_dataset_attr(args.handler_name, args.dataset_additional_keys, args.map_keys,
                                                         raw_datasets)
