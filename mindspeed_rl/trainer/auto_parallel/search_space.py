@@ -63,7 +63,7 @@ class SearchSpace(ABC):
 
     @abstractmethod
     def build_search_space(self):
-        raise NotImplemented("Subclasses must implement this method")
+        return NotImplemented
     
     def build_basic_search_space(self):
         """

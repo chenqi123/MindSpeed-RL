@@ -354,7 +354,7 @@ class RayActorGroup:
         for actor in self.actor_handlers:
             temp_info = ray.get(actor.get_modules_params.remote())
             for key, value in temp_info.items():
-                if not key in module_info.keys():
+                if key not in module_info.keys():
                     module_info[key] = {}
                 if isinstance(value, dict):
                     for k, v in value.items():

@@ -23,7 +23,7 @@ class YamlConfig:
         temp_config['generate_config']['infer_pipeline_parallel_size'] = config.pipeline_model_parallel_size
         temp_config['rl_config']['actor_rollout_dispatch_size'] = config.micro_batch_size
         if target_task == TaskType.GENERATION:
-            if not 'auto_parallel' in temp_config['rl_config'].keys():
+            if 'auto_parallel' not in temp_config['rl_config'].keys():
                 temp_config['rl_config']['auto_parallel'] = {}
             temp_config['rl_config']['auto_parallel']['launching_task_name'] = TaskType.GENERATION.value
             temp_config['rl_config']['auto_parallel']['enabled'] = False
@@ -32,7 +32,8 @@ class YamlConfig:
         self.yaml_config = OmegaConf.create(temp_config)
 
     def update_ref_config(self, config, target_task: TaskType):
-        assert config.pipeline_model_parallel_size <= 1, 'must prune pp&vpp'
+        if config.pipeline_model_parallel_size > 1:
+            raise AssertionError('Must prune pp and vpp dim')
         temp_config = OmegaConf.to_container(self.yaml_config, resolve=True)
         temp_config['actor_config']['tensor_model_parallel_size'] = config.tensor_model_parallel_size
         temp_config['actor_config']['pipeline_model_parallel_size'] = config.pipeline_model_parallel_size
@@ -43,7 +44,7 @@ class YamlConfig:
             temp_config['model'][self.model]['num_layers'] = config.pipeline_model_parallel_size * 2
             if 'num_layer_list' in temp_config['actor_config'].keys():
                 del temp_config['actor_config']['num_layer_list']
-            if not 'auto_parallel' in temp_config['rl_config'].keys():
+            if 'auto_parallel' not in temp_config['rl_config'].keys():
                 temp_config['rl_config']['auto_parallel'] = {}
             temp_config['rl_config']['auto_parallel']['launching_task_name'] = target_task.value
             temp_config['rl_config']['auto_parallel']['enabled'] = False

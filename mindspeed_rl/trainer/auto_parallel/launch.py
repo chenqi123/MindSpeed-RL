@@ -1,7 +1,6 @@
 # Copyright (c) 2025, HUAWEI CORPORATION. All rights reserved.
 import os
 import json
-import time
 import subprocess
 import multiprocessing
 from enum import Enum
@@ -39,14 +38,14 @@ def wait_for_connect(nnodes, master_addr, master_port):
 
 
 class Launch:
+
     @classmethod
-    def broadcast(cls, task_type: TaskType=None):
+    def broadcast(cls, task_type=None):
         if SystemConfig.node_rank == 0:
             obj_list = [task_type.value]
         else:
             obj_list = [None]
         torch.distributed.broadcast_object_list(obj_list, src=0)
-        return obj_list[0]
 
     @classmethod
     def execute_cmd(cls, commands, blocking=True):
@@ -56,7 +55,6 @@ class Launch:
                 process.wait()
         except BaseException as e:
             logger.error(f"execute {commands} failed: {e.stderr}")
-        return process
 
     @classmethod
     def stop_ray_instance(cls):
@@ -70,9 +68,9 @@ class Launch:
         resources = {'NPU': SystemConfig.nproc_per_node}
         cmd = [
             "ray", "start", "--head", 
-            "--port={}".format(SystemConfig.master_port+1),
+            "--port={}".format(SystemConfig.master_port + 1),
             "--dashboard-host=0.0.0.0",
-            "--dashboard-port={}".format(SystemConfig.master_port+2),
+            "--dashboard-port={}".format(SystemConfig.master_port + 2),
             "--node-ip-address={}".format(SystemConfig.current_addr),
             "--resources={}".format(json.dumps(resources))
         ]
@@ -80,7 +78,7 @@ class Launch:
 
         process = multiprocessing.Process(
             target=wait_for_connect, 
-            args=(SystemConfig.nnodes, SystemConfig.master_addr, SystemConfig.master_port+1),
+            args=(SystemConfig.nnodes, SystemConfig.master_addr, SystemConfig.master_port + 1),
         )
         process.start()
         process.join()
@@ -94,13 +92,14 @@ class Launch:
 
     @classmethod
     def launch_on_slave(cls):
+        import time
         cls.stop_ray_instance()
 
         resources = {'NPU': SystemConfig.nproc_per_node}
         while True:
             cmd = [
                 "ray", "start",
-                "--address={}:{}".format(SystemConfig.master_addr, SystemConfig.master_port+1),
+                "--address={}:{}".format(SystemConfig.master_addr, SystemConfig.master_port + 1),
                 "--resources={}".format(json.dumps(resources)),
                 "--node-ip-address={}".format(SystemConfig.current_addr)
             ]

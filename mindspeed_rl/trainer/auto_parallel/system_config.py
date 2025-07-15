@@ -29,8 +29,8 @@ class SystemConfig:
     transfer_dock_path: str
     model_profile_path: str
 
-    unit_gb: int = 1024 ** 3
-    p2p_band_width: float = 25
+    unit_gb: int
+    p2p_band_width: float
 
     @classmethod
     def init(cls, config, parse_training_config_callable):
@@ -60,6 +60,9 @@ class SystemConfig:
         cls.actor_profile_path_fmt = f"{rl_config.auto_parallel.work_dir}/actor_{{}}_prof.json"
         cls.transfer_dock_path = f"{rl_config.auto_parallel.work_dir}/transfer_dock.pth"
         cls.model_profile_path = f"{rl_config.auto_parallel.work_dir}/model_info.json"
+
+        cls.unit_gb = 1024 ** 3
+        cls.p2p_band_width = 25
 
     @classmethod
     def init_global_process_group(cls):

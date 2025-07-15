@@ -135,7 +135,7 @@ class BaseSearch(ABC):
 
     @abstractmethod
     def search(self):
-        raise NotImplemented("Subclasses must implement this method")
+        return NotImplemented
 
 
 class IntegratedSearch(BaseSearch):
@@ -301,209 +301,209 @@ class IntegratedSearch(BaseSearch):
 
 
 class SeparateSearch(IntegratedSearch):
-	"""分离场景下的多任务并行配置搜索"""
+    """分离场景下的多任务并行配置搜索"""
 
-	def build_search_space(self, world_size) -> Dict[tuple, Dict[str, List[ParallelConfig]]]:
-		"""
-		构建分离模式下的资源和并行配置组成的搜索空间
-		key: 资源分配策略，如(4, 2, 2, 8)表示generate: 4npus, ref: 2npus, actor_fwd: 2npus, update: 8npus
-		val:
-			- str: task
-			- value: search_space
-		"""
+    def build_search_space(self, world_size) -> Dict[tuple, Dict[str, List[ParallelConfig]]]:
+        """
+        构建分离模式下的资源和并行配置组成的搜索空间
+        key: 资源分配策略，如(4, 2, 2, 8)表示generate: 4npus, ref: 2npus, actor_fwd: 2npus, update: 8npus
+        val:
+            - str: task
+            - value: search_space
+        """
 
-		# 构建资源分配搜索空间
-		def decompose_world_size(N):
-			if N != 1 and (N & (N - 1)) != 0:
-				raise ValueError(f"world_size: {N} is not pow of 2")
+        # 构建资源分配搜索空间
+        def decompose_world_size(N):
+            if N != 1 and (N & (N - 1)) != 0:
+                raise ValueError(f"world_size: {N} is not pow of 2")
 
-			max_exp = N.bit_length()
-			powers_list = sorted([(1 << i) for i in range(max_exp) if (1 << i) <= N])
+            max_exp = N.bit_length()
+            powers_list = sorted([(1 << i) for i in range(max_exp) if (1 << i) <= N])
 
-			combinations = []
-			for b in powers_list:
-				if 2 * b > N:
-					break
-				remainder = N - 2 * b
-				for a in powers_list:
-					if a > remainder:
-						break
-					c = remainder - a
-					if c in powers_list:
-						combinations.append((a, b, b, c))
-			return combinations
+            combinations = []
+            for b in powers_list:
+                if 2 * b > N:
+                    break
+                remainder = N - 2 * b
+                for a in powers_list:
+                    if a > remainder:
+                        break
+                    c = remainder - a
+                    if c in powers_list:
+                        combinations.append((a, b, b, c))
+            return combinations
 
-		search_space: Dict[tuple, Dict[str, List[ParallelConfig]]] = {}
-		resource_alloc_strategy = decompose_world_size(world_size)
-		# 针对每一组资源分配策略构建多任务的并行配置搜索空间
-		for i, resources in enumerate(resource_alloc_strategy):
-			generate_npus, ref_fwd_npus, actor_fwd_npus, actor_npus = resources
-			generate_search_space = super().build_search_space(GenerationSearchSpace, generate_npus, TaskType.GENERATION)
-			ref_search_space = super().build_search_space(RefSearchSpace, ref_fwd_npus, TaskType.REFERENCE)
-			actor_search_space = super().build_search_space(ActorSearchSpace, actor_npus, TaskType.UPDATE)
-			if len(generate_search_space) != 0 and len(ref_search_space) != 0 and len(actor_search_space) != 0:
-				search_space[resources] = {
-				TaskType.GENERATION.value: generate_search_space,
-				TaskType.REFERENCE.value: ref_search_space,
-				TaskType.UPDATE.value: actor_search_space
-			}
-		
-		return search_space
+        search_space: Dict[tuple, Dict[str, List[ParallelConfig]]] = {}
+        resource_alloc_strategy = decompose_world_size(world_size)
+        # 针对每一组资源分配策略构建多任务的并行配置搜索空间
+        for i, resources in enumerate(resource_alloc_strategy):
+            generate_npus, ref_fwd_npus, actor_fwd_npus, actor_npus = resources
+            generate_search_space = super().build_search_space(GenerationSearchSpace, generate_npus, TaskType.GENERATION)
+            ref_search_space = super().build_search_space(RefSearchSpace, ref_fwd_npus, TaskType.REFERENCE)
+            actor_search_space = super().build_search_space(ActorSearchSpace, actor_npus, TaskType.UPDATE)
+            if len(generate_search_space) != 0 and len(ref_search_space) != 0 and len(actor_search_space) != 0:
+                search_space[resources] = {
+                TaskType.GENERATION.value: generate_search_space,
+                TaskType.REFERENCE.value: ref_search_space,
+                TaskType.UPDATE.value: actor_search_space
+            }
+        
+        return search_space
 
-	def resource_allocation_descrption(self, alloc_config):
-		return 'Generate-{}npus_RefereceFwd-{}npus_ActorFwd-{}npus_Update-{}npus'.format(*alloc_config)
+    def resource_allocation_descrption(self, alloc_config):
+        return 'Generate-{}npus_RefereceFwd-{}npus_ActorFwd-{}npus_Update-{}npus'.format(*alloc_config)
 
-	def get_save_path(self, task, resource_allocation):
-		dir_path = SystemConfig.rl_config.auto_parallel.work_dir + os.sep + resource_allocation
-		if not Path(dir_path).exists():
-			Path(dir_path).mkdir(parents=True, exist_ok=True)
-		return dir_path + os.sep + '{}_model_results.csv'.format(task)
+    def get_save_path(self, task, resource_allocation):
+        dir_path = SystemConfig.rl_config.auto_parallel.work_dir + os.sep + resource_allocation
+        if not Path(dir_path).exists():
+            Path(dir_path).mkdir(parents=True, exist_ok=True)
+        return dir_path + os.sep + '{}_model_results.csv'.format(task)
 
-	def search_generate(self, search_space: List[ParallelConfig], resource_allocation):
-		model_result: Sheet = Sheet(self.config, TaskType.GENERATION.value)
-		model_result.set_path(
-			self.get_save_path(TaskType.GENERATION.value, self.resource_allocation_descrption(resource_allocation))
-		)
-		for config in search_space:
-			if not Path(SystemConfig.generate_profile_path_fmt.format(config)).exists():
-				yaml_config = YamlConfig(self.config)
-				yaml_config.update_generate_config(config, TaskType.GENERATION)
-				yaml_config.update_ref_config(config.slice_mbs(), TaskType.GENERATION)
-				yaml_config.update_actor_config(config.slice_mbs(), TaskType.GENERATION)
-				yaml_config.update_actor_resource(resource_allocation[0])
-				Launch.launch(yaml_config.get_yaml_config(), TaskType.GENERATION)
-			cost_model = GenerateCostModel(self.config, config, TaskType.GENERATION, SystemConfig.model_profile_path)
-			model_result.update(
-				config,
-				cost_model.get_memory(),
-				cost_model.get_time([SystemConfig.generate_profile_path_fmt.format(config)])
-			)
-		return self.get_optimal_config(model_result, TaskType.GENERATION), model_result.get_minimum_e2etime_row()['E2Etime']
-	
-	def search_ref(self, search_space: List[ParallelConfig], resource_allocation):
-		model_result: Sheet = Sheet(self.config, TaskType.REFERENCE.value)
-		model_result.set_path(
-			self.get_save_path(TaskType.REFERENCE.value, self.resource_allocation_descrption(resource_allocation))
-		)
+    def search_generate(self, search_space: List[ParallelConfig], resource_allocation):
+        model_result: Sheet = Sheet(self.config, TaskType.GENERATION.value)
+        model_result.set_path(
+            self.get_save_path(TaskType.GENERATION.value, self.resource_allocation_descrption(resource_allocation))
+        )
+        for config in search_space:
+            if not Path(SystemConfig.generate_profile_path_fmt.format(config)).exists():
+                yaml_config = YamlConfig(self.config)
+                yaml_config.update_generate_config(config, TaskType.GENERATION)
+                yaml_config.update_ref_config(config.slice_mbs(), TaskType.GENERATION)
+                yaml_config.update_actor_config(config.slice_mbs(), TaskType.GENERATION)
+                yaml_config.update_actor_resource(resource_allocation[0])
+                Launch.launch(yaml_config.get_yaml_config(), TaskType.GENERATION)
+            cost_model = GenerateCostModel(self.config, config, TaskType.GENERATION, SystemConfig.model_profile_path)
+            model_result.update(
+                config,
+                cost_model.get_memory(),
+                cost_model.get_time([SystemConfig.generate_profile_path_fmt.format(config)])
+            )
+        return self.get_optimal_config(model_result, TaskType.GENERATION), model_result.get_minimum_e2etime_row()['E2Etime']
+    
+    def search_ref(self, search_space: List[ParallelConfig], resource_allocation):
+        model_result: Sheet = Sheet(self.config, TaskType.REFERENCE.value)
+        model_result.set_path(
+            self.get_save_path(TaskType.REFERENCE.value, self.resource_allocation_descrption(resource_allocation))
+        )
 
-		oom_configs = set()
-		for config in search_space:
-			logger.info(f"modeling reference config: {config}")
-			sliced_config = config.slice_dims(self.world_size, with_mbs=True, with_dp=True)
-			if sliced_config in oom_configs:
-				model_result.update(config, np.inf, np.inf)
-				continue
+        oom_configs = set()
+        for config in search_space:
+            logger.info(f"modeling reference config: {config}")
+            sliced_config = config.slice_dims(self.world_size, with_mbs=True, with_dp=True)
+            if sliced_config in oom_configs:
+                model_result.update(config, np.inf, np.inf)
+                continue
 
-			if not Path(SystemConfig.ref_profile_path_fmt.format(sliced_config)).exists():
-				yaml_config = YamlConfig(self.config)
-				yaml_config.update_generate_config(sliced_config, TaskType.REFERENCE)
-				yaml_config.update_ref_config(sliced_config, TaskType.REFERENCE)
-				yaml_config.update_actor_config(sliced_config, TaskType.REFERENCE)
-				yaml_config.update_actor_resource(resource_allocation[1])
-				Launch.launch(yaml_config.get_yaml_config(), TaskType.REFERENCE)
-			
-			if not Path(SystemConfig.ref_profile_path_fmt.format(sliced_config)).exists():
-				oom_configs.add(sliced_config)
-				model_result.update(config, np.inf, np.inf)
-				continue
+            if not Path(SystemConfig.ref_profile_path_fmt.format(sliced_config)).exists():
+                yaml_config = YamlConfig(self.config)
+                yaml_config.update_generate_config(sliced_config, TaskType.REFERENCE)
+                yaml_config.update_ref_config(sliced_config, TaskType.REFERENCE)
+                yaml_config.update_actor_config(sliced_config, TaskType.REFERENCE)
+                yaml_config.update_actor_resource(resource_allocation[1])
+                Launch.launch(yaml_config.get_yaml_config(), TaskType.REFERENCE)
+            
+            if not Path(SystemConfig.ref_profile_path_fmt.format(sliced_config)).exists():
+                oom_configs.add(sliced_config)
+                model_result.update(config, np.inf, np.inf)
+                continue
 
-			cost_model = ReferenceCostModel(self.config, config, SystemConfig.model_profile_path)
-			# 内存建模
-			if cost_model.get_memory() > self.max_available_memory:
-				model_result.update(config, np.inf, np.inf)
-				continue
+            cost_model = ReferenceCostModel(self.config, config, SystemConfig.model_profile_path)
+            # 内存建模
+            if cost_model.get_memory() > self.max_available_memory:
+                model_result.update(config, np.inf, np.inf)
+                continue
 
-			# 性能建模
-			sliced_config = config.slice_dims(self.world_size, with_mbs=False, with_dp=True)
-			path = SystemConfig.ref_profile_path_fmt.format(sliced_config)
-			if not Path(path).exists():
-				yaml_config = YamlConfig(self.config)
-				yaml_config.update_generate_config(sliced_config, TaskType.REFERENCE)
-				yaml_config.update_ref_config(sliced_config, TaskType.REFERENCE)
-				yaml_config.update_actor_config(sliced_config, TaskType.REFERENCE)
-				yaml_config.update_actor_resource(resource_allocation[1])
-				Launch.launch(yaml_config.get_yaml_config(), TaskType.REFERENCE)
+            # 性能建模
+            sliced_config = config.slice_dims(self.world_size, with_mbs=False, with_dp=True)
+            path = SystemConfig.ref_profile_path_fmt.format(sliced_config)
+            if not Path(path).exists():
+                yaml_config = YamlConfig(self.config)
+                yaml_config.update_generate_config(sliced_config, TaskType.REFERENCE)
+                yaml_config.update_ref_config(sliced_config, TaskType.REFERENCE)
+                yaml_config.update_actor_config(sliced_config, TaskType.REFERENCE)
+                yaml_config.update_actor_resource(resource_allocation[1])
+                Launch.launch(yaml_config.get_yaml_config(), TaskType.REFERENCE)
 
-			model_result.update(config, cost_model.get_memory() / SystemConfig.unit_gb, cost_model.get_time([path]))
+            model_result.update(config, cost_model.get_memory() / SystemConfig.unit_gb, cost_model.get_time([path]))
 
-		return self.get_optimal_config(model_result, TaskType.REFERENCE), model_result.get_minimum_e2etime_row()['E2Etime']
+        return self.get_optimal_config(model_result, TaskType.REFERENCE), model_result.get_minimum_e2etime_row()['E2Etime']
 
-	def search_update(self, search_space: List[ParallelConfig], resource_allocation):
-		model_result: Sheet = Sheet(self.config, TaskType.UPDATE.value)
-		model_result.set_path(
-			self.get_save_path(TaskType.UPDATE.value, self.resource_allocation_descrption(resource_allocation))
-		)
+    def search_update(self, search_space: List[ParallelConfig], resource_allocation):
+        model_result: Sheet = Sheet(self.config, TaskType.UPDATE.value)
+        model_result.set_path(
+            self.get_save_path(TaskType.UPDATE.value, self.resource_allocation_descrption(resource_allocation))
+        )
 
-		oom_configs = set()
-		for config in search_space:
-			logger.info(f"modeling update config: {config}")
-			sliced_config = config.slice_dims(self.world_size, with_mbs=True, with_dp=True)
-			if sliced_config in oom_configs:
-				model_result.update(config, np.inf, np.inf)
-				continue
+        oom_configs = set()
+        for config in search_space:
+            logger.info(f"modeling update config: {config}")
+            sliced_config = config.slice_dims(self.world_size, with_mbs=True, with_dp=True)
+            if sliced_config in oom_configs:
+                model_result.update(config, np.inf, np.inf)
+                continue
 
-			if not Path(SystemConfig.actor_profile_path_fmt.format(sliced_config)).exists():
-				yaml_config = YamlConfig(self.config)
-				yaml_config.update_generate_config(sliced_config, TaskType.UPDATE)
-				yaml_config.update_ref_config(sliced_config, TaskType.UPDATE)
-				yaml_config.update_actor_config(sliced_config, TaskType.UPDATE)
-				yaml_config.update_actor_resource(resource_allocation[3])
-				Launch.launch(yaml_config.get_yaml_config(), TaskType.UPDATE)
+            if not Path(SystemConfig.actor_profile_path_fmt.format(sliced_config)).exists():
+                yaml_config = YamlConfig(self.config)
+                yaml_config.update_generate_config(sliced_config, TaskType.UPDATE)
+                yaml_config.update_ref_config(sliced_config, TaskType.UPDATE)
+                yaml_config.update_actor_config(sliced_config, TaskType.UPDATE)
+                yaml_config.update_actor_resource(resource_allocation[3])
+                Launch.launch(yaml_config.get_yaml_config(), TaskType.UPDATE)
 
-			if not Path(SystemConfig.actor_profile_path_fmt.format(sliced_config)).exists():
-				oom_configs.add(sliced_config)
-				model_result.update(config, np.inf, np.inf)
-				continue
+            if not Path(SystemConfig.actor_profile_path_fmt.format(sliced_config)).exists():
+                oom_configs.add(sliced_config)
+                model_result.update(config, np.inf, np.inf)
+                continue
 
-			cost_model = ActorCostModel(self.config, config, SystemConfig.model_profile_path)
-			if cost_model.get_memory() > self.max_available_memory:
-				model_result.update(config, np.inf, np.inf)
-				continue
+            cost_model = ActorCostModel(self.config, config, SystemConfig.model_profile_path)
+            if cost_model.get_memory() > self.max_available_memory:
+                model_result.update(config, np.inf, np.inf)
+                continue
 
-			sliced_config = config.slice_dims(self.world_size, with_mbs=False, with_dp=True)
-			path = SystemConfig.actor_profile_path_fmt.format(sliced_config)
-			if not Path(path).exists():
-				yaml_config = YamlConfig(self.config)
-				yaml_config.update_generate_config(sliced_config, TaskType.UPDATE)
-				yaml_config.update_ref_config(sliced_config, TaskType.UPDATE)
-				yaml_config.update_actor_config(sliced_config, TaskType.UPDATE)
-				yaml_config.update_actor_resource(resource_allocation[3])
-				Launch.launch(yaml_config.get_yaml_config(), TaskType.UPDATE)
+            sliced_config = config.slice_dims(self.world_size, with_mbs=False, with_dp=True)
+            path = SystemConfig.actor_profile_path_fmt.format(sliced_config)
+            if not Path(path).exists():
+                yaml_config = YamlConfig(self.config)
+                yaml_config.update_generate_config(sliced_config, TaskType.UPDATE)
+                yaml_config.update_ref_config(sliced_config, TaskType.UPDATE)
+                yaml_config.update_actor_config(sliced_config, TaskType.UPDATE)
+                yaml_config.update_actor_resource(resource_allocation[3])
+                Launch.launch(yaml_config.get_yaml_config(), TaskType.UPDATE)
 
-			model_result.update(config, cost_model.get_memory() / SystemConfig.unit_gb, cost_model.get_time([path]))
+            model_result.update(config, cost_model.get_memory() / SystemConfig.unit_gb, cost_model.get_time([path]))
 
-		return self.get_optimal_config(model_result, TaskType.UPDATE), model_result.get_minimum_e2etime_row()['E2Etime']
+        return self.get_optimal_config(model_result, TaskType.UPDATE), model_result.get_minimum_e2etime_row()['E2Etime']
 
-	def search(self):
-		if SystemConfig.node_rank != 0:
-			self.search_on_slave()
-			return
-		
-		self.collect_transfer_docker()
+    def search(self):
+        if SystemConfig.node_rank != 0:
+            self.search_on_slave()
+            return
+        
+        self.collect_transfer_docker()
 
-		world_size = SystemConfig.rl_config.auto_parallel.world_size
-		search_space = self.build_search_space(world_size)
+        world_size = SystemConfig.rl_config.auto_parallel.world_size
+        search_space = self.build_search_space(world_size)
 
-		search_result = {}
-		current_optimal_perf = float('inf')
-		for resource_alloc, search_space in search_space.items():
-			logger.info(f"Resouce_allocate: {self.resource_allocation_descrption(resource_alloc)}")
-			generate_search_space = search_space[TaskType.GENERATION.value]
-			ref_search_space = search_space[TaskType.REFERENCE.value]
-			update_search_space = search_space[TaskType.UPDATE.value]
+        search_result = {}
+        current_optimal_perf = float('inf')
+        for resource_alloc, search_space in search_space.items():
+            logger.info(f"Resouce_allocate: {self.resource_allocation_descrption(resource_alloc)}")
+            generate_search_space = search_space[TaskType.GENERATION.value]
+            ref_search_space = search_space[TaskType.REFERENCE.value]
+            update_search_space = search_space[TaskType.UPDATE.value]
 
-			generate_config, generate_time = self.search_generate(generate_search_space, resource_alloc)
-			ref_config, ref_time = self.search_ref(ref_search_space, resource_alloc)
-			update_config, update_time = self.search_update(update_search_space, resource_alloc)
+            generate_config, generate_time = self.search_generate(generate_search_space, resource_alloc)
+            ref_config, ref_time = self.search_ref(ref_search_space, resource_alloc)
+            update_config, update_time = self.search_update(update_search_space, resource_alloc)
 
-			if current_optimal_perf > (generate_time + ref_time + update_time):
-				current_optimal_perf = generate_time + ref_time + update_time
-				search_result['optimal_resource_alloc'] = self.resource_allocation_descrption(resource_alloc)
-				search_result['optimal_generate_config'] = generate_config
-				search_result['optimal_ref_config'] = ref_config
-				search_result['optimal_update_config'] = update_config
+            if current_optimal_perf > (generate_time + ref_time + update_time):
+                current_optimal_perf = generate_time + ref_time + update_time
+                search_result['optimal_resource_alloc'] = self.resource_allocation_descrption(resource_alloc)
+                search_result['optimal_generate_config'] = generate_config
+                search_result['optimal_ref_config'] = ref_config
+                search_result['optimal_update_config'] = update_config
 
-		logger.info(f"search_result: \n{json.dumps(search_result, indent=4)}")
+        logger.info(f"search_result: \n{json.dumps(search_result, indent=4)}")
 
 
 def get_search_method(rl_config, source_config) -> BaseSearch:

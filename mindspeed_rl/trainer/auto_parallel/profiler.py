@@ -57,7 +57,7 @@ class AutoProfiler:
         return cls.instances[worker]
 
     def set_save_path(self, save_path):
-        self.save_path =save_path
+        self.save_path = save_path
 
     def get_average(self, key, sub_key=None):
         tlist = self.context[key]
@@ -74,7 +74,7 @@ class AutoProfiler:
         return True
 
     def forward_pre_hook(self, module_name):
-        if not module_name in self.context.keys():
+        if module_name not in self.context.keys():
             self.context[module_name] = {
                 'forward_times': []
             }
