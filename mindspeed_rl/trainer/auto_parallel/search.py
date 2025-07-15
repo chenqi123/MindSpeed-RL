@@ -35,6 +35,7 @@ class BaseSearch(ABC):
     def build_search_space(self, class_name, world_size, task_type):
         search_space = class_name(self.config, world_size).build_search_space()
         result = []
+        current_task = ''
         for parallel_config in search_space:
             cost_model = CostModel(self.config, parallel_config, task_type, SystemConfig.model_profile_path)
             params, gradient, optimizer = cost_model.compute_static_memory()
@@ -44,13 +45,16 @@ class BaseSearch(ABC):
                         f"optimizer: {optimizer / SystemConfig.unit_gb:.2f}GB")
             
             if task_type == TaskType.GENERATION and params < self.generate_available_memory:
+                current_task = 'Generation'
                 result.append(parallel_config)
             if task_type == TaskType.REFERENCE and params < self.max_available_memory:
+                current_task = 'Reference'
                 result.append(parallel_config)
             if task_type == TaskType.UPDATE and (params + gradient + optimizer) < self.max_available_memory:
+                current_task = 'Update'
                 result.append(parallel_config)
         
-        logger.info(f"the length of search_space of {task_type.value} is {len(result)}")
+        logger.info(f"{current_task}_serach_space:")
         for config in result:
             logger.info(config)
 
@@ -486,7 +490,6 @@ class SeparateSearch(IntegratedSearch):
         search_result = {}
         current_optimal_perf = float('inf')
         for resource_alloc, search_space in search_space.items():
-            logger.info(f"Resouce_allocate: {self.resource_allocation_descrption(resource_alloc)}")
             generate_search_space = search_space[TaskType.GENERATION.value]
             ref_search_space = search_space[TaskType.REFERENCE.value]
             update_search_space = search_space[TaskType.UPDATE.value]

@@ -538,8 +538,6 @@ class CostModel(ABC):
             logger.error(f"not find {file_path}", flush=True)
             value = None
         except KeyError:
-            
-            logger.error("not find {} in {}".format(key, file_path))
             value = None
         return value
 
