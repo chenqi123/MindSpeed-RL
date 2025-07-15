@@ -50,7 +50,7 @@ class BaseSearch(ABC):
             if task_type == TaskType.UPDATE and (params + gradient + optimizer) < self.max_available_memory:
                 result.append(parallel_config)
         
-        logger.info("Search space of {}:".format(task_type.value))
+        logger.info(f"build_search_space result:")
         for config in result:
             logger.info(config)
         return result
