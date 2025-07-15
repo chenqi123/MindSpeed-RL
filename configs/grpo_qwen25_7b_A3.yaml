@@ -82,7 +82,7 @@ rl_config:
   num_cpus_for_local_task: 1.0
   use_tensorboard: true
   actor_resource:
-    num_npus: 16
+    num_npus: 8
 
 generate_config:
   trust_remote_code: true
