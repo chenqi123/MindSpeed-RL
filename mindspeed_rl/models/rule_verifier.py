@@ -1,6 +1,7 @@
 import re
 import gc
 import time
+import json
 import multiprocessing as mp
 from multiprocessing import Process, Queue
 from concurrent.futures import ProcessPoolExecutor, TimeoutError
@@ -105,7 +106,7 @@ def compute_verifier_score(batch, megatron_config, rl_config, tokenizer, ignore_
 
     logger.info("=" * 50)
 
-    scores, metrics = verifier(str_responses, extra_data, rl_config)
+    scores, metrics = verifier(str_question, str_responses, extra_data, rl_config)
 
     if rl_config.overlong_buffer_enable:
         overlong_buffer_len = rl_config.overlong_buffer
@@ -131,12 +132,14 @@ def compute_verifier_score(batch, megatron_config, rl_config, tokenizer, ignore_
     return scores, metrics
 
 
-def verifier(responses, data, config, **kwargs):
+def verifier(prompts, responses, data, config, **kwargs):
     """
     User-defined verifier scoring process.
 
     Parameters:
     ----------
+    prompts(List[`str`]):
+        Actor rollout prompts.
     responses(List[`str`]):
         Actor rollout answers.
     labels(List[`str`]):
@@ -166,14 +169,32 @@ def verifier(responses, data, config, **kwargs):
     verifier_function = config.verifier_function
     verifier_weight = config.verifier_weight
 
+    dump_json_list = []
+    if config.dump_rollout:
+        for data_idx, (response, label) in enumerate(zip(responses, labels)):
+            dump_json_list.append({
+                "prompt": prompts[data_idx // config.n_samples_per_prompt],
+                "response": response,
+                "label": label
+            })
+
     for idx, fun_verifier in enumerate(verifier_function):
         if fun_verifier not in rule_verifier_function:
             continue
         scores = rule_verifier_function[fun_verifier](sequences=responses, answers=labels)
 
+        if config.dump_rollout:
+            for data_idx, score in enumerate(scores):
+                dump_json_list[data_idx][fun_verifier] = score
         metrics[f'grpo/{fun_verifier}_rewards/mean'] = scores
         rewards = [all_score + tmp_score * verifier_weight[idx]
                   for all_score, tmp_score in zip(rewards, scores)]
+
+    if config.dump_rollout:
+        with open("mindspeed-rl-rollout.log", "a", encoding="utf-8") as f:
+            for json_obj in dump_json_list:
+                f.write(json.dumps(json_obj, ensure_ascii=False) + "\n")
+
     logger.info(f"compute_verifier_score: verifier end")
     return rewards, metrics
 

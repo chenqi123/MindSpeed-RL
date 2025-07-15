@@ -55,6 +55,7 @@ class RLConfig(BaseConfig):
 
     is_multimodal: Whether base model is a multimodal model or not (default: False)
     use_dp_batch_balance: Whether to use dynamic batch size balancing across data parallel ranks (default: False)
+    dump_rollout: dump rollout data to local file (default: False)
     # Default values can still be defined if no config is provided
     use_remove_padding: Whether to use packed sequences for forward (default: False)
     '''
@@ -154,7 +155,9 @@ class RLConfig(BaseConfig):
             for key, _ in config_dict["actor_resource"].items():
                 if key not in self.actor_resource:
                     raise ValueError(f"The key: {key} is missing, causing the setup to fail. Please check."
-                            f" If necessary, register it in the config file.")  
+                            f" If necessary, register it in the config file.")
+
+        self.dump_rollout = False
 
         self.update(config_dict)
         self.mini_batch_size = config_dict.get('mini_batch_size', 1) * self.n_samples_per_prompt
