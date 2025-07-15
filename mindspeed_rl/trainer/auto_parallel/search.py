@@ -4,7 +4,7 @@ import re
 import copy
 import json
 from pathlib import Path
-from typing import List, Dict, Tuple
+from typing import List, Dict
 from abc import ABC, abstractmethod
 
 import numpy as np

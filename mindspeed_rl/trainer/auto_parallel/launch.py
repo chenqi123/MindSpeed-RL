@@ -69,7 +69,6 @@ class Launch:
         cmd = [
             "ray", "start", "--head", 
             "--port={}".format(SystemConfig.master_port + 1),
-            "--dashboard-host=0.0.0.0",
             "--dashboard-port={}".format(SystemConfig.master_port + 2),
             "--node-ip-address={}".format(SystemConfig.current_addr),
             "--resources={}".format(json.dumps(resources))

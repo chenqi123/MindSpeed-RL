@@ -142,7 +142,7 @@ class PipelineCostModel:
 
         return forward_time_each_chunk, backward_time_each_chunk
 
-    def _get_prev_task_time(pre_task_info):
+    def _get_prev_task_time(self, pre_task_info):
         """# 获取当前任务的上一个任务以及依赖的前序任务的结束时间"""
         task_start_time, task_list, pp_stage_id, task_idx, chunk_stage_map, comp_order, model_chunk_times, comm_time_matrix = pre_task_info
         current_task = task_list[pp_stage_id][task_idx]
@@ -443,7 +443,10 @@ class PipelineCostModel:
                 stage_chunk_id = [index for index, element in enumerate(comp_placement) if (element % num_stages) == s]
                 fwds = all_jobs_array[stage_chunk_id[0:vpp]]
                 fwd_list = np.concatenate(
-                    [fwds[:, index : index + num_stages].flatten() for index in range(0, np.size(all_jobs_array, 1), num_stages)]
+                    [
+                        fwds[: , index: index + num_stages].flatten()
+                        for index in range(0, np.size(all_jobs_array, 1), num_stages)
+                    ]
                 )
                 stage_job_list.append(fwd_list.tolist())
             return stage_job_list
