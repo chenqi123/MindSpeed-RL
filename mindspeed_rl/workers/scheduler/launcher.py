@@ -348,3 +348,24 @@ class RayActorGroup:
 
     def get_consumed_train_samples(self):
         return ray.get(self.actor_handlers[0].get_consumed_train_samples.remote())
+    
+    def get_module_params(self):
+        module_info = {}
+        for actor in self.actor_handlers:
+            temp_info = ray.get(actor.get_modules_params.remote())
+            for key, value in temp_info.items():
+                if not key in module_info.keys():
+                    module_info[key] = {}
+                if isinstance(value, dict):
+                    for k, v in value.items():
+                        module_info[key][k] = v
+        return module_info
+
+    def get_profile_info(self, worker_name):
+        running_info = {}
+        for actor in self.actor_handlers:
+            info = ray.get(actor.get_profile_info.remote(worker_name))
+            for key, value in info.items():
+                if key not in running_info.keys():
+                    running_info[key] = value
+        return running_info

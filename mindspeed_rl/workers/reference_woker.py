@@ -99,8 +99,8 @@ class ReferenceWorkerBase(BaseWorker):
 
     @mstx_timer_decorator
     def compute_ref_log_prob(self):
-        from mindspeed_rl.trainer.auto_parallel.profiler import AutoProfiler
-        if getattr(self.rl_config.auto_parallel, 'ref_profile_path'):
+        if self.rl_config.auto_parallel and hasattr(self.rl_config.auto_parallel, 'ref_profiler_path'):
+            from mindspeed_rl.trainer.auto_parallel.profiler import AutoProfiler
             AutoProfiler.set_current_profiling_worker('Reference')
 
         experience_consumer_stage = 'ref_log_prob'

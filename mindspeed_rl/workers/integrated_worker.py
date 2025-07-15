@@ -113,7 +113,7 @@ class IntegratedWorker(ActorHybridWorkerBase, ReferenceWorkerBase, RewardWorkerB
         )
         MsProbe.config_init(self.msprobe_config)
 
-        if getattr(self.rl_config.auto_parallel, 'ref_profile_path'):
+        if self.rl_config.auto_parallel and hasattr(self.rl_config.auto_parallel, 'ref_profile_path'):
             from mindspeed_rl.trainer.auto_parallel.profiler import AutoProfiler
             AutoProfiler.register_hook(
                 self.rl_config, self.ref_model, 'Reference', self.rl_config.auto_parallel.ref_profile_path

@@ -39,7 +39,7 @@ class BaseSearch(ABC):
         for parallel_config in search_space:
             cost_model = CostModel(self.config, parallel_config, task_type, SystemConfig.model_profile_path)
             params, gradient, optimizer = cost_model.compute_static_memory()
-            logger.info(f"build_search_space config: {parallel_config}\n"
+            logger.debug(f"build_search_space config: {parallel_config}\n"
                         f"params: {params / SystemConfig.unit_gb:.2f}GB\n"
                         f"gradient: {gradient / SystemConfig.unit_gb:.2f}GB\n"
                         f"optimizer: {optimizer / SystemConfig.unit_gb:.2f}GB")
@@ -388,7 +388,7 @@ class SeparateSearch(IntegratedSearch):
 
 		oom_configs = set()
 		for config in search_space:
-			print(f"modeling reference config: {config}", flush=True)
+			logger.info(f"modeling reference config: {config}")
 			sliced_config = config.slice_dims(self.world_size, with_mbs=True, with_dp=True)
 			if sliced_config in oom_configs:
 				model_result.update(config, np.inf, np.inf)
@@ -436,7 +436,7 @@ class SeparateSearch(IntegratedSearch):
 
 		oom_configs = set()
 		for config in search_space:
-			print(f"modeling update config: {config}", flush=True)
+			logger.info(f"modeling update config: {config}")
 			sliced_config = config.slice_dims(self.world_size, with_mbs=True, with_dp=True)
 			if sliced_config in oom_configs:
 				model_result.update(config, np.inf, np.inf)
@@ -487,7 +487,7 @@ class SeparateSearch(IntegratedSearch):
 		search_result = {}
 		current_optimal_perf = float('inf')
 		for resource_alloc, search_space in search_space.items():
-			print(f"Resouce_allocate: {self.resource_allocation_descrption(resource_alloc)}", flush=True)
+			logger.info(f"Resouce_allocate: {self.resource_allocation_descrption(resource_alloc)}")
 			generate_search_space = search_space[TaskType.GENERATION.value]
 			ref_search_space = search_space[TaskType.REFERENCE.value]
 			update_search_space = search_space[TaskType.UPDATE.value]
@@ -503,7 +503,7 @@ class SeparateSearch(IntegratedSearch):
 				search_result['optimal_ref_config'] = ref_config
 				search_result['optimal_update_config'] = update_config
 
-		print(f"search_result: \n{json.dumps(search_result, indent=4)}")
+		logger.info(f"search_result: \n{json.dumps(search_result, indent=4)}")
 
 
 def get_search_method(rl_config, source_config) -> BaseSearch:

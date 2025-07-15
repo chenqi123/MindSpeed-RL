@@ -23,10 +23,10 @@ def generate_sequences_decorator(actor_worker: RayActorGroup, transfer_dock: GRP
             prof_data = {
                 'rollout_time': end_time - start_time
             }
-            if getattr(actor_worker.rl_config.auto_parallel, 'gen_profile_path'):
+            if hasattr(actor_worker.rl_config.auto_parallel, 'gen_profile_path'):
                 with open(actor_worker.rl_config.auto_parallel.gen_profile_path, 'w') as file:
                     json.dump(prof_data, file)
-            if getattr(actor_worker.rl_config.auto_parallel, 'serialize_transfer_dock') == True:
+            if hasattr(actor_worker.rl_config.auto_parallel, 'serialize_transfer_dock') == True:
                 experience_buffer = ray.get(transfer_dock.get_transfer_dock_data.remote())
                 torch.save(experience_buffer, save_path)
         else:
@@ -44,6 +44,7 @@ def generate_sequences_decorator(actor_worker: RayActorGroup, transfer_dock: GRP
 
 
 def compute_advantage_decorator(compute_advantage):
+    @wraps(compute_advantage)
     def wrapper(*args, **kwargs):
         compute_advantage(blocking=True, guarantee_order=kwargs['guarantee_order'])
     return wrapper

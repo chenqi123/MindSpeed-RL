@@ -503,11 +503,9 @@ class CostModel(ABC):
         self.profile_path = profile_path
         self.unit_gb = 1024 ** 3
 
-    @abstractmethod
     def get_memory(self):
         raise RuntimeError("Should be implemented by subclass")
 
-    @abstractmethod
     def get_time(self, prof_files: list):
         raise RuntimeError("Should be implemented by subclass")
     
