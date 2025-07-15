@@ -46,7 +46,8 @@ class RuleReward(object):
                     experience_consumer_stage,
                     experience_columns,
                     experience_count,
-                    indexes=sorted_indexes.pop(0) if self.rl_config.guarantee_order else None
+                    indexes=sorted_indexes.pop(0) if self.rl_config.guarantee_order else None,
+                    get_n_samples=self.rl_config.partial_rollout_max_split > 1
                 )
             )  # cpu数据
             batch_data = remove_padding_tensor_dict_to_dict(batch_data)

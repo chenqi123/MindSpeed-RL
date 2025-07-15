@@ -44,65 +44,69 @@ class RayGRPOTrainer(RayBaseTrainer):
         num_cpus_for_local_task: int = 1 Number of CPUs for local ray task.
         **kwargs: Additional parameters for base class argument passing.
     """
-
-    def __init__(
-            self,
-            actor_worker: RayActorGroup,
-            ref_worker: RayActorGroup,
-            reward_list: List[Union[RayActorGroup, RuleReward]],
-            train_iters: int = 1,
-            save_interval: int = 1,
-            kl_ctrl_type: str = 'fixed',
-            adv_estimator: str = "group_norm",
-            kl_horizon: int = 1000,
-            kl_target: float = 100.0,
-            init_kl_coef: float = 0.01,
-            global_batch_size: int = 1,
-            micro_batch_size: int = 1,
-            n_samples_per_prompt: int = 1,
-            tokenizer: BaseTokenizer = None,
-            dataset_additional_keys: List[str] = None,
-            blocking: bool = False,
-            guarantee_order: bool = False,
-            num_cpus_for_local_task: int = 1,
-            **kwargs
-    ):
-        super().__init__(
-            actor_worker,
-            ref_worker,
-            reward_list,
-            train_iters=train_iters,
-            save_interval=save_interval,
-            kl_ctrl_type=kl_ctrl_type,
-            kl_horizon=kl_horizon,
-            kl_target=kl_target,
-            adv_estimator=adv_estimator,
-            init_kl_coef=init_kl_coef,
-            global_batch_size=global_batch_size,
-            micro_batch_size=micro_batch_size,
-            n_samples_per_prompt=n_samples_per_prompt,
-            tokenizer=tokenizer,
-            dataset_additional_keys=dataset_additional_keys,
-            blocking=blocking,
-            guarantee_order=guarantee_order,
-            num_cpus_for_local_task=num_cpus_for_local_task,
-            **kwargs
-        )
+    def __init__(self,
+                 actor_worker: RayActorGroup,
+                 ref_worker: RayActorGroup,
+                 reward_list: List[Union[RayActorGroup, RuleReward]],
+                 train_iters: int = 1,
+                 save_interval: int = 1,
+                 kl_ctrl_type: str = 'fixed',
+                 adv_estimator: str = "group_norm",
+                 kl_horizon: int = 1000,
+                 kl_target: float = 100.0,
+                 init_kl_coef: float = 0.01,
+                 global_batch_size: int = 1,
+                 micro_batch_size: int = 1,
+                 n_samples_per_prompt: int = 1,
+                 tokenizer: BaseTokenizer = None,
+                 dataset_additional_keys: List[str] = None,
+                 blocking: bool = False,
+                 guarantee_order: bool = False,
+                 num_cpus_for_local_task: int = 1,
+                 partial_rollout_max_split: int = 1,
+                 **kwargs):
+        super().__init__(actor_worker,
+                         ref_worker,
+                         reward_list,
+                         train_iters=train_iters,
+                         save_interval=save_interval,
+                         kl_ctrl_type=kl_ctrl_type,
+                         kl_horizon=kl_horizon,
+                         kl_target=kl_target,
+                         adv_estimator=adv_estimator,
+                         init_kl_coef=init_kl_coef,
+                         global_batch_size=global_batch_size,
+                         micro_batch_size=micro_batch_size,
+                         n_samples_per_prompt=n_samples_per_prompt,
+                         tokenizer=tokenizer,
+                         dataset_additional_keys=dataset_additional_keys,
+                         blocking=blocking,
+                         guarantee_order=guarantee_order,
+                         num_cpus_for_local_task=num_cpus_for_local_task,
+                         partial_rollout_max_split=partial_rollout_max_split,
+                         **kwargs)
 
         self.transfer_dock = None
         self.mm_transfer_dock = None
+        self.enable_partial_rollout = self.partial_rollout_max_split > 1
         self.metrics = Metric()
+        if self.enable_partial_rollout:
+            self.td_max_len = self.global_batch_size * 2
+        else:
+            self.td_max_len = self.global_batch_size
         self.transfer_dock_init()
         self.kwargs = kwargs
         self.set_actor_log_prob_skip_flag()
 
     def transfer_dock_init(self):
         self.transfer_dock = GRPOTransferDock.remote(
-            self.global_batch_size,
+            self.td_max_len,  # max sample num
             self.n_samples_per_prompt,
+            self.partial_rollout_max_split,
+            self.global_batch_size,  # GBS_train
             self.metrics,
-            addition_columns=self.dataset_additional_keys
-        )
+            addition_columns=self.dataset_additional_keys)
+
         if is_multimodal():
             self.mm_transfer_dock = MMGRPOTransferDock.remote(self.global_batch_size, self.n_samples_per_prompt)
 
@@ -134,21 +138,32 @@ class RayGRPOTrainer(RayBaseTrainer):
         if self.blocking:
             logger.info('sync start grpo training at iteration: {}/{} ...'.format(iteration, self.train_iters))
         else:
-            logger.info('async start grpo training at iteration: {}/{} ...'.format(iteration, self.train_iters))
+            logger.info('async start grpo training at iteration: {}/{} ...'.format( iteration, self.train_iters))
+        if self.enable_partial_rollout:
+            first_batch = next(data_iters)
+            batch, indexes = put_prompts_experience(first_batch, self.n_samples_per_prompt,
+                                                    self.dataset_additional_keys)
+            ray.get(self.transfer_dock.put_experience.remote(data_dict=batch, indexes=indexes, is_prompt=True))
+            logger.info(f'training start, put first batch')
 
         while iteration < self.train_iters:
-            ray.get(self.transfer_dock.clear.remote())
-
-            batch = next(data_iters)
-            batch, indexes = put_prompts_experience(batch, self.n_samples_per_prompt, self.dataset_additional_keys)
-            ray.get(self.transfer_dock.put_experience.remote(data_dict=batch, indexes=indexes))
-
-            if is_multimodal():
-                ray.get(self.mm_transfer_dock.clear.remote())
-                ray.get(self.mm_transfer_dock.put_experience.remote(batch, indexes=[i for i in range(len(batch['prompts']) * self.n_samples_per_prompt)]))
-
+            last_iter = iteration == self.train_iters - 1
             with Timer(name='iteration', logger=None) as all_timer:
-                # generate sequences
+                batch = next(data_iters)
+                if self.enable_partial_rollout:
+                    if not last_iter:  # and batch is not None: # None?
+                        batch, indexes = put_prompts_experience(batch, self.n_samples_per_prompt,
+                                                                self.dataset_additional_keys,
+                                                                add_another_batch=True)
+                        ray.get(self.transfer_dock.put_experience.remote(data_dict=batch, indexes=indexes, is_prompt=True))
+                else:
+                    batch, indexes = put_prompts_experience(batch, self.n_samples_per_prompt,
+                                                            self.dataset_additional_keys)
+                    ray.get(self.transfer_dock.put_experience.remote(data_dict=batch, indexes=indexes, is_prompt=True))
+                if is_multimodal():
+                    ray.get(self.mm_transfer_dock.clear.remote())
+                    ray.get(self.mm_transfer_dock.put_experience.remote(batch, indexes=[i for i in range(len(batch['prompts']) * self.n_samples_per_prompt)]))
+
                 self.actor_worker.generate_sequences(blocking=self.blocking)
 
                 # compute rm scores.
@@ -203,6 +218,7 @@ class RayGRPOTrainer(RayBaseTrainer):
             metrics.update("vllm_tps", vllm_tps)
             iteration += 1
             logger.info(metrics.metric, iteration, self.train_iters)
+            ray.get(self.transfer_dock.clear.remote())
             if self.tensorboard is not None:
                 for k, v in metrics.metric.items():
                     self.tensorboard.add_scalar(f"train/{k}", v, iteration)

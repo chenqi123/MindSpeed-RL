@@ -117,10 +117,14 @@ class TransferDock(ABC):
                 f"Put experience index {max(indexes)} exceeds the Transfer Dock range {self.max_len}."
             )
 
+        if len(indexes) != len(experience[0]):
+            raise ValueError('TD input index len does not match experience len.')
+
         for column_idx, single_column in enumerate(experience_columns):
-            for i, index in enumerate(indexes):
-                self.experience_data[single_column][index] = experience[column_idx][i]
-                self.experience_data_status[single_column][index] = 1
+            for i, idx in enumerate(indexes):
+                if idx >= 0:
+                    self.experience_data[single_column][idx] = experience[column_idx][i]
+                    self.experience_data_status[single_column][idx] = 1
 
     def _get(self, experience_columns: List[str], indexes: List[int]):
         """Get data based on row and column numbers.
@@ -252,14 +256,16 @@ class GRPOTransferDock(TransferDock):
     """
 
     def __init__(
-        self,
-        prompts_num: int,
-        n_samples_per_prompt: int,
-        metrics=None,
-        addition_columns: Union[List[str], None] = None,
-        addition_consumers: Union[List[str], None] = None,
-        timeout: Union[int, None] = None,
-        timeout_interval: Union[int, None] = None,
+            self,
+            prompts_num: int,
+            n_samples_per_prompt: int,
+            max_age: int,
+            GBS_train: int = 0,
+            metrics=None,
+            addition_columns: Union[List[str], None] = None,
+            addition_consumers: Union[List[str], None] = None,
+            timeout: Union[int, None] = None,
+            timeout_interval: Union[int, None] = None,
     ) -> None:
         """GRPOTransferDock initialize.
 
@@ -331,6 +337,20 @@ class GRPOTransferDock(TransferDock):
             key: threading.Lock()
             for key in self.experience_consumers
         }
+
+        if prompts_num < GBS_train:
+            raise ValueError("GBS for update must be smaller than or equal to the sample numbers in TD.")
+
+        ##### TODO 新增状态变量 rollout_completed 和 age #####
+        self.max_age = max_age
+        self.GBS_train = GBS_train
+        self.rollout_completed = torch.zeros(self.max_len, dtype=torch.int32)  # 标志当前样本是否完成rollout：eod || max_tokens
+        self.age = torch.zeros(self.max_len, dtype=torch.int32)  # 落后当前actor参数的训练步数，是否需要按age排序？age的更新需要在TD逐出和重排序的时候做
+        self.enable_partial_rollout = self.max_age > 1  # max_age = 1 是续推0次，因为rollout_completed的判断是在TD外面做的
+        if self.enable_partial_rollout:
+            self.stop_partial_rollout_signal = False
+            self.global_ready_mask = torch.zeros(self.max_len, dtype=torch.int32)
+
         self.metrics = metrics
         self.prefetch_request_index_lock = threading.Lock()
         self.cur_index = 0
@@ -365,6 +385,7 @@ class GRPOTransferDock(TransferDock):
         consumer: str,
         experience_columns: List[str],
         experience_count: int = None,
+        dp_size: int = 1,
         indexes: List[int] = None,
         get_n_samples: bool = True,
         use_batch_seqlen_balance: bool = False
@@ -392,8 +413,17 @@ class GRPOTransferDock(TransferDock):
 
         for experience_column in experience_columns:
             if experience_column not in self.experience_columns:
+                if experience_column != 'age':
+                    raise ValueError(
+                        f"get experience ERROR: {experience_column} not in TD experience_column {self.experience_columns}"
+                    )
+                elif consumer=='actor_rollout' and self.enable_partial_rollout:
+                    experience_columns.remove('age')
+
+        if consumer == "actor_rollout" and self.enable_partial_rollout:
+            if get_n_samples:
                 raise ValueError(
-                    f"get experience ERROR: {experience_column} not in TD experience_column {self.experience_columns}"
+                    "get_n_samples not supported for rollout when actor_rollout enables partial_rollout"
                 )
 
         if indexes is None:
@@ -430,6 +460,24 @@ class GRPOTransferDock(TransferDock):
             self.experience_consumer_status[consumer][indexes] = 1
             experience = self._get(experience_columns, indexes)
 
+        ##### TODO 需要额外更新状态的逻辑 #####
+        if consumer == "actor_rollout" and self.enable_partial_rollout:
+            experience_columns.append('age')
+            age_list = [torch.tensor([i]) for i in self.age[indexes]]
+            experience.append(age_list)
+            ## 状态量都在取sample的时候就刷新吧
+            self.experience_data_status["responses"][indexes] = 0
+            self.experience_data_status["response_length"][indexes] = 0
+            sample_num = len(indexes)
+            if sample_num < experience_count and sample_num > 0:
+                min_dp_size_multiple = ((sample_num + dp_size - 1) // dp_size) * dp_size
+                indexes_extend = indexes + [-2] * (min_dp_size_multiple - sample_num)
+                # TODO TD 里面put的index需要筛选不为-2的部分放入
+                for col, single_exp in enumerate(experience):
+                    for _, _ in enumerate(indexes_extend[sample_num:]):
+                        experience[col].append(experience[col][sample_num - 1])  # 重复最后一条样本
+                indexes = indexes_extend
+
         experience_batch = {}
         for i, experience_column in enumerate(experience_columns):
             experience_batch[experience_column] = experience[i]
@@ -440,6 +488,7 @@ class GRPOTransferDock(TransferDock):
         self,
         data_dict: Dict[str, Union[Tensor, List[Tensor]]],
         indexes: List[int] = None,
+        is_prompt = False,
     ):
         """Put data into specified columns and rows.
 
@@ -456,9 +505,41 @@ class GRPOTransferDock(TransferDock):
                 "put experience into TD without indexes, indexes must be provided"
             )
         data_dict = remove_padding_tensor_dict_to_dict(data_dict)
+
+        if self.enable_partial_rollout and self.GBS_train == 0:
+            raise ValueError("GBS for update must be provided when enabling partial rollout")
+
+        if self.enable_partial_rollout and 'responses' in data_dict.keys():
+            if 'rollout_completed' not in data_dict.keys():
+                raise ValueError(
+                    "partial rollout enabled, when putting responses, rollout_completed status must be provided in data dict"
+                )
+
         experience_columns, experience = trans_input_to_experience(data_dict)
 
+        if "responses" in experience_columns: # and consumer=='actor_rollout':  # 确定是rollout阶段
+            if self.enable_partial_rollout:  # 确定partial rollout功能开启
+                rollout_completed_col_id = experience_columns.index('rollout_completed')
+                rollout_completed_column = experience.pop(rollout_completed_col_id)
+                experience_columns.pop(rollout_completed_col_id)
+                for i, idx in enumerate(indexes):
+                    if idx >= 0:
+                        if rollout_completed_column[i][0] == 1:
+                            self.rollout_completed[idx] = 1
+
         self._put(experience_columns, experience, indexes)
+        # _get之后会刷新角色消费状态，所以需要再更新一下
+        # partial put的时候，只put input_ids, responses, response_length更新数据状态，而prompt的数据状态已经在上一次get的时候被设置成了1
+        if ("responses" in experience_columns) and self.enable_partial_rollout:
+            self.experience_consumer_status['actor_rollout'][indexes] = copy.deepcopy(self.rollout_completed[indexes])
+        # 如果是partial rollout的情况，当put进prompt以后，response也应该就位
+        if self.enable_partial_rollout and is_prompt:
+            self.experience_data_status['responses'][indexes] = 1
+            self.experience_data_status['response_length'][indexes] = 1
+            ##### TODO TODO TODO
+            for i in indexes:
+                self.experience_data['responses'][i] = torch.tensor([-1], dtype=torch.int32)
+                self.experience_data['response_length'][i] = torch.tensor([0], dtype=torch.int32)
 
     def _sample_ready_index(
         self,
@@ -486,15 +567,26 @@ class GRPOTransferDock(TransferDock):
                     [self.experience_data_status[single_column] == 1 for single_column in experience_columns]
                 ), dim=0,
             )
-            usable_indexes = (not_consumed_indexes & data_ready_indexes).nonzero(as_tuple=True)[0]
+
+            if self.enable_partial_rollout and consumer!='actor_rollout':
+                update_ready_indexes = self.global_ready_mask == 1
+                usable_indexes = (not_consumed_indexes & data_ready_indexes & update_ready_indexes).nonzero(as_tuple=True)[0]
+            else:
+                usable_indexes = (not_consumed_indexes & data_ready_indexes).nonzero(as_tuple=True)[0]
 
             if len(usable_indexes) < experience_count:
-                return None
+                if self.enable_partial_rollout and consumer == 'actor_rollout' and len(usable_indexes) > 0:
+                    experience_count = len(usable_indexes)
+                else:
+                    return None
 
             if experience_count <= 0:
                 return None
 
-            if consumer in self.batch_seqlen_balance_mapper and use_batch_seqlen_balance and len(
+            if self.enable_partial_rollout and consumer == 'actor_rollout':
+                sampled_indexes = [int(i) for i in usable_indexes[:experience_count]]
+
+            elif consumer in self.batch_seqlen_balance_mapper and use_batch_seqlen_balance and len(
                     usable_indexes) % experience_count == 0:
                 sampled_indexes = self.batch_seqlen_balance_sampler(
                     consumer, usable_indexes, experience_count, get_n_samples=False
@@ -558,12 +650,19 @@ class GRPOTransferDock(TransferDock):
                 dim=0,
             )
 
-            usable_indexes = (not_consumed_indexes & data_ready_indexes).nonzero(as_tuple=True)[0]
+            if not self.enable_partial_rollout:
+                usable_indexes = (not_consumed_indexes & data_ready_indexes).nonzero(as_tuple=True)[0]
+            elif self.enable_partial_rollout: ### 不可能是rollout
+                group_states = self.global_ready_mask.view(self.prompts_num, self.n_samples_per_prompt)
+                update_ready_group_indexes = group_states.sum(dim=1) == self.n_samples_per_prompt
+                usable_indexes = (not_consumed_indexes & data_ready_indexes & update_ready_group_indexes).nonzero(as_tuple=True)[0]
 
             if len(usable_indexes) < experience_count_n_samples:
                 return None
 
-            if consumer in self.batch_seqlen_balance_mapper and use_batch_seqlen_balance and len(
+            if self.enable_partial_rollout:  # and consumer != 'actor_rollout':
+                sampled_indexes_n_sample = [int(i) for i in usable_indexes[:experience_count_n_samples]]
+            elif consumer in self.batch_seqlen_balance_mapper and use_batch_seqlen_balance and len(
                     usable_indexes) % experience_count_n_samples == 0:
                 sampled_indexes_n_sample = self.batch_seqlen_balance_sampler(
                     consumer, usable_indexes, experience_count_n_samples, get_n_samples=True
@@ -608,7 +707,120 @@ class GRPOTransferDock(TransferDock):
         Returns: True or False.
 
         """
-        return self.experience_consumer_status[consumer].sum() == self.max_len
+        ##### TODO 针对partial rollout开启的训练，需要至少GBS个n_samples连续的prompt被消费完：rollout_completed==True & consumed status==1才能进入下一个任务#####
+        if self.enable_partial_rollout:
+            if self.GBS_train == 0:
+                raise ValueError("GBS for update must be provided when enabling partial rollout")
+            if consumer == 'actor_rollout':
+                all_consumed_group_num, global_ready_mask, _ = self.find_all_consumed_n_samples_groups(consumer='actor_rollout')
+                self.stop_partial_rollout_signal = all_consumed_group_num >= self.GBS_train
+                self.global_ready_mask = global_ready_mask
+                return all_consumed_group_num >= self.GBS_train
+            else:
+                # 如果消费者是ref_log_prob等, 可以用更简单的判断
+                return self.experience_consumer_status[consumer].sum() == self.GBS_train * self.n_samples_per_prompt
+        else:
+            return self.experience_consumer_status[consumer].sum() == self.max_len
+
+    ##### TODO 筛选所有连续n_samples个样本（无重叠），判断其是否已经被rollout消费，如果已经被消费，计数并记录index #####
+    def find_all_consumed_n_samples_groups(self, consumer: str):
+        if consumer != 'actor_rollout':
+            raise ValueError(f"Consumer {consumer} is not supported for partial rollout stop signal.")
+
+        num_groups = self.max_len // self.n_samples_per_prompt # 即self.prompts_num
+        # 既要满足消费状态为被消费，也要满足rollout状态为已完成。但是这俩其实是一个东西了，不乘也可以。
+        all_consumed_status = self.rollout_completed # self.rollout_completed * self.experience_consumer_status[consumer]
+        # logger.debug(f'{all_consumed_status=}')
+        # reshape，形状变为unique_prompt_len, n_samples
+        group_states = all_consumed_status[:num_groups * self.n_samples_per_prompt].view(num_groups,
+                                                                                         self.n_samples_per_prompt)
+        all_consumed_groups_mask = (group_states == 1).all(dim=1)
+        global_mask = torch.zeros(self.max_len, dtype=torch.int32)
+
+        all_consumed_group_start_indices = []
+
+        for group_idx in range(num_groups):
+            start_idx = group_idx * self.n_samples_per_prompt
+            end_idx = (group_idx + 1) * self.n_samples_per_prompt
+
+            if all_consumed_groups_mask[group_idx]:
+                all_consumed_group_start_indices.append(start_idx)
+                global_mask[start_idx:end_idx] = 1
+
+        all_consumed_group_count = len(all_consumed_group_start_indices)
+        return all_consumed_group_count, global_mask, all_consumed_group_start_indices # all_consumed_indices
+
+
+    def get_update_ready(self, require_max_age_all_finished=True):
+        all_consumed_group_num, global_ready_mask, _ = self.find_all_consumed_n_samples_groups(consumer='actor_rollout')
+        print(f"@@@@@@@@@@@@@@@all_consumed_group_num: {all_consumed_group_num}")
+        self.stop_partial_rollout_signal = all_consumed_group_num >= self.GBS_train
+        self.global_ready_mask = global_ready_mask
+
+        ### TODO new modification
+        if require_max_age_all_finished:
+            max_age_index = (self.age == self.max_age-1).nonzero(as_tuple=True)[0]
+            self.max_age_all_finished = self.rollout_completed[max_age_index].sum().item() ==len(max_age_index)
+            return (self.stop_partial_rollout_signal and self.max_age_all_finished)
+        else:
+            return self.stop_partial_rollout_signal
+
+    # def get_max_age_min_length(self):
+    #     max_age_index = (self.age == self.max_age-1).nonzero(as_tuple=True)[0]
+    #     max_age_response_length = [self.experience_data['response_length'][i][0].item() for i in max_age_index]
+    #     if len(max_age_response_length)>0:
+    #         max_age_min_response = min(max_age_response_length)
+    #     else:
+    #         max_age_min_response = 0
+    #     return max_age_min_response
+
+    ##### TODO sort data and status by group ages #####
+    def sort_every_n_samples_by_age(self):
+        logger.debug('enters TD sort')
+        group_indices = torch.arange(0, self.max_len,
+                                     self.n_samples_per_prompt)  # n=8, this should be [0, 8, 16]
+        group_ages = []
+        for i in group_indices:
+            group_ages.append(self.age[i:i + self.n_samples_per_prompt].max())
+            self.age[i:i + self.n_samples_per_prompt] = group_ages[-1]
+
+        # 按照age对group排序
+        sorted_group_idx = sorted(range(len(group_ages)), key=group_ages.__getitem__, reverse=True)
+        logger.debug(f'{group_ages=}, {sorted_group_idx=}')
+
+        # 构建全局index的映射
+        global_indices = []
+        for group_idx in sorted_group_idx:
+            start_idx = group_idx * self.n_samples_per_prompt
+            end_idx = start_idx + self.n_samples_per_prompt
+            group_range = torch.arange(start_idx, end_idx)
+            global_indices.append(group_range)
+
+        # 拼接所有index
+        global_indices = torch.cat(global_indices)
+
+        # 对experience进行重排序 dict of list of tensors
+        new_experience_data = {}
+        logger.debug(f'{self.experience_data=}')
+        for key, col_list in self.experience_data.items():
+            new_col_list = [col_list[i] for i in global_indices]
+            new_experience_data[key] = new_col_list
+        self.experience_data = new_experience_data
+
+        # 对status dicts进行重排序
+        new_experience_data_status = {}
+        new_experience_consumer_status = {}
+
+        for key, value in self.experience_data_status.items():
+            new_experience_data_status[key] = value[global_indices]
+        for key, value in self.experience_consumer_status.items():
+            new_experience_consumer_status[key] = value[global_indices]
+        self.experience_data_status = new_experience_data_status
+        self.experience_consumer_status = new_experience_consumer_status
+
+        # 对age, rollout_completed进行重排序
+        self.age = self.age[global_indices]
+        self.rollout_completed = self.rollout_completed[global_indices]
 
     def clear(self):
         """Reset consumer status.Clear data and data status in GRPOTransferDock.
@@ -616,13 +828,33 @@ class GRPOTransferDock(TransferDock):
         Returns: None
 
         """
-        self.experience_consumer_status = {
-            key: torch.zeros(self.max_len, dtype=torch.int32)
-            for key in self.experience_consumers
-        }
-        self.metrics.reset()
-        self._clear_experience_data_and_status()
+
+        if self.enable_partial_rollout:
+            ##### TODO 逐出已经被所有的消费者都消费过的样本，也就是说把这些样本对应位置的数据状态和消费状态位都重置, 并且TD中剩余样本的age都要+1 #####
+            all_consumed_indexes = (self.experience_consumer_status["actor_train"] == 1).nonzero(as_tuple=True)[0]
+            # 第一轮不需要sort和clear
+            if all_consumed_indexes.numel() > 0:
+                for key in self.experience_consumer_status:
+                    self.experience_consumer_status[key][all_consumed_indexes] = 0
+                self._clear_experience_data_and_status(indexes=all_consumed_indexes)
+
+                # TODO 如果有prompt一次都没被推过，不应该age+1，如果有至少一条response被推过，哪怕其他response数据都没就位，仍需整组age+1
+                self.age = self.age + (self.experience_data_status['input_ids'] == 1).to(torch.int32)
+                self.age[all_consumed_indexes] = 0
+                self.global_ready_mask[all_consumed_indexes] = 0
+                self.rollout_completed[all_consumed_indexes] = 0
+
+                ##### TODO 按照age, 给连续的N个样本重新排序, 后续的新prompt进来会被放在最后（age=0） #####
+                self.sort_every_n_samples_by_age()
+            self.stop_partial_rollout_signal = False
+        else:
+            self.experience_consumer_status = {
+                key: torch.zeros(self.max_len, dtype=torch.int32)
+                for key in self.experience_consumers
+            }
+            self._clear_experience_data_and_status()
         self.cur_index = 0
+        self.metrics.reset()
 
     def get_consumer_status(self):
         """Get consumer status.
@@ -741,7 +973,7 @@ def pad_experience(
         raise ValueError("ERROR: when pad, get an empty experience_batch")
     else:
         for experience_column, experience in experience_batch.items():
-            if experience_column in ["prompt_length", "response_length"]:
+            if experience_column in ["prompt_length", "response_length", "age"]:
                 padded = torch.cat(experience).reshape(-1, 1)
             elif experience_column in ["position_ids"]:
                 padded = pad_sequence(experience, batch_first=True, padding_value=pad_id)
@@ -811,7 +1043,7 @@ def trans_input_to_experience(experience_dict: Dict[str, Union[Tensor, List[Tens
     return experience_columns, experience_list
 
 
-def pack_experience_columns(experience_dict, experience_count):
+def pack_experience_columns(experience_consumer_stage, experience_dict, experience_count, enable_partial_rollout=False):
     """
     Compress experiences by packing tensors into ONE.
     from experience_dict
@@ -843,10 +1075,15 @@ def pack_experience_columns(experience_dict, experience_count):
     batch_data = {}
     batch_data_length = {}
 
-    for key, value in experience_dict.items():
-        if len(value) != experience_count:
-            raise ValueError(f"ERROR: when pack, experience '{key}' number does not match experience_count")
+    if enable_partial_rollout and experience_consumer_stage=='actor_rollout':
+        value = experience_dict['prompts']
+        experience_count = len(value)
+    else:
+        for key, value in experience_dict.items():
+            if len(value) != experience_count:
+                raise ValueError(f"ERROR: when pack, experience '{key}' number={len(value)} does not match {experience_count=}")
 
+    for key, value in experience_dict.items():
         # 判断是一维张量还是二维张量
         is_2d = len(value[0].shape) > 1
         if is_2d:
@@ -922,7 +1159,7 @@ def unpack_pad_experience(batch_data, batch_data_length, pad_id, multiple):
 
     padded_batch_data = {}
     for key, length_list in batch_data_length.items():
-        if key in ['prompt_length', 'response_length']:
+        if key in ['prompt_length', 'response_length', 'age']:
             padded_batch_data[key] = batch_data[key].view(-1, 1)
             continue
         data = batch_data[key]
@@ -994,7 +1231,7 @@ def unpack_pad_experience(batch_data, batch_data_length, pad_id, multiple):
 
 
 def put_prompts_experience(
-        batch: Dict[str, torch.Tensor], n_samples_per_prompt, dataset_additional_keys: List[str] = None, indexes=None,
+        batch: Dict[str, torch.Tensor], n_samples_per_prompt, dataset_additional_keys: List[str] = None, indexes=None, add_another_batch=False,
 ):
     """Put data into specified columns and rows.
 
@@ -1027,7 +1264,10 @@ def put_prompts_experience(
                 for _ in range(n_samples_per_prompt):
                     values.append(value)
             add_vals[add_keys] = values
-    if indexes is None:
+    prompt_nums = len(prompt_length)
+    if add_another_batch:
+        indexes = [prompt_nums + i for i in range(prompt_nums)]
+    elif indexes is None:
         indexes = [i for i in range(len(prompt_length))]
 
     data_dict = dict(
