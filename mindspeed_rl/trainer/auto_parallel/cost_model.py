@@ -444,7 +444,7 @@ class PipelineCostModel:
                 fwds = all_jobs_array[stage_chunk_id[0:vpp]]
                 fwd_list = np.concatenate(
                     [
-                        fwds[: , index: index + num_stages].flatten()
+                        fwds[ : , index : index + num_stages].flatten()
                         for index in range(0, np.size(all_jobs_array, 1), num_stages)
                     ]
                 )

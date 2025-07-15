@@ -4,7 +4,6 @@ import re
 import copy
 import json
 from pathlib import Path
-from typing import List, Dict
 from abc import ABC, abstractmethod
 
 import numpy as np
@@ -51,7 +50,7 @@ class BaseSearch(ABC):
             if task_type == TaskType.UPDATE and (params + gradient + optimizer) < self.max_available_memory:
                 result.append(parallel_config)
         
-        logger.info(f"The search_space of {task_type.value}: size={len(result)}")
+        logger.info(f"the length of search_space of {task_type.value} is {len(result)}")
         for config in result:
             logger.info(config)
 
@@ -303,7 +302,7 @@ class IntegratedSearch(BaseSearch):
 class SeparateSearch(IntegratedSearch):
     """分离场景下的多任务并行配置搜索"""
 
-    def build_search_space(self, world_size) -> Dict[tuple, Dict[str, List[ParallelConfig]]]:
+    def build_search_space(self, world_size):
         """
         构建分离模式下的资源和并行配置组成的搜索空间
         key: 资源分配策略，如(4, 2, 2, 8)表示generate: 4npus, ref: 2npus, actor_fwd: 2npus, update: 8npus
@@ -333,7 +332,7 @@ class SeparateSearch(IntegratedSearch):
                         combinations.append((a, b, b, c))
             return combinations
 
-        search_space: Dict[tuple, Dict[str, List[ParallelConfig]]] = {}
+        search_space = {}
         resource_alloc_strategy = decompose_world_size(world_size)
         # 针对每一组资源分配策略构建多任务的并行配置搜索空间
         for _, resources in enumerate(resource_alloc_strategy):
@@ -359,7 +358,7 @@ class SeparateSearch(IntegratedSearch):
             Path(dir_path).mkdir(parents=True, exist_ok=True)
         return dir_path + os.sep + '{}_model_results.csv'.format(task)
 
-    def search_generate(self, search_space: List[ParallelConfig], resource_allocation):
+    def search_generate(self, search_space, resource_allocation):
         model_result: Sheet = Sheet(self.config, TaskType.GENERATION.value)
         model_result.set_path(
             self.get_save_path(TaskType.GENERATION.value, self.resource_allocation_descrption(resource_allocation))
@@ -380,7 +379,7 @@ class SeparateSearch(IntegratedSearch):
             )
         return self.get_optimal_config(model_result, TaskType.GENERATION), model_result.get_minimum_e2etime_row()['E2Etime']
     
-    def search_ref(self, search_space: List[ParallelConfig], resource_allocation):
+    def search_ref(self, search_space, resource_allocation):
         model_result: Sheet = Sheet(self.config, TaskType.REFERENCE.value)
         model_result.set_path(
             self.get_save_path(TaskType.REFERENCE.value, self.resource_allocation_descrption(resource_allocation))
@@ -428,7 +427,7 @@ class SeparateSearch(IntegratedSearch):
 
         return self.get_optimal_config(model_result, TaskType.REFERENCE), model_result.get_minimum_e2etime_row()['E2Etime']
 
-    def search_update(self, search_space: List[ParallelConfig], resource_allocation):
+    def search_update(self, search_space, resource_allocation):
         model_result: Sheet = Sheet(self.config, TaskType.UPDATE.value)
         model_result.set_path(
             self.get_save_path(TaskType.UPDATE.value, self.resource_allocation_descrption(resource_allocation))
