@@ -54,7 +54,7 @@ class Launch:
             if blocking:
                 process.wait()
         except BaseException as e:
-            logger.error(f"execute {commands} failed: {e.stderr}")
+            logger.error(f"Execute {commands} failed")
 
     @classmethod
     def stop_ray_instance(cls):
