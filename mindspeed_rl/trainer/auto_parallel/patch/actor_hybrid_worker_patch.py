@@ -1,10 +1,10 @@
 # Copyright (c) 2025, HUAWEI CORPORATION. All rights reserved.
 import json
 import time
+from functools import wraps
 
 import torch
 import ray
-from functools import wraps
 
 from mindspeed_rl.workers.scheduler.launcher import RayActorGroup
 from mindspeed_rl.trainer.utils.transfer_dock import GRPOTransferDock
@@ -26,7 +26,7 @@ def generate_sequences_decorator(actor_worker: RayActorGroup, transfer_dock: GRP
             if hasattr(actor_worker.rl_config.auto_parallel, 'gen_profile_path'):
                 with open(actor_worker.rl_config.auto_parallel.gen_profile_path, 'w') as file:
                     json.dump(prof_data, file)
-            if hasattr(actor_worker.rl_config.auto_parallel, 'serialize_transfer_dock') == True:
+            if hasattr(actor_worker.rl_config.auto_parallel, 'serialize_transfer_dock'):
                 experience_buffer = ray.get(transfer_dock.get_transfer_dock_data.remote())
                 torch.save(experience_buffer, save_path)
         else:

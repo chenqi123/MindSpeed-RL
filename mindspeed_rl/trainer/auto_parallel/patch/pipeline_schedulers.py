@@ -25,7 +25,7 @@ def forward_step_decorator(fn):
             forward_step_time = start_event.elapsed_time(end_event)
             act_memory = (torch.cuda.max_memory_allocated() - memory_allocated) / auto_profiler.unit_gb
 
-            if not 'forward_step_times' in auto_profiler.context.keys():
+            if 'forward_step_times' not in auto_profiler.context.keys():
                 auto_profiler.context['forward_step_times'] = []
 
             auto_profiler.context['forward_step_mem'] = act_memory
@@ -63,7 +63,7 @@ def backward_step_decorator(fn):
             backward_step_time = start_event.elapsed_time(end_event)
             act_memory = (torch.cuda.max_memory_allocated() - memory_allocated) / auto_profiler.unit_gb
 
-            if not 'backward_step_times' in auto_profiler.context.keys():
+            if 'backward_step_times' not in auto_profiler.context.keys():
                 auto_profiler.context['backward_step_times'] = []
 
             auto_profiler.context['backward_step_mem'] = act_memory

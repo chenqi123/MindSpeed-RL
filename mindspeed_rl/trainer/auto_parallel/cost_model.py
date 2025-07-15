@@ -1,5 +1,6 @@
 # Copyright (c) 2025, HUAWEI CORPORATION. All rights reserved.
 import json
+import math
 import functools
 import operator
 import atexit
@@ -141,6 +142,41 @@ class PipelineCostModel:
 
         return forward_time_each_chunk, backward_time_each_chunk
 
+    def _get_prev_task_time(pre_task_info):
+        """# 获取当前任务的上一个任务以及依赖的前序任务的结束时间"""
+        task_start_time, task_list, pp_stage_id, task_idx, chunk_stage_map, comp_order, model_chunk_times, comm_time_matrix = pre_task_info
+        current_task = task_list[pp_stage_id][task_idx]
+        previous_task = task_list[pp_stage_id][task_idx - 1]
+        previous_task_name, _ = previous_task.split('-')
+        stage_id_previous_task = chunk_stage_map[previous_task_name]
+        chunk_position = comp_order.index(previous_task_name)
+        # 前一个任务计算完成后的通信时间
+        if chunk_position < len(comp_order) - 1:
+            stage_id_next = chunk_stage_map[comp_order[chunk_position + 1]]
+            comm_time = comm_time_matrix[stage_id_previous_task][stage_id_next]
+        else:
+            comm_time = 0.01
+        # 同一个stage上，前一个任务完成时间
+        end_time_previous_task = (task_start_time[previous_task]
+                                  + model_chunk_times[previous_task]
+                                  + comm_time)
+
+        # 同一个micro batch id，在前一个model chunk上依赖任务的计算时间
+        chunk_name, cur_mb_index = current_task.split('-')
+        chunk_position = comp_order.index(chunk_name)
+        if chunk_position > 0:
+            previous_chunk = comp_order[chunk_position - 1]
+            dependent_task = previous_chunk + '-' + cur_mb_index
+            comm_time = comm_time_matrix[chunk_stage_map[previous_chunk]][chunk_stage_map[chunk_name]]
+            end_time_dependent_task = (task_start_time[dependent_task]
+                                       + model_chunk_times[dependent_task]
+                                       + comm_time)
+            completed_flag = task_start_time[previous_task] > 0 and task_start_time[dependent_task] > 0
+        else:
+            end_time_dependent_task = 0.1
+            completed_flag = task_start_time[previous_task] > 0
+        return end_time_previous_task, end_time_dependent_task, completed_flag
+
     def get_iteration_time(self, profile_file):
         forward_time_chunks, backward_time_chunks = self._get_chunks_time(profile_file)
         if self.forward_only:
@@ -213,47 +249,7 @@ class PipelineCostModel:
         for s in range(num_pp_stages - 1):
             start_time[f"F_{s + 1}-{0}"] = start_time[f"F_{s}-{0}"] + paras.fwd_durations[s] + comm_matrix[s][s + 1]
 
-        # 获取当前任务的上一个任务以及依赖的前序任务的结束时间
-        def get_prev_task_time(task_start_time,
-                               task_list,
-                               pp_stage_id,
-                               task_idx,
-                               chunk_stage_map,
-                               comp_order,
-                               model_chunk_times,
-                               comm_time_matrix):
-            current_task = task_list[pp_stage_id][task_idx]
-            previous_task = task_list[pp_stage_id][task_idx - 1]
-            previous_task_name, _ = previous_task.split('-')
-            stage_id_previous_task = chunk_stage_map[previous_task_name]
-            chunk_position = comp_order.index(previous_task_name)
-            # 前一个任务计算完成后的通信时间
-            if chunk_position < len(comp_order) - 1:
-                stage_id_next = chunk_stage_map[comp_order[chunk_position + 1]]
-                comm_time = comm_time_matrix[stage_id_previous_task][stage_id_next]
-            else:
-                comm_time = 0.01
-            # 同一个stage上，前一个任务完成时间
-            end_time_previous_task = (task_start_time[previous_task]
-                                      + model_chunk_times[previous_task]
-                                      + comm_time)
-
-            # 同一个micro batch id，在前一个model chunk上依赖任务的计算时间
-            chunk_name, cur_mb_index = current_task.split('-')
-            chunk_position = comp_order.index(chunk_name)
-            if chunk_position > 0:
-                previous_chunk = comp_order[chunk_position - 1]
-                dependent_task = previous_chunk + '-' + cur_mb_index
-                comm_time = comm_time_matrix[chunk_stage_map[previous_chunk]][chunk_stage_map[chunk_name]]
-                end_time_dependent_task = (task_start_time[dependent_task]
-                                           + model_chunk_times[dependent_task]
-                                           + comm_time)
-                completed_flag = task_start_time[previous_task] > 0 and task_start_time[dependent_task] > 0
-            else:
-                end_time_dependent_task = 0.1
-                completed_flag = task_start_time[previous_task] > 0
-
-            return end_time_previous_task, end_time_dependent_task, completed_flag
+        
 
         # 更新计算时间
         begin_up = [1] * num_pp_stages
@@ -269,8 +265,8 @@ class PipelineCostModel:
                     microbatch_idx = len(stage_list[0]) - remaining[s]
                     (end_time_prev_task_same_stage,
                      end_time_dependent_task_same_microbatch,
-                     job_flag) = get_prev_task_time(start_time, stage_list, s, microbatch_idx, chunk_stage_map,
-                                                    fwd_bwd_comp_order, fwd_bwd_durations, comm_matrix)
+                     job_flag) = self._get_prev_task_time((start_time, stage_list, s, microbatch_idx, chunk_stage_map,
+                                                          fwd_bwd_comp_order, fwd_bwd_durations, comm_matrix))
 
                     if job_flag:
                         start_time[stage_list[s][microbatch_idx]] = max(end_time_prev_task_same_stage,
@@ -355,13 +351,16 @@ class PipelineCostModel:
         vpp = paras.vpp
         # vpp chunk放置顺序
         chunk_placement = list(range(num_pp_stages)) * vpp
-        # print(f"chunk placement: {chunk_placement}")
         # Fwd和Bwd执行顺序
         fwd_comp_order = [f'F_{i}' for i in range(num_pp_stages * vpp)]
         chunk_stage_map = dict(zip(fwd_comp_order, chunk_placement))
 
         # 初始化
-        fwd_lists = [f"F_{j}-{i}" for i in range(num_mb) for j in range(num_pp_stages * vpp)]
+        fwd_lists = [
+            f"F_{j}-{i}" 
+            for i in range(num_mb) 
+            for j in range(num_pp_stages * vpp)
+        ]
         values = [0 for _ in range(num_pp_stages * vpp * num_mb)]
         start_time = dict(zip(fwd_lists, values))
         fwd_durations = dict()
@@ -372,48 +371,6 @@ class PipelineCostModel:
         start_time[f"F_{0}-{0}"] = 0.1
         for s in range(num_pp_stages - 1):
             start_time[f"F_{s + 1}-{0}"] = start_time[f"F_{s}-{0}"] + paras.fwd_durations[s] + comm_matrix[s][s + 1]
-
-        # 获取当前任务的上一个任务以及依赖的前序任务的结束时间
-        def get_prev_task_time(task_start_time,
-                               task_list,
-                               pp_stage_id,
-                               task_idx,
-                               chunk_stage_map,
-                               comp_order,
-                               model_chunk_times,
-                               comm_time_matrix):
-            current_task = task_list[pp_stage_id][task_idx]
-            previous_task = task_list[pp_stage_id][task_idx - 1]
-            previous_task_name, _ = previous_task.split('-')
-            stage_id_previous_task = chunk_stage_map[previous_task_name]
-            chunk_position = comp_order.index(previous_task_name)
-            # 前一个任务计算完成后的通信时间
-            if chunk_position < len(comp_order) - 1:
-                stage_id_next = chunk_stage_map[comp_order[chunk_position + 1]]
-                comm_time = comm_time_matrix[stage_id_previous_task][stage_id_next]
-            else:
-                comm_time = 0.01
-            # 同一个stage上，前一个任务完成时间
-            end_time_previous_task = (task_start_time[previous_task]
-                                      + model_chunk_times[previous_task]
-                                      + comm_time)
-
-            # 同一个micro batch id，在前一个model chunk上依赖任务的计算时间
-            chunk_name, cur_mb_index = current_task.split('-')
-            chunk_position = comp_order.index(chunk_name)
-            if chunk_position > 0:
-                previous_chunk = comp_order[chunk_position - 1]
-                dependent_task = previous_chunk + '-' + cur_mb_index
-                comm_time = comm_time_matrix[chunk_stage_map[previous_chunk]][chunk_stage_map[chunk_name]]
-                end_time_dependent_task = (task_start_time[dependent_task]
-                                           + model_chunk_times[dependent_task]
-                                           + comm_time)
-                completed_flag = task_start_time[previous_task] > 0 and task_start_time[dependent_task] > 0
-            else:
-                end_time_dependent_task = 0.1
-                completed_flag = task_start_time[previous_task] > 0
-
-            return end_time_previous_task, end_time_dependent_task, completed_flag
 
         # 更新计算时间
         begin_up = [1] * num_pp_stages
@@ -429,8 +386,8 @@ class PipelineCostModel:
                     microbatch_idx = len(stage_list[0]) - remaining[s]
                     (end_time_prev_task_same_stage,
                      end_time_dependent_task_same_microbatch,
-                     job_flag) = get_prev_task_time(start_time, stage_list, s, microbatch_idx, chunk_stage_map,
-                                                    fwd_comp_order, fwd_durations, comm_matrix)
+                     job_flag) = self._get_prev_task_time((start_time, stage_list, s, microbatch_idx, 
+                                                          chunk_stage_map, fwd_comp_order, fwd_durations, comm_matrix))
 
                     if job_flag:
                         start_time[stage_list[s][microbatch_idx]] = max(end_time_prev_task_same_stage,
@@ -459,7 +416,7 @@ class PipelineCostModel:
         pp_stages = paras.num_stages
         vpp = paras.vpp
         num_microbatches = paras.num_microbatches
-        computation_placement = list(range(pp_stages*vpp))
+        computation_placement = list(range(pp_stages * vpp))
 
         # Fwd和Bwd执行顺序
         fwd_order = [f'F_{i}' for i in range(pp_stages * vpp)]
@@ -473,8 +430,8 @@ class PipelineCostModel:
                     stage_order.append(fwd_seq[idx])
                 else:
                     stage_order.append(fwd_seq[idx])
-                    stage_order.append(bwd_seq[idx-num_advanced])
-                if idx == n-1:
+                    stage_order.append(bwd_seq[idx - num_advanced])
+                if idx == n - 1:
                     for i in range(num_advanced):
                         stage_order.append(bwd_seq[i - num_advanced])
 
@@ -485,8 +442,9 @@ class PipelineCostModel:
             for s in range(num_stages):
                 stage_chunk_id = [index for index, element in enumerate(comp_placement) if (element % num_stages) == s]
                 fwds = all_jobs_array[stage_chunk_id[0:vpp]]
-                fwd_list = np.concatenate([fwds[:, index:index+num_stages].flatten()
-                                for index in range(0, np.size(all_jobs_array, 1), num_stages)])
+                fwd_list = np.concatenate(
+                    [fwds[:, index : index + num_stages].flatten() for index in range(0, np.size(all_jobs_array, 1), num_stages)]
+                )
                 stage_job_list.append(fwd_list.tolist())
             return stage_job_list
 
@@ -581,6 +539,7 @@ class CostModel(ABC):
             value = None
         return value
 
+
 class GenerateCostModel(CostModel):
     def get_memory(self):
         params, _, _ = self.compute_static_memory()
@@ -650,7 +609,10 @@ class ReferenceCostModel(CostModel, PipelineCostModel):
         self.forward_only = True
 
     def get_memory(self):
-        params, gradient, optimizer = self.compute_static_memory() # byte
+        params, _, _ = self.compute_static_memory() # byte
+        if math.isinf(params):
+            return float('inf')
+            
         sliced_config = self.parallel_config.slice_dims(SystemConfig.rl_config.actor_resource.num_npus)
         coeff = 1
         if not Path(SystemConfig.ref_profile_path_fmt.format(sliced_config)).exists():

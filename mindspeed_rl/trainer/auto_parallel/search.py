@@ -336,7 +336,7 @@ class SeparateSearch(IntegratedSearch):
         search_space: Dict[tuple, Dict[str, List[ParallelConfig]]] = {}
         resource_alloc_strategy = decompose_world_size(world_size)
         # 针对每一组资源分配策略构建多任务的并行配置搜索空间
-        for i, resources in enumerate(resource_alloc_strategy):
+        for _, resources in enumerate(resource_alloc_strategy):
             generate_npus, ref_fwd_npus, actor_fwd_npus, actor_npus = resources
             generate_search_space = super().build_search_space(GenerationSearchSpace, generate_npus, TaskType.GENERATION)
             ref_search_space = super().build_search_space(RefSearchSpace, ref_fwd_npus, TaskType.REFERENCE)
@@ -510,5 +510,5 @@ def get_search_method(rl_config, source_config) -> BaseSearch:
     if rl_config.auto_parallel.mode == 'integrated':
         return IntegratedSearch(source_config)
     if rl_config.auto_parallel.mode == 'separated':
-         return SeparateSearch(source_config)
+        return SeparateSearch(source_config)
     raise ValueError(f"auto_parallel can not support {rl_config.auto_parallel.mode}")
