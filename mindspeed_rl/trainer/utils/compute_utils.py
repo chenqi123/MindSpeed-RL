@@ -149,6 +149,53 @@ def compute_gae_advantage_return(
     return advantages, returns
 
 
+def compute_pf_ppo_reweight_data(
+    batch_data: dict = None,
+    index: list = None,
+    reweight_method: str = "pow",
+    weight_pow: float = 2.0,
+):
+    """Reweight the data based on the token_level_scores.
+
+    Args:
+        batch_data: dict, containing values, responses, token_level_rewards, response_length
+        index: list, 
+        reweight_method: str, choices: "pow", "max_min", "max_random"
+        weight_pow: float, the power of the weight
+
+    Returns:
+
+    """
+    @torch.no_grad()
+    def compute_weights(scores: torch.Tensor, reweight_method: str, weight_pow: float) -> torch.Tensor:
+        if reweight_method == "pow":
+            weights = torch.pow(torch.abs(scores), weight_pow)
+        elif reweight_method == "max_min":
+            max_score = torch.max(scores)
+            min_score = torch.min(scores)
+            weights = torch.where((scores == max_score) | (scores == min_score), 1.0, 0.0)
+        elif reweight_method == "max_random":
+            max_score = torch.max(scores)
+            weights = torch.where(scores == max_score, 0.4, 0.1)
+        else:
+            raise ValueError(f"Unsupported reweight_method: {reweight_method}")
+        return weights
+
+    scores = batch_data["token_level_rewards"].sum(dim=-1)
+    weights = compute_weights(scores, reweight_method, weight_pow)
+    weights = torch.clamp(weights + 1e-8, min=1e-8)
+
+    batch_size = len(index)
+    sample_index = torch.multinomial(weights, batch_size, replacement=True)
+    resampled_batch = {key: tensor[sample_index] for key, tensor in batch_data.items()}
+    sample_index = [index[i] for i in sample_index]
+
+    from copy import deepcopy
+    batch_data = deepcopy(resampled_batch)
+
+    return resampled_batch, sample_index
+
+
 @ray.remote
 def dynamic_sampling(num_prompt_in_batch, data_num, n_samples_per_prompt, sampling_transfer_dock, transfer_dock, guarantee_order):
     """
@@ -244,7 +291,7 @@ def compute_group_norm_advantage_return(
 
 @ray.remote
 @mstx_timer_decorator
-def compute_advantage(td, gamma, lam, adv_estimator, experience_count, tokenizer, global_batch_size, guarantee_order, n_sample_per_prompt, use_kl_in_reward=False):
+def compute_advantage(td, gamma, lam, adv_estimator, experience_count, tokenizer, global_batch_size, guarantee_order, n_sample_per_prompt, use_pf_ppo, pf_ppo, use_kl_in_reward=False):
     """
     Compute the advantage function based on different adv_estimator
 
@@ -301,6 +348,11 @@ def compute_advantage(td, gamma, lam, adv_estimator, experience_count, tokenizer
                     gamma=gamma,
                     lam=lam
                 )
+                if not use_pf_ppo:
+                    batch_data, index = compute_pf_ppo_reweight_data(batch_data=batch_data, 
+                                                                    index=index, 
+                                                                    reweight_method=pf_ppo["reweight_method"], 
+                                                                    weight_pow=pf_ppo["weight_pow"])
             elif adv_estimator == "group_norm":
                 token_level_rewards = batch_data["rm_scores"]
                 advantages, returns = compute_group_norm_advantage_return(

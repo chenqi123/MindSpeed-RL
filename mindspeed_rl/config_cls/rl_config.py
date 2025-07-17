@@ -130,6 +130,10 @@ class RLConfig(BaseConfig):
         self.log_max_throughput = True
         self.dynamic_max_batch_size = None
 
+        # pf ppo config
+        self.use_pf_ppo = False
+        self.pf_ppo = None
+
         # token level loss
         self.token_level_loss = True
 
