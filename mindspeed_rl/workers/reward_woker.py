@@ -66,19 +66,20 @@ class RewardWorkerBase(BaseWorker):
             self.megatron_config.iteration = 0
             self.megatron_config.num_floating_point_operations_so_far = 0
             
-        megatron_module = self.get_megatron_module()
-
         self.reward = Reward(
             self.model,
+            megatron_config=self.megatron_config,
             beta=self.rl_config.beta,
             stage=self.megatron_config.stage,
             forward_backward_func=self.forward_backward_func,
             micro_batch_size=self.megatron_config.micro_batch_size,
             use_dynamic_bsz=self.rl_config.use_dynamic_bsz,
             max_packing_token_size=self.rl_config.max_packing_token_size,
+            dynamic_max_batch_size=self.rl_config.dynamic_max_batch_size,
             use_remove_padding=self.rl_config.use_remove_padding,
-            set_actual_seq_len=megatron_module['set_actual_seq_len'],
-            context_parallel_algo=self.megatron_config.context_parallel_algo,
+            set_actual_seq_len=self.set_actual_seq_len,
+            get_actual_seq_len=self.get_actual_seq_len,
+            set_position_ids=self.set_position_ids,
             context_parallel_size=self.megatron_config.context_parallel_size,
             temperature=self.generate_config.sampling_config["temperature"]
         )
@@ -92,13 +93,7 @@ class RewardWorkerBase(BaseWorker):
         experience_columns = ['input_ids', 'prompt_length', "responses", "response_length",
                               *self.megatron_config.dataset_additional_keys]
 
-        if self.rl_config.use_integrated_worker:
-            experience_count = (
-                    self.megatron_config.global_batch_size //
-                    self.parallel_state.get_data_parallel_world_size()
-            )
-        else:
-            experience_count = self.rl_config.reward_dispatch_size
+        experience_count = self.rl_config.reward_dispatch_size
 
         sorted_indexes = self.get_dp_range_indexes(experience_count,
                                                    use_vllm=False) if self.rl_config.guarantee_order else None
@@ -134,7 +129,7 @@ class RewardWorkerBase(BaseWorker):
                         rm_score,
                         n_sample_batch=self.rl_config.n_samples_per_prompt
                     )
-                    output = {'rm_scores': rm_score, 'token_level_rewards': last_rewards}
+                    output = {'rm_scores': rm_score}
                 self.collect_transfer_dock_data(output, index)
                 end_time = time.time()
                 ray.get(

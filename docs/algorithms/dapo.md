@@ -74,7 +74,7 @@ bash examples/data/preprocess_data.sh math_17k
 
     #动态采样过滤措施
     filter_groups_enable: true                            <------- 默认关闭
-    filter_groups_metric: grpo/acc_for_dapo_rewards/mean  <------- 指定用于过滤的 metric，其中'acc_for_dapo'需要与verifier_function参数中的值保持一致
+    filter_groups_metric: acc_for_dapo                    <------- 指定用于过滤的 metric，其值需要包含在verifier_function参数设置的列表中
     filter_groups_max_batches: -1                         <------- 设置过滤的最大次数，-1 代表不限制最大次数
     filter_groups_train_batch_size: 32                    <------- 制定需要筛选出多少条数据才停止采样，建议与gbs值一致，或者是gbs值的二分之一
 
@@ -101,4 +101,10 @@ rl_config:
     integrated_mode_config:
       ref_model_load_path: ./Qwen2.5-32-tp8 <------- 断点续训时，应在 ref_model_load_path 中配置原始模型权重路径，供 reference model 加载
   ```
+
+## 性能数据
+| 模型          |   机器型号  | GBS | n_samples | max_prompt_length | max_tokens | 端到端 tps |  备注       | 
+|---------------|------------|-----|-----------|-------------------|------------|------------|------------| 
+| Qwen3-30B-A3B | Atlas A3   | 32  |      8    | 2048              | 2048       | 44         |            |
+| Qwen2.5-32B   | Atlas A3   | 256 |      16   | 2048              | 30720      | 75         | 关闭动态采样| 
 

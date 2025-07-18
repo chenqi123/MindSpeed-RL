@@ -113,30 +113,14 @@ def compute_verifier_score(batch, megatron_config, rl_config, tokenizer, ignore_
         exceed_len = [length.item() - expected_len for length in batch["response_length"]]
         overlong_penalty_factor = rl_config.overlong_buffer_penalty_factor
         overlong_reward = [min(-length / overlong_buffer_len * overlong_penalty_factor, 0) for length in exceed_len]
-        for score, reward in zip(scores, overlong_reward):
-            score += reward
+        scores = [score + reward for score, reward in zip(scores, overlong_reward)]
 
     scores = torch.tensor(
         scores,
-        dtype=torch.float64,
-        device=reward_index.device
-    )
-
-    original_scores = torch.tensor(
-        scores,
         dtype=torch.float32,
         device=reward_index.device
-    ).reshape(reward_index.shape)
-
-    scores = scores.reshape(-1, rl_config.n_samples_per_prompt)
-    scores = (scores - scores.mean(dim=1, keepdim=True)) / (scores.std(dim=1, keepdim=True) + 1e-6)
+    )
     scores = scores.reshape(reward_index.shape)
-
-    scores = torch.tensor(
-        scores,
-        dtype=torch.float32,
-        device=reward_index.device
-    )
 
     end_time = time.time()
     metrics["timing/rule_reward"] = [round(end_time, 4), round(start_time, 4)]
@@ -144,7 +128,7 @@ def compute_verifier_score(batch, megatron_config, rl_config, tokenizer, ignore_
     metrics["end_time/rule_reward"] = [round(end_time, 4)]
 
 
-    return scores, metrics, original_scores
+    return scores, metrics
 
 
 def verifier(responses, data, config, **kwargs):
@@ -163,6 +147,7 @@ def verifier(responses, data, config, **kwargs):
     Return:
         scores(List[`float`]): Final scores.
     """
+    logger.info(f"compute_verifier_score: verifier start")
     rule_verifier_function = {
         "acc": accuracy_reward,
         "format": format_reward,
@@ -170,7 +155,8 @@ def verifier(responses, data, config, **kwargs):
         "strict_format": strict_format_reward,
         "base_acc": base_model_accuracy_reward,
         "math_17k_acc": math_17k_accuracy_reward,
-        "acc_for_dapo": accuracy_reward_for_dapo
+        "acc_for_dapo": accuracy_reward_for_dapo,
+        "acc_for_ppo": ppo_accuracy_reward
     }
 
     labels = data["labels"]
@@ -185,10 +171,10 @@ def verifier(responses, data, config, **kwargs):
             continue
         scores = rule_verifier_function[fun_verifier](sequences=responses, answers=labels)
 
-        metrics[f'grpo/{fun_verifier}_rewards/mean'] = scores
+        metrics[f'{fun_verifier}_rewards/mean'] = scores
         rewards = [all_score + tmp_score * verifier_weight[idx]
                   for all_score, tmp_score in zip(rewards, scores)]
-
+    logger.info(f"compute_verifier_score: verifier end")
     return rewards, metrics
 
 
@@ -253,6 +239,15 @@ def math_17k_accuracy_reward(sequences, answers, *args, **kwargs):
     scores = []
     for sequence, answer in zip(sequences, answers):
         box_match = new_acc(sequence, answer)
+        scores.append(box_match)
+
+    return scores
+
+
+def ppo_accuracy_reward(sequences, answers, *args, **kwargs):
+    scores = []
+    for sequence, answer in zip(sequences, answers):
+        box_match = math_acc_reward(sequence, answer)
         scores.append(box_match)
 
     return scores
@@ -460,3 +455,26 @@ def math_compute_score(predict_str: str, ground_truth: str, acc_ratio=0.9, forma
     Compute score for math questions by format and accuary reward.
     """
     return acc_ratio * math_acc_reward(predict_str, ground_truth) + format_ratio * math_format_reward(predict_str)
+
+
+def math_format_and_acc_score(predict_str: str, ground_truth: str, acc_ratio=0.95, format_ratio=0.05) -> float:
+    """
+    Compute score for math questions by format and accuary reward.
+    """
+    box_match = extract_boxed_content(predict_str)
+    if box_match:
+        if grade_answer(answer, ground_truth):
+            accuracy_score = 1.0
+        else:
+            accuracy_score = 0.05
+    else:
+        accuracy_score = 0.0
+
+    pattern = re.compile(r"<think>.*</think>.*<answer>.*\\boxed\{.*\}.*</answer>", re.DOTALL)
+    format_match = re.fullmatch(pattern, sequence)
+    if format_match:
+        format_score = 1.0
+    else:
+        format_score = 0.0
+
+    return acc_ratio * accuracy_score + format_ratio * format_score

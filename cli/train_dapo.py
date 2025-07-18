@@ -17,9 +17,9 @@ from ray.util import placement_group
 
 from mindspeed_rl.utils import seed_all
 from mindspeed_rl.utils import get_tokenizer
-from mindspeed_rl.utils.utils import MsProbe
+from mindspeed_rl.utils.utils import MsProbe, get_node_nums
 from mindspeed_rl.utils.loggers import Loggers
-from mindspeed_rl.utils.utils import parse_args_from_config
+from mindspeed_rl.utils.utils import parse_args_from_config, init_torch_compile
 from mindspeed_rl.config_cls.validate_config import validate_rl_args
 from mindspeed_rl.config_cls.megatron_config import MegatronConfig
 from mindspeed_rl.config_cls.rl_config import RLConfig
@@ -28,6 +28,7 @@ from mindspeed_rl.config_cls.mindstudio_config import ProfilerConfig, MsprobeCon
 from mindspeed_rl.datasets.prompt_dataset import PromptDataset
 from mindspeed_rl.datasets.dataloader import PromptDataLoader
 from mindspeed_rl.datasets.build_dataset import build_train_valid_test_datasets
+from mindspeed_rl.workers.dynamic_sampling import DynamicSampling
 from mindspeed_rl.workers.rule_reward import RuleReward
 from mindspeed_rl.workers.actor_hybrid_worker import ActorHybridWorker
 from mindspeed_rl.workers.reward_woker import RewardWorker
@@ -109,23 +110,24 @@ def train(config):
 
             reward_list.append(reward_worker)
 
-    def get_node_nums():
-        nodes = ray.nodes()
-        return len([node for node in nodes if node.get("Alive", False)])
-
-    rule_reward_num_process = get_node_nums()
+    num_process = get_node_nums()
+    pg = placement_group(
+        [{"CPU": rl_config.num_cpus_for_local_task} for _ in range(num_process)],
+        strategy='SPREAD'
+    )
+    ray.get(pg.ready())
     if rl_config.rule_reward:
-        pg = placement_group(
-            [{"CPU": rl_config.num_cpus_for_local_task} for _ in range(rule_reward_num_process)],
-            strategy='SPREAD'
-        )
-
-        ray.get(pg.ready())
-
-        for i in range(rule_reward_num_process):
+        for i in range(num_process):
             rule_reward = RuleReward.options(placement_group=pg, placement_group_bundle_index=i).remote()
             rule_reward.initialize.remote(reward_config, rl_config, tokenizer)
             reward_list.append(rule_reward)
+
+    dynamic_sampling_list = []
+    if rl_config.filter_groups_enable:
+        for i in range(num_process):
+            dynamic_sampling = DynamicSampling.options(placement_group=pg, placement_group_bundle_index=i).remote()
+            dynamic_sampling.initialize.remote(reward_config, rl_config)
+            dynamic_sampling_list.append(dynamic_sampling)
 
     train_ds, _, _ = build_train_valid_test_datasets(
         data_prefix=[actor_config.data_path, ],
@@ -162,6 +164,7 @@ def train(config):
     trainer = RayDAPOTrainer(
         actor_worker,
         reward_list,
+        dynamic_sampling_list,
         tokenizer=tokenizer,
         global_batch_size=actor_config.global_batch_size,
         micro_batch_size=rl_config.adv_dispatch_size,
@@ -247,7 +250,7 @@ def get_megatron_module():
     from megatron.training.training import setup_model_and_optimizer
     from megatron.core.enums import ModelType
     from megatron.core.distributed import finalize_model_grads
-    from mindspeed.utils import set_actual_seq_len
+    from mindspeed.utils import set_actual_seq_len, set_position_ids, get_actual_seq_len
 
     return {
         'parallel_state': parallel_state,
@@ -267,7 +270,9 @@ def get_megatron_module():
         'model_type': ModelType,
         'distributed_data_parallel': DistributedDataParallel,
         'finalize_model_grads': finalize_model_grads,
-        'set_actual_seq_len': set_actual_seq_len
+        'set_actual_seq_len': set_actual_seq_len,
+        'get_actual_seq_len': get_actual_seq_len,
+        'set_position_ids': set_position_ids
     }
 
 
@@ -300,7 +305,7 @@ def gpt_model_provider(pre_process, post_process):
     if args.spec is not None:
         transformer_layer_spec = import_module(args.spec)
     else:
-        transformer_layer_spec = get_gpt_layer_local_spec(args.num_experts, args.moe_grouped_gemm)
+        transformer_layer_spec = get_gpt_layer_local_spec(args.num_experts, args.moe_grouped_gemm, qk_layernorm=args.qk_layernorm)
 
     model = GPTModel(
         config=config,
@@ -345,7 +350,7 @@ def rm_model_provider(pre_process, post_process):
     if args.spec is not None:
         transformer_layer_spec = import_module(args.spec)
     else:
-        transformer_layer_spec = get_gpt_layer_local_spec(args.num_experts, args.moe_grouped_gemm)
+        transformer_layer_spec = get_gpt_layer_local_spec(args.num_experts, args.moe_grouped_gemm, qk_layernorm=args.qk_layernorm)
 
     if (not args.untie_embeddings_and_output_weights) and (args.pipeline_model_parallel_size > 1):
         args.untie_embeddings_and_output_weights = True
@@ -390,6 +395,10 @@ def initialize_megatron(
     origin_sys_argv = sys.argv
     sys.argv = [sys.argv[0]]
     parse_args_from_config(config)
+
+    # Initialize torch.compile global variables to avoid training-related patches affecting vLLM graph mode enabling.
+    init_torch_compile(torch.compile)
+    # Note: Importing this line activates the megatron_adapter.
     from mindspeed_llm.training.arguments import parse_args_decorator
     import megatron
 

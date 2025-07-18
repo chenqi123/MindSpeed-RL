@@ -7,6 +7,7 @@ import torch
 from mindspeed_rl.models.rule_verifier import compute_verifier_score, math_compute_score
 from mindspeed_rl.utils.loggers import Loggers
 from mindspeed_rl.trainer.utils.transfer_dock import pad_experience
+from mindspeed_rl.utils.pad_process import remove_padding_tensor_dict_to_dict, padding_dict_to_tensor_dict
 from mindspeed_rl.utils.utils import get_current_dp_range_indexes, is_multimodal
 
 logger = Loggers("rule_reward")
@@ -38,7 +39,7 @@ class RuleReward(object):
 
         pad_token_id = self.tokenizer.pad if self.tokenizer.pad else self.tokenizer.eod
         cur_td = self.sampling_transfer_dock if self.sampling_transfer_dock else self.td
-        
+
         while not ray.get(cur_td.all_consumed.remote(experience_consumer_stage)):
             batch_data, index = ray.get(
                 cur_td.get_experience.remote(
@@ -48,7 +49,7 @@ class RuleReward(object):
                     indexes=sorted_indexes.pop(0) if self.rl_config.guarantee_order else None
                 )
             )  # cpu数据
-
+            batch_data = remove_padding_tensor_dict_to_dict(batch_data)
             if batch_data and index:
                 batch_data = pad_experience(batch_data, pad_token_id) # multiple, tp_size
                 if not is_multimodal():
@@ -63,20 +64,25 @@ class RuleReward(object):
                             use_verifier_mask[::self.n_samples_per_prompt]] for key, value in batch_data.items()}
                     ignore_token = self.tokenizer.pad if self.tokenizer.pad else self.tokenizer.eod
 
-                    token_level_rewards, metrics, original_scores = compute_verifier_score(batch_data, self.megatron_config, self.rl_config,
-                                                                        self.hf_tokenizer, ignore_token)
+                    rm_scores, metrics = compute_verifier_score(
+                        batch_data,
+                        self.megatron_config,
+                        self.rl_config,
+                        self.hf_tokenizer,
+                        ignore_token
+                    )
 
                     for key, value in metrics.items():
                         ray.get(self.td.update_metrics.remote(key, value=value, cumulate=True))
 
-                    output = {"rm_scores": token_level_rewards, "token_level_rewards": token_level_rewards,
-                            "reward_for_dapo": original_scores}
+                    output = {"rm_scores": rm_scores}
                     if self.rl_config.filter_groups_enable:
                         metric = torch.tensor(metrics[self.rl_config.filter_groups_metric], dtype=torch.float32,
-                                            device=token_level_rewards.device)
-                        metric = metric.reshape(token_level_rewards.shape)
+                                            device=rm_scores.device)
+                        metric = metric.reshape(rm_scores.shape)
                         output["metric_for_dapo"] = metric
-
+                    logger.info("finish compute scores")
+                    output = padding_dict_to_tensor_dict(output)
                     cur_td.put_experience.remote(data_dict=output, indexes=index)
                 else:
                     mm_columns = ray.get(self.mm_td.get_columns.remote(experience_consumer_stage))
@@ -102,4 +108,5 @@ class RuleReward(object):
                     reward_tensor_normalized = (reward_tensor_reshaped - reward_mean) / reward_std
                     reward_tensor = reward_tensor_normalized.reshape(original_shape)
                     output = {"rm_scores": rm_scores, "token_level_rewards": reward_tensor}
+                    output = padding_dict_to_tensor_dict(output)
                     self.td.put_experience.remote(data_dict=output, indexes=index)

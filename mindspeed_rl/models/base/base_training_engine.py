@@ -11,12 +11,13 @@ import torch.nn.functional as F
 from mindspeed_rl.models.loss.base_loss_func import BaseLossFunc
 from mindspeed_rl.models.loss.loss_func_factory import LossFuncFactory
 from mindspeed_rl.utils.utils import (
-    append_to_dict, generate_mask, generate_position_ids, get_tune_attention_mask, is_multimodal
+    append_to_dict, generate_mask, generate_position_ids, is_multimodal
 )
 from mindspeed_rl.utils.seqlen_balancing import rearrange_micro_batches, get_reverse_idx
 from mindspeed_rl.utils.remove_padding import preprocess_packed_seqs, postprocess_packed_seqs
 from mindspeed_rl.utils.compute import get_parallel_state
-from mindspeed_rl.utils.utils import get_batch_on_this_cp_rank, is_multimodal
+from mindspeed_rl.utils.context_parallel import get_batch_on_this_cp_rank, get_ring_degree, get_output_allgather_cp_with_pack, get_output_allgather_cp_without_pack
+from mindspeed_rl.utils.utils import is_multimodal
 
 
 class BaseTrainingEngine(ABC):
@@ -41,6 +42,7 @@ class BaseTrainingEngine(ABC):
         clip_higher_enable: bool = False   Whether to use higher clip for DAPO (limits the policy update range).
         clip_ratio_low: float = 0.1   The low clipping ratio threshold for DAPO (limits the policy update range).
         clip_ratio_high: float = 0.1   The high clipping ratio threshold for DAPO (limits the policy update range).
+        cliprange_value: float = 0.5 The clipping ratio threshold for PPO critic (limits the policy update range).
         **kwargs: Additional keyword arguments.
     """
 
@@ -49,6 +51,7 @@ class BaseTrainingEngine(ABC):
             model,
             optimizer=None,
             opt_param_scheduler=None,
+            megatron_config=None,
             beta: float = 0,
             mini_batch_size_per_dp: int = 1,
             epochs: int = 1,
@@ -61,25 +64,32 @@ class BaseTrainingEngine(ABC):
             micro_batch_size: int = 1,
             use_dynamic_bsz: bool = False,
             max_packing_token_size: bool = 4096,
+            dynamic_max_batch_size: int = None,
             use_remove_padding: bool = False,
             set_actual_seq_len: Callable = None,
+            get_actual_seq_len: Callable = None,
+            set_position_ids: Callable = None,
             forward_backward_func: Callable = None,
             entropy_coeff: float = 0.0,
-            context_parallel_algo: str = "ulysses_cp_algo",
             context_parallel_size: int = 1,
             kl_penalty: str = "low_var_kl",
             token_level_loss: bool = False,
             clip_higher_enable: bool = False,
             clip_ratio_low: float = 0.1,
             clip_ratio_high: float = 0.1,
+            cliprange_value: float = 0.5,
             **kwargs):
         self.forward_backward_func = forward_backward_func
         self.micro_batch_size = micro_batch_size
         self.use_dynamic_bsz = use_dynamic_bsz
         self.max_packing_token_size = max_packing_token_size
+        self.dynamic_max_batch_size = dynamic_max_batch_size
         self.use_remove_padding = use_remove_padding
         self.set_actual_seq_len = set_actual_seq_len
+        self.get_actual_seq_len = get_actual_seq_len
+        self.set_position_ids = set_position_ids
         self.model = model
+        self.megatron_config = megatron_config
         self.optimizer = optimizer
         self.opt_param_scheduler = opt_param_scheduler
         self.beta = beta
@@ -92,13 +102,13 @@ class BaseTrainingEngine(ABC):
         self.kl_penalty = kl_penalty
         self.clip_ratio = clip_ratio
         self.entropy_coeff = entropy_coeff
-        self.context_parallel_algo = context_parallel_algo
         self.context_parallel_size = context_parallel_size
         self.temperature = temperature
         self.token_level_loss = token_level_loss
         self.clip_higher_enable = clip_higher_enable
         self.clip_ratio_low = clip_ratio_low
         self.clip_ratio_high = clip_ratio_high
+        self.cliprange_value = cliprange_value
         self.loss_func: BaseLossFunc = LossFuncFactory.get_instance(self.stage, self.role)
         self.kwargs = kwargs
 
@@ -124,11 +134,11 @@ class BaseTrainingEngine(ABC):
         return batches
 
     @staticmethod
-    def _split_batches_with_dynamic_bsz(batch: Dict, max_packing_token: int) -> (List[Dict], List[List[int]]):
+    def _split_batches_with_dynamic_bsz(batch: Dict, max_packing_token: int, dynamic_max_batch_size: int) -> tuple[List[Dict], List[List[int]]]:
         seq_len_list = []
         for prompt_len, response_len in zip(batch['prompt_length'], batch['response_length']):
             seq_len_list.append(prompt_len.item() + response_len.item())
-        partitions = rearrange_micro_batches(seq_len_list, max_packing_token)
+        partitions = rearrange_micro_batches(seq_len_list, max_packing_token, dynamic_max_batch_size=dynamic_max_batch_size)
         batches = []
         for key, tensors in batch.items():
             for batch_idx, partition in enumerate(partitions):
@@ -139,7 +149,7 @@ class BaseTrainingEngine(ABC):
 
     def _forward_backward_batch(self, batch: Dict[str, torch.Tensor], forward_only: bool = False):
         if self.use_dynamic_bsz:
-            batches, indices = self._split_batches_with_dynamic_bsz(batch, self.max_packing_token_size)
+            batches, indices = self._split_batches_with_dynamic_bsz(batch, self.max_packing_token_size, self.dynamic_max_batch_size)
         else:
             batches = self._split_batches(batch, batch_size=self.micro_batch_size,
                                           shuffle_mini_batch=self.shuffle_mini_batch)
@@ -161,33 +171,34 @@ class BaseTrainingEngine(ABC):
                     output = postprocess_packed_seqs(output=output['logits'],
                                                      seqlens_in_batch=seqlens_in_batch,
                                                      cu_seqlens_padded=cu_seqlens_padded,
-                                                     seq_len=seq_len,
-                                                     return_tensor=True)
-                    output.div_(self.temperature)
-            elif self.use_remove_padding:
-                input_ids, position_ids, process_batch, seqlens_in_batch, cu_seqlens_padded = self._get_forward_batch_info(batch_iter)
-                self.set_actual_seq_len(cu_seqlens_padded.tolist())
-                output_orig = model(input_ids=input_ids, attention_mask=None, position_ids=position_ids)
-                if not post_process:
-                    output = output_orig
-                    output.div_(self.temperature)
-                else:
-                    output = postprocess_packed_seqs(output=output_orig,
-                                                     seqlens_in_batch=seqlens_in_batch,
-                                                     cu_seqlens_padded=cu_seqlens_padded,
                                                      seq_len=seq_len)
-                    for item in output:
-                        item.div_(self.temperature)
-            else:
-                input_ids, attention_mask, position_ids, process_batch = self._get_forward_batch_info(batch_iter)
-                output = model(input_ids=input_ids, attention_mask=attention_mask, position_ids=position_ids)
+                    output.div_(self.temperature)
+                
+            elif self.use_remove_padding:
+                input_ids, position_ids, process_batch, seqlens_in_batch, cu_seqlens_padded, index = self._get_forward_batch_info(batch_iter)
+                output = model(input_ids=input_ids, attention_mask=None, position_ids=position_ids)
                 if post_process:
                     if cp_size > 1:
-                        output_list = [torch.empty_like(output) for _ in range(cp_size)]
-                        torch.distributed.all_gather(output_list, output.detach(), group=get_parallel_state().get_context_parallel_group())
-                        output_list[get_parallel_state().get_context_parallel_rank()] = output
-                        output = torch.cat(output_list, dim=1)
+                        output = get_output_allgather_cp_with_pack(output, cp_size, index)
+                    if self.megatron_config.cp_attention_mask_type == 'causal':
+                        cu_seqlens_padded *= get_ring_degree(self.megatron_config)
                 output.div_(self.temperature)
+                return output, partial(self.loss_func.compute_loss,
+                                       batch=process_batch,
+                                       forward_only=forward_only,
+                                       use_remove_padding=self.use_remove_padding,
+                                       seqlens_in_batch=seqlens_in_batch,
+                                       cu_seqlens_padded=cu_seqlens_padded,
+                                       use_dynamic_bsz=self.use_dynamic_bsz,
+                                       actual_micro_batch_size=batch_size / n_micro_batch)
+            else:
+                input_ids, position_ids, process_batch, index = self._get_forward_batch_info(batch_iter)
+                output = model(input_ids=input_ids, attention_mask=None, position_ids=position_ids)
+                if post_process:
+                    if cp_size > 1:
+                        output = get_output_allgather_cp_without_pack(output, cp_size, index)
+                output.div_(self.temperature)
+                
             return output, partial(self.loss_func.compute_loss,
                                    batch=process_batch,
                                    forward_only=forward_only,
@@ -222,33 +233,52 @@ class BaseTrainingEngine(ABC):
         """
         return {}
 
+    def _get_batch_data_with_cp(self, input_ids, position_ids):
+        batch_for_cp = {
+            'input_ids': input_ids,
+            'position_ids': position_ids
+        }
+        batch_cp, index = get_batch_on_this_cp_rank(self.megatron_config, batch_for_cp, self.get_actual_seq_len())
+        input_ids = batch_cp['input_ids']
+        position_ids = batch_cp['position_ids']
+        self.set_position_ids(position_ids.transpose(0, 1).contiguous())
+        return input_ids, position_ids, index
+
+
     def _get_forward_batch_info(self, batch_iter):
         batch = next(batch_iter)
         input_ids = batch['input_ids']
         attention_mask_1d = generate_mask(input_ids, batch['prompt_length'] + batch['response_length']).to(
             input_ids.device)
         cp_size = get_parallel_state().get_context_parallel_world_size()
+        index = None
         if self.use_remove_padding:
             tp_size = get_parallel_state().get_tensor_model_parallel_world_size()
+            if self.megatron_config.context_parallel_algo == "megatron_cp_algo":
+                multi = 2 * tp_size * cp_size
+            else:
+                multi = tp_size * cp_size
+            
             input_ids, position_ids, seqlens_in_batch, cu_seqlens_padded = preprocess_packed_seqs(
-                input_ids=input_ids, attention_mask_1d=attention_mask_1d, tp_size=tp_size)
-            return input_ids, position_ids, batch, seqlens_in_batch, cu_seqlens_padded
+                input_ids=input_ids, attention_mask_1d=attention_mask_1d, tp_size=multi)
+
+            if self.megatron_config.cp_attention_mask_type == 'causal': 
+                cu_seqlens_padded /= get_ring_degree(self.megatron_config)
+            self.set_actual_seq_len(cu_seqlens_padded.tolist())
+
+            if cp_size > 1:
+                input_ids, position_ids, index = self._get_batch_data_with_cp(input_ids, position_ids)
+                
+            return input_ids, position_ids, batch, seqlens_in_batch, cu_seqlens_padded, index
+        
         else:
             position_ids = torch.tensor(generate_position_ids(input_ids)).to(input_ids.device)
-            attention_mask = get_tune_attention_mask(attention_mask_1d)
+            
             if cp_size > 1:
-                batch_for_cp = {
-                    'input_ids': input_ids,
-                    'attention_mask': attention_mask,
-                    'position_ids': position_ids
-                }
-                batch_cp = get_batch_on_this_cp_rank(self.context_parallel_algo, self.context_parallel_size, batch_for_cp)
-                input_ids = batch_cp['input_ids']
-                attention_mask = None
-                position_ids = batch_cp['position_ids']
+                input_ids, position_ids, index = self._get_batch_data_with_cp(input_ids, position_ids)
 
-        return input_ids, attention_mask, position_ids, batch
-
+        return input_ids, position_ids, batch, index
+    
     def _get_mulitmodal_forward_batch_info(self, batch_iter):
         batch = next(batch_iter)
         input_ids = batch['input_ids']
@@ -348,6 +378,5 @@ class BaseTrainingEngine(ABC):
                 for metric in metric_micro_batch:
                     append_to_dict(metrics, metric)  # append the metric from this micro-batch to global metrics.
 
-        grad_norm = sum(grad_norm_list) / len(grad_norm_list)
-        metrics["grad_norm"] = grad_norm_list
+        metrics[f"{self.role}/grad_norm"] = grad_norm_list
         return metrics

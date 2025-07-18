@@ -20,6 +20,7 @@ class RayBaseTrainer(object):
                  actor_worker: RayActorGroup = None,
                  ref_worker: RayActorGroup = None,
                  reward_list: List[Union[RayActorGroup, RuleReward]] = None,
+                 critic_worker: RayActorGroup = None,
                  train_iters: int = 1,
                  save_interval: int = 1,
                  gamma: float = 1.0,
@@ -37,14 +38,17 @@ class RayBaseTrainer(object):
                  tokenizer: BaseTokenizer = None,
                  dataset_additional_keys: List[str] = None,
                  blocking: bool = False,
+                 async_engine: bool = False,
                  guarantee_order: bool = False,
                  use_dp_batch_balance: bool = False,
                  num_cpus_for_local_task: float = 0.1,
+                 use_kl_in_reward: bool = False,
                  **kwargs):
 
         self.actor_worker = actor_worker
         self.ref_worker = ref_worker
         self.reward_list = reward_list
+        self.critic_worker = critic_worker
         self.train_iters = train_iters
         self.save_interval = save_interval
         self.gamma = gamma
@@ -62,9 +66,11 @@ class RayBaseTrainer(object):
         self.tokenizer = tokenizer
         self.dataset_additional_keys = dataset_additional_keys
         self.blocking = blocking
+        self.async_engine = async_engine
         self.guarantee_order = guarantee_order
         self.use_dp_batch_balance = use_dp_batch_balance
         self.num_cpus_for_local_task = num_cpus_for_local_task
+        self.use_kl_in_reward = use_kl_in_reward
         self.kwargs = kwargs
 
         # define KL control
