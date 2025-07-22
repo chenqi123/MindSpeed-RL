@@ -109,6 +109,7 @@ class TestBaseWorker(DistributedTest):
             tokenizer=self.tokenizer,
             get_megatron_module=self.get_megatron_module,
         )
+        worker.rl_config.zmq_communication = False
         worker.parallel_state = MagicMock()
         worker.vocab_parallel_cross_entropy = MagicMock()
         worker.get_args = MagicMock()
