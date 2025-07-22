@@ -133,6 +133,32 @@ class MegatronOffLoader:
                 tensor.copy_(cpu_state, non_blocking=False)
 
 
+class SharedOffloader:
+    def __init__(self, megatron_model=None):
+        self.model = megatron_model
+        self.shared_params = {}
+    
+    @mstx_timer_decorator
+    def offload_param(self):
+        for item in self.model:
+            for name, param in item.named_parameters():
+                param_cpu = param.data.cpu()
+                param_cpu.share_memory_()
+                self.shared_params[name] = param_cpu
+    
+    @mstx_timer_decorator
+    def onload_param(self):
+        for item in self.model:
+            for name, param in item.named_parameters():
+                param.data = self.shared_params[name].to(torch.cuda.current_device())
+
+    @mstx_timer_decorator
+    def clear_device_param(self):
+        for item in self.model:
+            for _, param in item.named_parameters():
+                param.data = torch.empty(0, device=param.device)
+
+
 class MegatronShardingManager:
 
     def __init__(
@@ -249,6 +275,7 @@ class MegatronShardingManager:
         """
         self.inference_engine.offload_model_weights()
         self.offload_infer_params()
+        torch.cuda.empty_cache()
 
     @mstx_timer_decorator
     def enter_forward_mode(self):

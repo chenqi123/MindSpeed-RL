@@ -56,8 +56,26 @@ actor_config:
   no_load_optim: true
   no_load_rng: true
 
+ref_config:
+  model: qwen25_7b
+  tensor_model_parallel_size: 4
+  pipeline_model_parallel_size: 1
+  no_load_optim: true
+  no_load_rng: true
+  micro_batch_size: 1
+  load: /data/for_dt/weights/Qwen2.5-7B-tp4
+
+reward_config:
+  model: qwen25_7b
+  tensor_model_parallel_size: 2
+  pipeline_model_parallel_size: 1
+  no_load_optim: true
+  no_load_rng: true
+  micro_batch_size: 1
+
 rl_config:
-  use_integrated_worker: true
+  use_integrated_worker: false
+  colocated_worker: true
   blocking: true
   use_dp_batch_balance: true
   use_dynamic_bsz: true
@@ -85,6 +103,8 @@ rl_config:
   use_tensorboard: true
   actor_resource:
     num_npus: 8
+  reference_resource:
+    num_npus: 4
 
 generate_config:
   trust_remote_code: true

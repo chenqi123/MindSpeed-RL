@@ -10,10 +10,14 @@ import torch
 from mindspeed_rl.config_cls.megatron_config import MegatronConfig
 from mindspeed_rl.config_cls.rl_config import RLConfig
 from mindspeed_rl.config_cls.generate_config import GenerateConfig
+from mindspeed_rl.config_cls.mindstudio_config import ProfilerConfig, MsprobeConfig
+from mindspeed_rl.utils.utils import MsProbe
+from mindspeed_rl.utils.utils import mstx_timer_decorator, profiler_start, profiler_step, temporary_micro_batch_size
 from mindspeed_rl.models.reference import Reference
 from mindspeed_rl.utils.pad_process import truncate_rows
 from mindspeed_rl.utils.tokenizer import BaseTokenizer
 from mindspeed_rl.workers.base_worker import BaseWorker
+from mindspeed_rl.workers.resharding.megatron_sharding_manager import SharedOffloader
 from mindspeed_rl.utils.compute import get_parallel_state
 from mindspeed_rl.trainer.utils.parallel_state import is_pipeline_last_stage, get_tensor_model_parallel_rank, get_context_parallel_rank
 from mindspeed_rl.utils.loggers import Loggers
@@ -34,6 +38,7 @@ class ReferenceWorkerBase(BaseWorker):
         initialize_func: Callable Function to initialize the model and environment.
         tokenizer: BaseTokenizer = None Object to retrieve the tokenizer.
         get_megatron_module: Callable = megatron_module from get_megatron_module.
+        profiler_config: ProfilerConfig, configuration for profiling.
         **kwargs: Additional parameters for base class argument passing.
     """
 
@@ -46,6 +51,8 @@ class ReferenceWorkerBase(BaseWorker):
             initialize_func: Callable,
             tokenizer: BaseTokenizer = None,
             get_megatron_module: Callable = None,
+            profiler_config: ProfilerConfig = None,
+            msprobe_config: MsprobeConfig = None,
             **kwargs
     ):
         super().__init__(
@@ -56,9 +63,16 @@ class ReferenceWorkerBase(BaseWorker):
             initialize_func=initialize_func,
             tokenizer=tokenizer,
             get_megatron_module=get_megatron_module,
+            profiler_config=profiler_config,
+            msprobe_config=msprobe_config,
             **kwargs
         )
+
+        self.ref_forward_micro_batch_size = rl_config.ref_forward_micro_batch_size
+
         self.reference = None
+        self.ref_prof_iteration = 1
+        self.ref_manager = None
 
     def initialize(self):
         self.setup_distributed_rank()
@@ -70,7 +84,11 @@ class ReferenceWorkerBase(BaseWorker):
         else:
             self.megatron_config.iteration = 0
             self.megatron_config.num_floating_point_operations_so_far = 0
-
+        if self.rl_config.colocated_worker:
+            self.ref_manager = SharedOffloader(self.model)
+            self.ref_manager.offload_param()
+            torch.cuda.empty_cache()
+            
         self.reference = Reference(
             self.model,
             megatron_config=self.megatron_config,
@@ -92,6 +110,7 @@ class ReferenceWorkerBase(BaseWorker):
             context_parallel_size=self.megatron_config.context_parallel_size,
             temperature=self.generate_config.sampling_config["temperature"]
         )
+        MsProbe.config_init(self.msprobe_config)
 
     def init_transfer_dock(self, td, mm_td, sampling_transfer_dock=None):
         self.td = td
@@ -100,6 +119,17 @@ class ReferenceWorkerBase(BaseWorker):
 
     @mstx_timer_decorator
     def compute_ref_log_prob(self):
+        if self.rl_config.colocated_worker:
+            start_onload_time = time.time()
+            self.ref_manager.onload_param()
+            end_onload_time = time.time()
+            ray.get(
+                self.td.update_metrics.remote(
+                    "timing/onload",
+                    value=[round(end_onload_time, 4), round(start_onload_time, 4)],
+                    cumulate=True
+                )
+            )
         experience_consumer_stage = 'ref_log_prob'
         experience_columns = ['input_ids', 'responses', 'response_length', 'prompt_length']
         if is_multimodal():
@@ -107,8 +137,10 @@ class ReferenceWorkerBase(BaseWorker):
         experience_count = self.rl_config.ref_dispatch_size
         sorted_indexes = self.get_dp_range_indexes(experience_count,
                                                    use_vllm=False) if self.rl_config.guarantee_order else None
-
+        compute_log_prob_profiler = profiler_start(self.profiler_config, role="reference_compute_log_prob",
+                                    profiler_iteration=self.ref_prof_iteration)
         start_time_defined = False
+        MsProbe.debugger_start(self.model, tag='reference_compute_log_prob')
         while self.all_consumed(experience_consumer_stage, sorted_indexes) > 0:
             batch_data, index = self.dispatch_transfer_dock_data(experience_consumer_stage,
                                                                  experience_columns,
@@ -131,7 +163,15 @@ class ReferenceWorkerBase(BaseWorker):
                     )
                 )
             if batch_data and index:
-                output, batch = self.reference.compute_log_prob(batch_data)
+                if self.ref_forward_micro_batch_size is not None:
+                    with temporary_micro_batch_size(
+                        worker=self.reference,
+                        args=self.get_args(),
+                        new_mbs=self.ref_forward_micro_batch_size
+                    ):
+                        output, batch = self.reference.compute_log_prob(batch_data)
+                else:
+                    output, batch = self.reference.compute_log_prob(batch_data)
 
                 if self.parallel_state.is_pipeline_last_stage(ignore_virtual=True):
                     # only on last rank. It should be on every tp rank
@@ -148,7 +188,9 @@ class ReferenceWorkerBase(BaseWorker):
                             cumulate=True
                         )
                     )
-
+        profiler_step(compute_log_prob_profiler)
+        MsProbe.debugger_stop(tag='reference_compute_log_prob')
+        self.ref_prof_iteration += 1
         parallel_state = get_parallel_state()
         use_vllm = False
         if is_pipeline_last_stage(parallel_state, use_vllm) and get_tensor_model_parallel_rank(parallel_state, use_vllm) == 0 and self.parallel_state.get_context_parallel_rank() == 0:
@@ -158,6 +200,17 @@ class ReferenceWorkerBase(BaseWorker):
                         "end_time/reference",
                         value=[round(ref_end_time, 4)]
                     )
+            )
+        if self.rl_config.colocated_worker:
+            start_offload_time = time.time()
+            self.ref_manager.clear_device_param()
+            end_offload_time = time.time()
+            ray.get(
+                self.td.update_metrics.remote(
+                    "timing/offload",
+                    value=[round(end_offload_time, 4), round(start_offload_time, 4)],
+                    cumulate=True
+                )
             )
         logger.info("finish compute ref log prob")
 

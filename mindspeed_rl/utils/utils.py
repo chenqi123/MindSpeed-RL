@@ -7,6 +7,7 @@ import socket
 import subprocess
 import sys
 import json
+from contextlib import contextmanager
 import time
 import random
 from contextlib import contextmanager
@@ -282,7 +283,7 @@ def compute_tps(compute_kwargs, metrics_result, gbs, n_samples, time_all, log_ma
     actor_resource = compute_kwargs.get('actor_resource', {})
     reference_resource = compute_kwargs.get('reference_resource', {})
     reward_resource = compute_kwargs.get('reward_resource', None)
-    actor_resource_only = compute_kwargs.get('use_integrated_worker', False)
+    actor_resource_only = compute_kwargs.get('use_integrated_worker', False) or compute_kwargs.get('colocated_worker', False)
 
     actor_npus = actor_resource.get('num_npus', 0)
     reference_npus = reference_resource.get('num_npus', 0) if reference_resource is not None else 0
@@ -657,3 +658,15 @@ def _get_ip_by_ifname():
 
 def is_multimodal():
     return eval(os.getenv("IS_MULTIMODAL", "False"))
+
+
+@contextmanager
+def temporary_micro_batch_size(worker, args, new_mbs):
+    original_mbs = args.micro_batch_size
+    try:
+        worker.micro_batch_size = new_mbs
+        args.micro_batch_size = new_mbs
+        yield
+    finally:
+        worker.micro_batch_size = original_mbs
+        args.micro_batch_size = original_mbs

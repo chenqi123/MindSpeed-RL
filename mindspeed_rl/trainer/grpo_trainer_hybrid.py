@@ -210,6 +210,7 @@ class RayGRPOTrainer(RayBaseTrainer):
                 self.wandb.log_metrics(metrics.metric, iteration)
             if iteration % self.save_interval == 0 or iteration == self.train_iters:
                 self.save_checkpoint(iteration)
+                logger.info(f"iteration {iteration} has save ckpt successfully!")
 
         logger.info('after grpo training is done')
         ray.shutdown()
