@@ -2,8 +2,6 @@
 #
 # This source code is licensed under the Apache license found in the
 # LICENSE file in the root directory of this source tree.
-
-# copied from https://github.com/microsoft/DeepSpeed/blob/master/tests/conftest.py
 # reworked/refactored some parts to make it run.
 from multiprocessing.pool import RUN
 import pytest
