@@ -19,9 +19,9 @@ from mindspeed_rl.config_cls.validate_config import validate_rl_args
 from mindspeed_rl.utils import get_tokenizer
 from mindspeed_rl.datasets.build_dataset import build_train_valid_test_datasets
 from mindspeed_rl.utils import seed_all
-from mindspeed_rl.utils.utils import MsProbe
+from mindspeed_rl.utils.utils import MsProbe, get_node_nums
 from mindspeed_rl.utils.loggers import Loggers
-from mindspeed_rl.utils.utils import parse_args_from_config
+from mindspeed_rl.utils.utils import parse_args_from_config, init_torch_compile
 from mindspeed_rl.config_cls.megatron_config import MegatronConfig
 from mindspeed_rl.config_cls.rl_config import RLConfig
 from mindspeed_rl.config_cls.generate_config import GenerateConfig
@@ -124,10 +124,6 @@ def train(config):
             ).initialize()
 
             reward_list.append(reward_worker)
-
-    def get_node_nums():
-        nodes = ray.nodes()
-        return len([node for node in nodes if node.get("Alive", False)])
 
     rule_reward_num_process = get_node_nums()
     if rl_config.rule_reward:
@@ -265,7 +261,7 @@ def get_megatron_module():
     from megatron.training.training import setup_model_and_optimizer
     from megatron.core.enums import ModelType
     from megatron.core.distributed import finalize_model_grads
-    from mindspeed.utils import set_actual_seq_len
+    from mindspeed.utils import set_actual_seq_len, set_position_ids, get_actual_seq_len
 
     return {
         'parallel_state': parallel_state,
@@ -285,7 +281,9 @@ def get_megatron_module():
         'model_type': ModelType,
         'distributed_data_parallel': DistributedDataParallel,
         'finalize_model_grads': finalize_model_grads,
-        'set_actual_seq_len': set_actual_seq_len
+        'set_actual_seq_len': set_actual_seq_len,
+        'get_actual_seq_len': get_actual_seq_len,
+        'set_position_ids': set_position_ids
     }
 
 
@@ -318,7 +316,7 @@ def gpt_model_provider(pre_process, post_process):
     if args.spec is not None:
         transformer_layer_spec = import_module(args.spec)
     else:
-        transformer_layer_spec = get_gpt_layer_local_spec(args.num_experts, args.moe_grouped_gemm)
+        transformer_layer_spec = get_gpt_layer_local_spec(args.num_experts, args.moe_grouped_gemm, qk_layernorm=args.qk_layernorm)
 
     model = GPTModel(
         config=config,
@@ -363,7 +361,7 @@ def rm_model_provider(pre_process, post_process):
     if args.spec is not None:
         transformer_layer_spec = import_module(args.spec)
     else:
-        transformer_layer_spec = get_gpt_layer_local_spec(args.num_experts, args.moe_grouped_gemm)
+        transformer_layer_spec = get_gpt_layer_local_spec(args.num_experts, args.moe_grouped_gemm, qk_layernorm=args.qk_layernorm)
 
     if (not args.untie_embeddings_and_output_weights) and (args.pipeline_model_parallel_size > 1):
         args.untie_embeddings_and_output_weights = True
@@ -408,6 +406,10 @@ def initialize_megatron(
     origin_sys_argv = sys.argv
     sys.argv = [sys.argv[0]]
     parse_args_from_config(config)
+
+    # Initialize torch.compile global variables to avoid training-related patches affecting vLLM graph mode enabling.
+    init_torch_compile(torch.compile)
+    # Note: Importing this line activates the megatron_adapter.
     from mindspeed_llm.training.arguments import parse_args_decorator
     import megatron
 

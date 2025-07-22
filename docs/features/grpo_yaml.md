@@ -23,9 +23,9 @@ MindSpeed RL 通过将模型参数和训练配置解耦的层级化参数配置�
 * `其余参数`: 其余参数为Megatron训练中的特性配置；
 
 #### 全量重计算
-* `recompute-granularity`: 对于内存非常有限的情况，全量重计算只保存 Transformer 层或层组的输入激活值，其他部分全部重新计算，设置该属性为 full；
-* `recompute-num-layers`: 指定重计算分组层数 or 指定重计算层数；
-* `recompute-method`: 在全量重计算的前提下，设置 recompute-method 为 uniform 代表将Transformer 层均匀划分组（每组大小 recompute-num-layers），按组存储输入和激活值；设置为 block 代表将前 recompute-num-layers 个 Transformer 层重计算，剩余层不进行重计算；
+* `recompute-granularity`: 可选，对于内存非常有限的情况，全量重计算只保存 Transformer 层或层组的输入激活值，其他部分全部重新计算，设置该属性为 full；
+* `recompute-num-layers`: 可选，指定重计算分组层数 or 指定重计算层数；
+* `recompute-method`: 可选，在全量重计算的前提下，设置 recompute-method 为 uniform 代表将Transformer 层均匀划分组（每组大小 recompute-num-layers），按组存储输入和激活值；设置为 block 代表将前 recompute-num-layers 个 Transformer 层重计算，剩余层不进行重计算；
 
 
 ### `actor_config：`
@@ -43,16 +43,19 @@ MindSpeed RL 通过将模型参数和训练配置解耦的层级化参数配置�
 * `save`：模型保存的路径；
 * `no_load_optim`：续训加载优化器状态，默认为false；
 * `no_load_rng`：续训加载数据随机数生成器，默认为false；
-* `no_save_optim`：保存优化器状态，默认为false；
-* `no_save_rng`：保存数据随机数生成器，默认为false；
+* `no_save_optim`：可选，保存优化器状态，默认为false；
+* `no_save_rng`：可选，保存数据随机数生成器，默认为false；
 
 
 ### `rl_config: `
 * `use_integrated_worker`：是否开启全共卡模式，默认为 true;
 * `blocking`：是否开启异步，默认为 true;
+* `gamma`：奖励折扣因子，默认为 1.0;
+* `lam`：GAE参数，默认为 0.95;
 * `actor_forward_micro_batch_size`：actor model 前向计算 logp 的 mbs 大小;
 * `ref_forward_micro_batch_size`：ref model 前向计算 logp 的 mbs 大小;
 * `adv_estimator`：优势计算方法;
+* `kl_penalty`：kl 散度惩罚系数;
 * `kl_ctrl_type`：kl loss 计算方法;
 * `init_kl_coef`：kl loss 所占权重;
 * `mini_batch_size`：每 mini batch size 之后 actor 会更新一次;
@@ -62,6 +65,8 @@ MindSpeed RL 通过将模型参数和训练配置解耦的层级化参数配置�
 * `n_samples_per_prompt`：每条prompt的重用次数，一条 prompt 输入能输出 n 条 responese;
 * `guarantee_order`: 是否开启TransferDock保序，默认 False;
 * `shuffle_mini_batch`：Actor 训练时是否对 minibatch 进行 shuffle，默认为 False;
+* `log_max_throughput`: 配置tps计算时是否使用max值，默认为 true；
+* `num_cpus_for_local_task`: ray 进程配置的 cpu 数量，默认为1；
 * `actor_resource` ：分配给 Actor 、Reference模型的显卡数量;
 
 #### 显卡资源配置
@@ -89,9 +94,10 @@ wandb开关:
 ### `generate_config:`
 #### 推理时的并行配置
 * `infer_tensor_parallel_size`：TP并行策略数；
-* `infer_pipeline_parallel_size`：PP并行策略数；
+* `infer_pipeline_parallel_size`：PP并行策略数，当前未支持该功能，设置为 '1'；
 * `infer_expert_parallel_size`：EP并行策略数；
 #### resharding 相关配置
+* `trust_remote_code`： 是否信任远程代码执行；
 * `offload_train_optimizer`：卸载训练节点优化器；
 * `offload_train_grad`：卸载训练节点梯度；
 * `offload_train_param`：卸载模型权重；
@@ -99,9 +105,13 @@ wandb开关:
 vllm 模型参数 可以参照 [vllm官网参数介绍](https://docs.vllm.ai/en/latest/serving/engine_args.html)：
 * `max_num_seqs`：vllm 推理并发最大样本限制；
 * `max_model_len`：vllm 能够处理的最大输入序列长度(prompt+response)；
+* `max_num_batched_tokens`：vllm 单步能处理的最大 token 数量；
+* `enforce_eager`：使能PyTorch eager模式，默认开启，仅 DeepSeek V3 开启 torchair_graph 时需要关闭；
+* `torchair_graph`：DeepSeek V3 使能 torchair 图模式；
+* `enable_expert_parallel`：MOE 模型使能专家切分，需要 MOE 模型支持；
 * `dtype`：vllm 推理所使用的数据类型；
 * `gpu_memory_utilization`：GPU 内存利用率，指定推理时使用 GPU 内存的比例；
-* `num_scheduler_steps `：指的是在一个完整的调度周期内，调度器会将批处理请求分成多少个子步骤来执行；
+* `num_scheduler_steps`：指的是在一个完整的调度周期内，调度器会将批处理请求分成多少个子步骤来执行；
 #### 采样配置
 * `logprobs`：是否生成logprobs；
 * `max_tokens`：单条response最大生成token数量；
@@ -122,13 +132,16 @@ vllm 模型参数 可以参照 [vllm官网参数介绍](https://docs.vllm.ai/en/
 * `HCCL_IF_BASE_PORT`：HCCL 通信端口 
 * `CUDA_DEVICE_MAX_CONNECTIONS`：设备最大连接数
 * `HYDRA_FULL_ERROR`：设置 HYDRA 是否输出完整错误日志
-* `VLLM_DP_SIZE`：vLLM数据并行度（Data Parallelism）大小，控制数据分片数量，MOE模型建议和EP一致，稠密模型设置为1
+* `VLLM_DP_SIZE`：vLLM数据并行度（Data Parallelism）大小，控制数据分片数量，稠密模型需要设置为1，MOE模型要求必须和EP一致
 * `HCCL_BUFFSIZE`：HCCL通信层单次传输的最大缓冲区大小（单位MB），影响跨设备通信效率
-* `VLLM_USE_V1`：使用vLLM的V1 engine API（v1接口），兼容性选项
+* `VLLM_USE_V1`：使用vLLM的V1 engine API（v1接口），当前只支持 v1 ，需设置为 '1'。
+* `USING_LCCL_COM`：指定不使用 LCCL 通信
 * `VLLM_VERSION`：指定使用的vLLM版本号
-* `VLLM_ENABLE_GRAPH_MODE`：启用昇腾torchair图模式优化（1=启用），提升执行效率
-* `VLLM_ENABLE_MC2`：是否启用vLLM的通算融合算子调度策略
 * `VLLM_ENABLE_TOPK_OPTIMZE`：使能vLLM TOPK性能优化
+* `VLLM_ASCEND_ACL_OP_INIT_MODE`：vLLM aclop 初始化模式: 0: default, normal init.
 * `TASK_QUEUE_ENABLE`：控制开启task_queue算子下发队列优化的等级，推荐设置为 '2' 使能 Level 2 优化。
 * `CPU_AFFINITY_CONF`：指定使用绑核优化，推荐设置为 '1'。
 * `LCAL_COMM_ID`: 开启coc特性时配套启用，设置为'127.0.0.1:27001'。
+* `GLOO_SOCKET_IFNAME`：指定 GLOO 框架通信网卡。
+* `TP_SOCKET_IFNAME`：指定 TP 相关通信网卡。
+* `HCCL_SOCKET_IFNAME`：指定 HCCL 通信网卡。
