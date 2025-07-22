@@ -208,7 +208,7 @@ class ZmqServer:
                 pass
 
     def reliability_send_message(self, seq_num, message):
-        debug_info = (f"reliability_send_message send begin, seq_num: {seq_num}, "
+        debug_info = (f"send begin, seq_num: {seq_num}, "
                       f"pubsub clients: {self.clients_pubsub}")
         logger.debug(debug_info)
         overtime = 1000
@@ -228,7 +228,7 @@ class ZmqServer:
                                    f"pending rank: {self.pending_rank_ack}")
 
         del self.pending_rank_ack[seq_num]
-        debug_info = (f"reliability_send_message send end, seq_num: {seq_num}, "
+        debug_info = (f"send end, seq_num: {seq_num}, "
                       f"pubsub clients: {self.clients_pubsub}")
         logger.debug(debug_info)
 
@@ -284,7 +284,7 @@ class ZmqServer:
                 ready_pubsub_rank.add(message.get("rank"))
                 self.register.send_json({"type": "register_ack", "status": "ok"})
             else:
-                logger.error(f"receive unknown message: {message}")
+                logger.error(f"receive unknown data: {message}")
         debug_info = (f"rank: {self.server_info.global_rank}, wait all clients success, "
                       f"pubsub clients: {ready_pubsub_rank}")
         logger.debug(debug_info)
@@ -392,7 +392,7 @@ class ZmqClient:
         try:
             message_parts = self.subscriber.recv_multipart()
         except Exception as e:
-            logger.error(f"zmq receive message error: {e}")
+            logger.error(f"zmq receive data error: {e}")
 
         topic = message_parts[0].decode('utf-8')
         message = json.loads(message_parts[1].decode('utf-8'))
@@ -409,7 +409,7 @@ class ZmqClient:
         logger.debug(debug_info)
 
         if self.last_msg_seq_number == message["msg_seq_number"]:
-            debug_info = (f"rank: {self.client_info.global_rank}, receive repeat message, "
+            debug_info = (f"rank: {self.client_info.global_rank}, receive repeat data, "
                           f"seq_num: {message['msg_seq_number']}")
             logger.debug(debug_info)
             return self.wait_publisher_message()

@@ -2,8 +2,9 @@
 
 import os
 from abc import ABC
-from typing import List, Callable
+from typing import List, Callable, Dict
 import socket
+from dataclasses import dataclass
 
 import torch
 import torch_npu
@@ -44,6 +45,29 @@ logger = Loggers("base_worker")
 _DP_RANGE_DATA_CONSUMED_FLAG = 0
 
 _DP_RANGE_DATA_NOT_CONSUMED_FLAG = 1
+
+
+@dataclass
+class BroadcastHcclParameter:
+    rank_flg: bool
+    experience_columns: List
+    batch_data: Dict
+    batch_data_length: int
+    use_vllm: bool
+    index: Dict
+
+
+@dataclass
+class DispatchZmqParameter:
+    experience_consumer_stage: str
+    experience_columns: List
+    experience_count: int
+    tp_size: int = 1
+    cp_size: int = 1
+    cp_algo: str = None
+    use_vllm: bool = False
+    indexes: List = None
+    get_n_samples: bool = True
 
 
 class BaseRayWorker:
@@ -252,7 +276,6 @@ class BaseWorker(BaseRayWorker, ABC):
     def compute_batch_data_size(batch_data):
         size = 0
         for data in batch_data.values():
-            assert isinstance(data, torch.Tensor), f"Data type {type(data)} is not supported"
             if data.is_sparse:
                 # 稀疏张量的内存占用
                 storage = data.storage()
@@ -266,8 +289,14 @@ class BaseWorker(BaseRayWorker, ABC):
             size += total_bytes
         return size
 
-    def broadcast_data_hccl(self, rank_flg, experience_columns,
-                            batch_data, batch_data_length, use_vllm, index):
+    def broadcast_data_hccl(self, data: BroadcastHcclParameter):
+        rank_flg = data.rank_flg
+        experience_columns = data.experience_columns
+        batch_data = data.batch_data
+        batch_data_length = data.batch_data_length
+        use_vllm = data.use_vllm
+        index = data.index
+
         for key in experience_columns:
             if rank_flg:
                 batch_data_shape = torch.tensor(batch_data[key].shape,
@@ -399,12 +428,16 @@ class BaseWorker(BaseRayWorker, ABC):
 
         return index_without_pad
 
-    def dispatch_transfer_dock_data_zmq(self, experience_consumer_stage,
-                                        experience_columns, experience_count, tp_size=1, cp_size=1, cp_algo=None,
-                                        use_vllm=False, indexes=None,
-                                        get_n_samples=True):
-        assert self.zmq_role == ZMQ_ROLE_SERVER or self.zmq_role == ZMQ_ROLE_CLIENT, \
-            f"zmq_role should be {ZMQ_ROLE_SERVER} or {ZMQ_ROLE_CLIENT}, but got {self.zmq_role}"
+    def dispatch_transfer_dock_data_zmq(self, para: DispatchZmqParameter):
+        experience_consumer_stage = para.experience_consumer_stage
+        experience_columns = para.experience_columns
+        experience_count = para.experience_count
+        tp_size = para.tp_size
+        cp_size = para.cp_size
+        cp_algo = para.cp_algo
+        use_vllm = para.use_vllm
+        indexes = para.indexes
+        get_n_samples = para.get_n_samples
 
         if use_vllm:
             server_flag = True if hasattr(self, "zmq_server_vllm") else False
@@ -493,9 +526,9 @@ class BaseWorker(BaseRayWorker, ABC):
                 rank_flg = (get_tensor_model_parallel_rank(self.parallel_state, use_vllm) == 0 and
                             get_pipeline_model_parallel_rank(self.parallel_state, use_vllm) == 0)
 
-            index_without_pad = self.broadcast_data_hccl(rank_flg, experience_columns,
-                                                         batch_data, batch_data_length, use_vllm,
-                                                         index_dict["index"])
+            data_hccl = BroadcastHcclParameter(rank_flg, experience_columns,
+                                               batch_data, batch_data_length, use_vllm, index_dict["index"])
+            index_without_pad = self.broadcast_data_hccl(data_hccl)
             if len(mm_columns) > 0:
                 batch_mm_data = self.get_batch_mm_data(batch_mm_data, mm_columns, rank_flg, use_vllm)
 
@@ -506,7 +539,12 @@ class BaseWorker(BaseRayWorker, ABC):
                     batch_mm_data = unpack_mm_experience(batch_mm_data)
                     padded_batch_data.update(batch_mm_data)
                 else:
-                    padded_batch_data = unpack_pad_experience(batch_data, batch_data_length, pad_id, tp_size * cp_size)
+                    if cp_algo == "megatron_cp_algo":
+                        padded_batch_data = unpack_pad_experience(batch_data, batch_data_length,
+                                                                  pad_id, 2 * tp_size * cp_size)
+                    else:
+                        padded_batch_data = unpack_pad_experience(batch_data, batch_data_length,
+                                                                  pad_id, tp_size * cp_size)
 
                 return padded_batch_data, index_without_pad
 
@@ -518,10 +556,11 @@ class BaseWorker(BaseRayWorker, ABC):
                                     use_vllm=False, indexes=None,
                                     get_n_samples=True):
         if self.zmq_role != ZMQ_ROLE_NONE:
-            return self.dispatch_transfer_dock_data_zmq(experience_consumer_stage,
-                                                        experience_columns, experience_count,
-                                                        tp_size, cp_size, cp_algo,
-                                                        use_vllm, indexes, get_n_samples)
+            zmq_parameter = DispatchZmqParameter(experience_consumer_stage,
+                                                 experience_columns, experience_count,
+                                                 tp_size, cp_size, cp_algo,
+                                                 use_vllm, indexes, get_n_samples)
+            return self.dispatch_transfer_dock_data_zmq(zmq_parameter)
 
         pad_id = self.tokenizer.pad if self.tokenizer.pad else self.tokenizer.eod
         if is_multimodal():
@@ -589,8 +628,9 @@ class BaseWorker(BaseRayWorker, ABC):
         if rank_flg:
             batch_data, batch_data_length = pack_experience_columns(batch_data, experience_count)
 
-        index_without_pad = self.broadcast_data_hccl(rank_flg, experience_columns,
-                                                     batch_data, batch_data_length, use_vllm, index)
+        data_hccl = BroadcastHcclParameter(rank_flg, experience_columns,
+                                           batch_data, batch_data_length, use_vllm, index)
+        index_without_pad = self.broadcast_data_hccl(data_hccl)
         if len(mm_columns) > 0:
             batch_mm_data = self.get_batch_mm_data(batch_mm_data, mm_columns, rank_flg, use_vllm)
 
