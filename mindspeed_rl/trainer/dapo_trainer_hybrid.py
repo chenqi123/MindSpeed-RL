@@ -8,7 +8,7 @@ from mindspeed_rl.utils.tokenizer import BaseTokenizer
 from mindspeed_rl.workers.dynamic_sampling import DynamicSampling
 from mindspeed_rl.workers.rule_reward import RuleReward
 from mindspeed_rl.trainer.base import RayBaseTrainer
-from mindspeed_rl.trainer.utils.transfer_dock import GRPOTransferDock, put_prompts_experience
+from mindspeed_rl.trainer.utils.transfer_dock import put_prompts, TransferDockManager, DistributedStorageNode
 from mindspeed_rl.trainer.utils.compute_utils import compute_advantage, compute_dapo_data_metrics
 from mindspeed_rl.workers.scheduler.launcher import RayActorGroup
 from mindspeed_rl.utils.loggers import Loggers

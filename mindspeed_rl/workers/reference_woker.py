@@ -98,6 +98,9 @@ class ReferenceWorkerBase(BaseWorker):
         self.mm_td = mm_td
         self.sampling_transfer_dock = sampling_transfer_dock
 
+    def init_metrics(self, metrics):
+        self.metrics = metrics
+
     @mstx_timer_decorator
     def compute_ref_log_prob(self):
         experience_consumer_stage = 'ref_log_prob'
@@ -124,7 +127,7 @@ class ReferenceWorkerBase(BaseWorker):
                 start_time = time.time()
                 start_time_defined = True
                 ray.get(
-                    self.td.update_metrics.remote(
+                    self.metrics.update.remote(
                         "start_time/reference_model",
                         value=[round(start_time, 4)],
                         cumulate=True
@@ -142,7 +145,7 @@ class ReferenceWorkerBase(BaseWorker):
                     self.collect_transfer_dock_data(output, index)
                     end_time = time.time()
                     ray.get(
-                        self.td.update_metrics.remote(
+                        self.metrics.update.remote(
                             "timing/reference_model",
                             value=[round(end_time, 4), round(start_time, 4)],
                             cumulate=True
@@ -154,7 +157,7 @@ class ReferenceWorkerBase(BaseWorker):
         if is_pipeline_last_stage(parallel_state, use_vllm) and get_tensor_model_parallel_rank(parallel_state, use_vllm) == 0 and self.parallel_state.get_context_parallel_rank() == 0:
             ref_end_time = time.time()
             ray.get(
-                    self.td.update_metrics.remote(
+                    self.metrics.update.remote(
                         "end_time/reference",
                         value=[round(ref_end_time, 4)]
                     )

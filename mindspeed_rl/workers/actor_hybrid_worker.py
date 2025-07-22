@@ -146,11 +146,17 @@ class ActorHybridWorkerBase(BaseWorker):
         self.sampling_transfer_dock = sampling_transfer_dock
         self.empty_cache()
 
+    def init_metrics(self, metrics):
+        self.metrics = metrics
+
     def get_iteration(self):
         return self.args.iteration
 
     def get_consumed_train_samples(self):
         return self.args.consumed_train_samples
+
+    def get_distributed_node_num(self):
+        return self.parallel_state.get_data_parallel_world_size()
 
     def enter_infer_mode(self):
         if self.state == ActorState.INFER:
@@ -161,7 +167,7 @@ class ActorHybridWorkerBase(BaseWorker):
         self.state = ActorState.INFER
         end_time = time.time()
         ray.get(
-            self.td.update_metrics.remote(
+            self.metrics.update.remote(
                 "timing/resharding_enter_infer",
                 value=[end_time - start_time],
                 cumulate=True
@@ -176,7 +182,7 @@ class ActorHybridWorkerBase(BaseWorker):
         self.state = ActorState.NONE
         end_time = time.time()
         ray.get(
-            self.td.update_metrics.remote(
+            self.metrics.update.remote(
                 "timing/resharding_exit_infer",
                 value=[end_time - start_time],
                 cumulate=True
@@ -205,27 +211,20 @@ class ActorHybridWorkerBase(BaseWorker):
 
         if skip_actor_log_prob:
             experience_columns.remove('old_log_prob')
-
+        print(f"skip_actor_log_prob-{skip_actor_log_prob}")
         #get lr
         learning_rate = None
         for param_group in self.optimizer.param_groups:
             learning_rate = param_group['lr']
-        ray.get(self.td.update_metrics.remote(key='param/lr', value=learning_rate))
-        sorted_indexes = self.get_dp_range_indexes(
-            experience_count,
-            use_vllm=False,
-            assign_batch_size=experience_count
-        ) if self.rl_config.guarantee_order else None
-
-        actor_update_profiler = profiler_start(
-            self.profiler_config,
-            role="actor_update",
-            profiler_iteration=self.prof_iteration
-        )
-
+        ray.get(self.metrics.update.remote(key='param/lr', value=learning_rate))
+        sorted_indexes = self.get_dp_range_indexes(experience_count, use_vllm=False,
+                                                   assign_batch_size=experience_count) if self.rl_config.guarantee_order else None
+        actor_update_profiler = profiler_start(self.profiler_config, role="actor_update",
+                                               profiler_iteration=self.prof_iteration)
         MsProbe.debugger_start(self.model[0], tag='actor_update')
-
         start_time_defined = False
+
+
         while self.all_consumed(experience_consumer_stage, sorted_indexes) > 0:
             batch_data, index = self.dispatch_transfer_dock_data(
                 experience_consumer_stage,
@@ -247,9 +246,9 @@ class ActorHybridWorkerBase(BaseWorker):
                 self.num_floating_point_operations_so_far += num_floating_point_operations(self.args,
                                                                                            self.megatron_config.global_batch_size)
                 if self.parallel_state.is_pipeline_last_stage(ignore_virtual=True) and self.parallel_state.get_tensor_model_parallel_rank() == 0 and self.parallel_state.get_context_parallel_rank() == 0:
-                    ray.get(self.td.update_metrics.remote(value=metrics, cumulate=True))
+                    ray.get(self.metrics.update.remote(value=metrics, cumulate=True))
                     ray.get(
-                        self.td.update_metrics.remote(
+                        self.metrics.update.remote(
                             "timing/update",
                             value=[round(time.time(), 4), round(start_time, 4)],
                             cumulate=True
@@ -265,7 +264,7 @@ class ActorHybridWorkerBase(BaseWorker):
         self.sharding_manager.exit_train_mode()
         sharding_train_interval += (time.time() - start_sharding_exit_train)
         ray.get(
-            self.td.update_metrics.remote(
+            self.metrics.update.remote(
                 "timing/resharding_to_train",
                 value=[sharding_train_interval],
                 cumulate=True
@@ -313,8 +312,8 @@ class ActorHybridWorkerBase(BaseWorker):
                 cp_size=self.megatron_config.context_parallel_size,
                 cp_algo=self.megatron_config.context_parallel_algo,
                 indexes=sorted_indexes.pop(0) if self.rl_config.guarantee_order else None,
-                use_vllm=True
-            )
+                use_vllm=True,
+                pad_token_id=pad_token_id)
             if not start_time_defined:
                 start_time = time.time()
                 start_time_defined = True
@@ -343,7 +342,7 @@ class ActorHybridWorkerBase(BaseWorker):
             sharding_infer_interval += (time.time() - start_sharding_exit_infer)
 
             ray.get(
-                self.td.update_metrics.remote(
+                self.metrics.update.remote(
                     "timing/resharding_to_infer",
                     value=[sharding_infer_interval],
                     cumulate=True
@@ -384,11 +383,12 @@ class ActorHybridWorkerBase(BaseWorker):
         }
         if is_multimodal():
             outputs['prompt_length'] = batch_data['input_ids_length']
+        #print(f"output{outputs}")
         self.collect_transfer_dock_data(outputs, index, use_vllm=True)
         end_time = time.time()
         MsProbe.save_data({"responses": responses, "prompts": prompts})
         ray.get(
-            self.td.update_metrics.remote(
+            self.metrics.update.remote(
                 "timing/rollout",
                 value=[round(end_time, 4), round(start_time, 4)],
                 cumulate=True
@@ -425,7 +425,7 @@ class ActorHybridWorkerBase(BaseWorker):
 
         end_time = time.time()
         ray.get(
-            self.td.update_metrics.remote(
+            self.metrics.update.remote(
                 "timing/rollout",
                 value=[round(end_time, 4), round(start_time, 4)],
                 cumulate=True
@@ -482,14 +482,14 @@ class ActorHybridWorkerBase(BaseWorker):
                     self.collect_transfer_dock_data(output, index)
                 end_time = time.time()
                 ray.get(
-                        self.td.update_metrics.remote(
+                        self.metrics.update.remote(
                             "timing/old_log_p",
                             value=[round(end_time, 4), round(start_time, 4)],
                             cumulate=True
                         )
                 )
                 ray.get(
-                        self.td.update_metrics.remote(
+                        self.metrics.update.remote(
                             "end_time/old_log_p",
                             value=[round(end_time, 4)],
                             cumulate=True
