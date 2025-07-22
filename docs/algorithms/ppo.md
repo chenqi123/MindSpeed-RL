@@ -146,8 +146,8 @@ rl_config:
 | `critic/vf_clipfrac`               | PPO中critic model裁剪机制生效的比例，反映了策略更新幅度的稳定性         |
 | `critic/vf_clipfrac`               | PPO中critic model裁剪机制生效的比例，反映了策略更新幅度的稳定性         |
 | `{verifier_function}_rewards/mean` | 规则奖励打分的平均总奖励值                                   |
-| `param/lr`                         | actor model学习率，优化器当前使用的学习率                               |
-| `ppo/lr`                           | critic model学习率，优化器当前使用的学习率                               |
+| `actor/lr`                         | actor model学习率，优化器当前使用的学习率                               |
+| `critic/lr`                        | critic model学习率，优化器当前使用的学习率                               |
 | `critic/score/mean`                | 开启奖励模型时的reward均值                                   |
 | `critic/score/max`                 | 奖励模型及规则奖励对同一个样本的reward最大值                 |
 | `critic/score/min `                | 奖励模型及规则奖励对同一个样本的reward最小值                 |

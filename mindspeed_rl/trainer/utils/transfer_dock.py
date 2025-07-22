@@ -188,7 +188,7 @@ class TransferDock(ABC):
                 elapsed_time > self.timeout
                 and elapsed_time % self.timeout_interval < 0.1
             ):
-                logger.warning(f"TIMEOUT: data_ready has slept {elapsed_time} second")
+                logger.warning(f"TIMEOUT: data_ready has slept {elapsed_time} second, please check {single_column}")
             time.sleep(0.1)
             if len(indexes) == 1:
                 data_ready = self.experience_data_status[single_column][indexes] == 1

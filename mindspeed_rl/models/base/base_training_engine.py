@@ -189,6 +189,7 @@ class BaseTrainingEngine(ABC):
                                        use_remove_padding=self.use_remove_padding,
                                        seqlens_in_batch=seqlens_in_batch,
                                        cu_seqlens_padded=cu_seqlens_padded,
+                                       seq_len=seq_len,
                                        use_dynamic_bsz=self.use_dynamic_bsz,
                                        actual_micro_batch_size=batch_size / n_micro_batch)
             else:
