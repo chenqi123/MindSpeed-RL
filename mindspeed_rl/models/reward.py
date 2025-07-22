@@ -45,6 +45,6 @@ class Reward(BaseTrainingEngine):
         torch.Tensor, Dict[str, torch.Tensor]]:
         return output, batch
 
-    @mstx_timer_decorator
+    @mstx_timer_decorator(domain_name="reward")
     def compute_rm_score(self, data: Dict) -> Tensor:
         return super().forward(data)

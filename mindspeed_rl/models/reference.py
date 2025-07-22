@@ -44,6 +44,6 @@ class Reference(BaseTrainingEngine):
                                              batch: Dict[str, torch.Tensor]) -> (Tensor, Dict):
         return output, batch
 
-    @mstx_timer_decorator
+    @mstx_timer_decorator(domain_name="reference")
     def compute_log_prob(self, data: Dict) -> (Tensor, Dict):
         return super().forward(data)

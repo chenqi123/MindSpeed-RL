@@ -9,6 +9,8 @@ import torch
 from mindspeed_rl.config_cls.megatron_config import MegatronConfig
 from mindspeed_rl.config_cls.rl_config import RLConfig
 from mindspeed_rl.config_cls.generate_config import GenerateConfig
+from mindspeed_rl.config_cls.mindstudio_config import ProfilerConfig
+from mindspeed_rl.utils.utils import mstx_timer_decorator, profiler_start, profiler_step
 from mindspeed_rl.models.reward import Reward
 from mindspeed_rl.trainer.utils.compute_utils import get_last_reward
 from mindspeed_rl.utils.tokenizer import BaseTokenizer
@@ -41,6 +43,7 @@ class RewardWorkerBase(BaseWorker):
             initialize_func: Callable,
             tokenizer: BaseTokenizer = None,
             get_megatron_module: Callable = None,
+            profiler_config: ProfilerConfig = None,
             **kwargs
     ):
         super().__init__(
@@ -51,9 +54,11 @@ class RewardWorkerBase(BaseWorker):
             initialize_func=initialize_func,
             tokenizer=tokenizer,
             get_megatron_module=get_megatron_module,
+            profiler_config=profiler_config,
             **kwargs
         )
         self.reward = None
+        self.reward_prof_iteration = 1
 
     def initialize(self):
         self.setup_distributed_rank()
@@ -97,6 +102,8 @@ class RewardWorkerBase(BaseWorker):
 
         sorted_indexes = self.get_dp_range_indexes(experience_count,
                                                    use_vllm=False) if self.rl_config.guarantee_order else None
+        reward_profiler = profiler_start(self.profiler_config, role="reward",
+                                         profiler_iteration=self.reward_prof_iteration)
 
         start_time_defined = False
         while self.all_consumed(experience_consumer_stage, sorted_indexes) > 0:
@@ -139,6 +146,7 @@ class RewardWorkerBase(BaseWorker):
                         cumulate=True
                     )
                 )
+        profiler_step(reward_profiler)
         parallel_state = get_parallel_state()
         use_vllm = False
         if is_pipeline_last_stage(parallel_state, use_vllm) and get_tensor_model_parallel_rank(parallel_state, use_vllm) == 0 and self.parallel_state.get_context_parallel_rank() == 0:
@@ -149,6 +157,7 @@ class RewardWorkerBase(BaseWorker):
                         value=[round(rwd_end_time, 4)]
                     )
             )
+        self.reward_prof_iteration+=1
 
 
 @ray.remote(resources={"NPU": 0.1})
