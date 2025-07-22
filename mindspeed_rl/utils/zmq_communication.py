@@ -284,7 +284,7 @@ class ZmqServer:
                 ready_pubsub_rank.add(message.get("rank"))
                 self.register.send_json({"type": "register_ack", "status": "ok"})
             else:
-                logger.error(f"receive unknown data: {message}")
+                logger.error(f"wait client receive unknown data")
         debug_info = (f"rank: {self.server_info.global_rank}, wait all clients success, "
                       f"pubsub clients: {ready_pubsub_rank}")
         logger.debug(debug_info)
@@ -436,5 +436,5 @@ class ZmqClient:
             s.close()
             return local_ip
         except Exception as e:
-            logger.error(f"get local ip address error: {e}")
+            logger.error(f"get ip address failed: {e}")
             return "127.0.0.1"

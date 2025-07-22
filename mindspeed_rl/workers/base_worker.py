@@ -2,7 +2,7 @@
 
 import os
 from abc import ABC
-from typing import List, Callable, Dict
+from typing import List, Callable, Any
 import socket
 from dataclasses import dataclass
 
@@ -50,23 +50,23 @@ _DP_RANGE_DATA_NOT_CONSUMED_FLAG = 1
 @dataclass
 class BroadcastHcclParameter:
     rank_flg: bool
-    experience_columns: List
-    batch_data: Dict
+    experience_columns: List[str]
+    batch_data: Any
     batch_data_length: int
     use_vllm: bool
-    index: Dict
+    index: Any
 
 
 @dataclass
 class DispatchZmqParameter:
     experience_consumer_stage: str
-    experience_columns: List
+    experience_columns: List[str]
     experience_count: int
     tp_size: int = 1
     cp_size: int = 1
     cp_algo: str = None
     use_vllm: bool = False
-    indexes: List = None
+    indexes: List[int] = None
     get_n_samples: bool = True
 
 
