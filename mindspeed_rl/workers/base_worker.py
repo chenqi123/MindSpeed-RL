@@ -2,7 +2,7 @@
 
 import os
 from abc import ABC
-from typing import List, Callable, Any
+from typing import Any, Callable, List
 import socket
 from dataclasses import dataclass
 
