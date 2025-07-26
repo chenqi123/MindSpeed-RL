@@ -22,7 +22,7 @@ env_vars:
   # 指定不使用 LCCL 通信
   USING_LCCL_COM: '0'
   # HCCL通信层单次传输的最大缓冲区大小（单位MB），影响跨设备通信效率
-  HCCL_BUFFSIZE: '256'
+  HCCL_BUFFSIZE: '1280'
   # 使用vLLM的V1 engine API（v1接口），兼容性选项
   VLLM_USE_V1: '1'
   # 指定使用的vLLM版本号
@@ -37,6 +37,8 @@ env_vars:
   CPU_AFFINITY_CONF: '1'
   # COC指定环境变量
   LCAL_COMM_ID: '127.0.0.1:27001'
+  # HCCL通信模式
+  HCCL_OP_EXPANSION_MODE: "AIV"
 #指定 GLOO 框架通信网卡
 #  GLOO_SOCKET_IFNAME: "Your SOCKET IFNAME"
 #指定 TP 相关通信网卡
