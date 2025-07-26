@@ -157,7 +157,7 @@ class VLLMInferEngine(BaseInferEngine):
             update_megatron_weight_loader()
 
         limit_mm_per_prompt_dict = {}
-        ascend_scheduler_config = {"enabled": True,}
+        ascend_scheduler_config = {"enabled": True}
         graph_batch_sizes = [max_num_seqs]
         if is_multimodal():
             if limit_mm_image_per_prompt > 0:
