@@ -158,7 +158,7 @@ class VLLMInferEngine(BaseInferEngine):
 
         limit_mm_per_prompt_dict = {}
         ascend_scheduler_config = {"enabled": True}
-        graph_batch_sizes = [max_num_seqs]
+        graph_batch_sizes = [max_num_seqs] if torchair_graph else []
         if is_multimodal():
             if limit_mm_image_per_prompt > 0:
                 limit_mm_per_prompt_dict['image'] = limit_mm_image_per_prompt
