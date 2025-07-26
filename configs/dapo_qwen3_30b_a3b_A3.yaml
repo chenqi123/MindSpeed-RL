@@ -41,7 +41,7 @@ actor_config:
   moe_tp_extend_ep: true
   gemm_gradient_accumulation_fusion: true
   tensor_model_parallel_size: 4
-  pipeline_model_parallel_size: 1
+  pipeline_model_parallel_size: 2
   expert_model_parallel_size: 2
   lr: 1e-6
   lr_decay_style: constant
@@ -108,7 +108,8 @@ rl_config:
     num_npus: 16
 
 generate_config:
-  enforce_eager: true
+  enforce_eager: false
+  torchair_graph: true
   enable_expert_parallel: true
   trust_remote_code: true
   offload_train_optimizer: true
@@ -118,10 +119,10 @@ generate_config:
   # 推理时的并行配置
   infer_tensor_parallel_size: 1
   infer_pipeline_parallel_size: 1
-  infer_expert_parallel_size: 8   # 同步修改runtime_env.yaml中VLLM_DP_SIZE的值，建议保持一致
+  infer_expert_parallel_size: 16   # 同步修改runtime_env.yaml中VLLM_DP_SIZE的值，建议保持一致
 
   # vllm 模型相关设置
-  max_num_seqs: 1024
+  max_num_seqs: 16
   max_model_len: 4096
   max_num_batched_tokens: 8192
   dtype: "bfloat16"
