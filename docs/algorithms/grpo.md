@@ -73,9 +73,10 @@ bash examples/data/preprocess_data.sh deepscaler
 
 以 Qwen25 7B 模型为例,在启动训练之前，需要修改[ 启动脚本 ](../../examples/grpo/grpo_trainer_qwen25_7b.sh)的配置：
 1. 根据实际安装路径设置 jemalloc 环境变量，用于更好管理内存，避免长跑过程中内存 OOM ，例如：export LD_PRELOAD=/usr/local/lib/libjemalloc.so.2 
-2. 修改 DEFAULT_YAML 为指定的 yaml，目前已支持的配置文件放置在 configs / 文件夹下，具体参数说明可见 [配置文件参数介绍](../features/grpo_yaml.md)；
+2. 修改 DEFAULT_YAML 为指定的 yaml，目前已支持的配置文件放置在 configs / 文件夹下，同时需要对[ 环境变量配置文件 ](../../configs/envs/runtime_env.yaml) 中的 VLLM_DP_SIZE 及 HCCL_SOCKET_IFNAME 等参数进行配置，具体参数说明可见 [配置文件参数介绍](../features/grpo_yaml.md)；
 3. 根据使用机器的情况，修改 NNODES 、NPUS_PER_NODE 配置， 例如单机 A3 可设置 NNODES 为 1 、NPUS_PER_NODE 为16；
-4. 如果是单机，需要保证 MASTER_ADDR 与 CURRENT_IP 一致，如果为多机，需要保证各个机器的 MASTER_ADDR 一致，CURRENT_IP 为各个节点的 IP (需要注意的是MASTER_ADDR 与 CURRENT_IP 不能设置为 localhost)；；
+4. 如果是单机，需要保证 MASTER_ADDR 与 CURRENT_IP 一致，如果为多机，需要保证各个机器的 MASTER_ADDR 一致，CURRENT_IP 为各个节点的 IP (需要注意的是MASTER_ADDR 与 CURRENT_IP 不能设置为 localhost)；
+5. 启动脚本中的 SOCKET_IFNAME 需要设置为 CURRENT_IP 所对应的通信网卡名；
 ```bash
 #上述注意点修改完毕后，可启动脚本开启训练
 bash examples/grpo/grpo_trainer_qwen25_7b.sh
@@ -128,31 +129,31 @@ rl_config:
 
 **其他指标**
 
-| 指标                                    | 说明                                                         |
-| --------------------------------------- | ------------------------------------------------------------ |
-| `actor/entropy`                         | 策略熵，表示策略的随机性或探索能力                           |
-| `actor/kl_loss`                         | kl散度，衡量当前策略与参考策略（如旧策略或参考模型）之间的偏离程度 |
-| `actor/pg_loss`                         | pg_loss，基于优势函数的策略梯度目标函数值，表示当前策略对提升奖励的学习能力。 |
-| `actor/pg_clipfrac`                     | GRPO中裁剪机制生效的比例，反映了策略更新幅度的稳定性         |
-| `actor/ppo_kl`                          | PPO算法的实际 KL 散度                                        |
-| `grad_norm`                             | 梯度范数，表示当前反向传播中参数梯度的整体幅度               |
-| `grpo/{verifier_function}_rewards/mean` | 规则奖励打分的平均总奖励值                                   |
-| `grpo/lr`                               | 学习率，优化器当前使用的学习率                               |
-| `grpo/score/mean`                       | 开启奖励模型时的reward均值                                   |
-| `grpo/score/max`                        | 奖励模型及规则奖励对同一个样本的reward最大值                 |
-| `grpo/score/min `                       | 奖励模型及规则奖励对同一个样本的reward最小值                 |
-| `grpo/rewards/mean`                     | 规则奖励的reward均值；奖励模型对样本的reward经过归一化后的均值 |
-| `grpo/rewards/max`                      | 规则奖励的reward最大值；奖励模型对样本的reward经过归一化后的最大值 |
-| `grpo/rewards/min`                      | 规则奖励的reward最小值；奖励模型对样本的reward经过归一化后的最小值 |
-| `response_length/mean`                  | 平均生成长度，模型生成回复（response）的平均 token 数        |
-| `response_length/min`                   | 最短生成长度，当前 batch 中生成最短的 response 长度          |
-| `response_length/max`                   | 最长生成长度，当前 batch 中生成最长的 response 长度          |
-| `prompt_length/mean`                    | 平均输入长度，输入 prompt 的平均长度                         |
-| `prompt_length/max`                     | 最长输入长度，当前 batch 中最长的 prompt长度                 |
-| `prompt_length/min`                     | 最短输入长度，当前 batch 中最长的 prompt长度                 |
-| `e2e_tps`                               | 端到端的tokens/p/s指标                                       |
-| `update_tps`                            | 训练的tokens/p/s指标                                         |
-| `vllm_tps`                              | 推理的tokens/p/s指标                                         |
+| 指标                                 | 说明                                                         |
+|------------------------------------| ------------------------------------------------------------ |
+| `actor/entropy`                    | 策略熵，表示策略的随机性或探索能力                           |
+| `actor/kl_loss`                    | kl散度，衡量当前策略与参考策略（如旧策略或参考模型）之间的偏离程度 |
+| `actor/pg_loss`                    | pg_loss，基于优势函数的策略梯度目标函数值，表示当前策略对提升奖励的学习能力。 |
+| `actor/pg_clipfrac`                | GRPO中裁剪机制生效的比例，反映了策略更新幅度的稳定性         |
+| `actor/ppo_kl`                     | PPO算法的实际 KL 散度                                        |
+| `grad_norm`                        | 梯度范数，表示当前反向传播中参数梯度的整体幅度               |
+| `{verifier_function}_rewards/mean` | 规则奖励打分的平均总奖励值                                   |
+| `param/lr`                         | 学习率，优化器当前使用的学习率                               |
+| `grpo/score/mean`                  | 开启奖励模型时的reward均值                                   |
+| `grpo/score/max`                   | 奖励模型及规则奖励对同一个样本的reward最大值                 |
+| `grpo/score/min `                  | 奖励模型及规则奖励对同一个样本的reward最小值                 |
+| `grpo/rewards/mean`                | 规则奖励的reward均值；奖励模型对样本的reward经过归一化后的均值 |
+| `grpo/rewards/max`                 | 规则奖励的reward最大值；奖励模型对样本的reward经过归一化后的最大值 |
+| `grpo/rewards/min`                 | 规则奖励的reward最小值；奖励模型对样本的reward经过归一化后的最小值 |
+| `response_length/mean`             | 平均生成长度，模型生成回复（response）的平均 token 数        |
+| `response_length/min`              | 最短生成长度，当前 batch 中生成最短的 response 长度          |
+| `response_length/max`              | 最长生成长度，当前 batch 中生成最长的 response 长度          |
+| `prompt_length/mean`               | 平均输入长度，输入 prompt 的平均长度                         |
+| `prompt_length/max`                | 最长输入长度，当前 batch 中最长的 prompt长度                 |
+| `prompt_length/min`                | 最短输入长度，当前 batch 中最长的 prompt长度                 |
+| `e2e_tps`                          | 端到端的tokens/p/s指标                                       |
+| `update_tps`                       | 训练的tokens/p/s指标                                         |
+| `vllm_tps`                         | 推理的tokens/p/s指标                                         |
 
 * e2e_tps计算方式
 
@@ -172,10 +173,14 @@ $$
 (\text{response_length_mean} + \text{prompt_length_mean}) \times \text{global_batch_size} \times \text{n_samples_per_prompt} / \text{world_size} \ / \text{time_rollout}
 $$
 ## 性能数据
-| 模型         | 机器型号 | GBS | n_samples | max_prompt_length | max_tokens | 端到端 tps | 
-|------------|------|-----|-----------|-------------------|------------|---------| 
-| Qwen25-7B | Atlas A3   | 32  | 8 | 2048              | 2048       | 220     | 
-| Qwen25-32B | Atlas A3   | 64  | 16 | 1024              | 2048       | 220     | 
-| Qwen25-32B | Atlas A2   | 64  | 16  | 1024              | 1024       | 100     |
+
+| 模型                  | 机器型号     | GBS | n_samples | max_prompt_length | max_tokens | 端到端 tps | 
+|---------------------|----------|-----|-----------|-------------------|------------|---------| 
+| Qwen25-7B           | Atlas A3 | 32  | 8         | 2048              | 2048       | 220     | 
+| Qwen25-32B          | Atlas A3 | 64  | 16        | 1024              | 2048       | 220     | 
+| Qwen25-32B          | Atlas A2 | 64  | 16        | 1024              | 1024       | 100     |
+| Qwen3-8B            | Atlas A3 | 32  | 8         | 2048              | 8192       | 252     |
+| DeepSeek-R1-671B    | Atlas A3 | 384 | 32        | 1024              | 2048       | 210     |
+
 
 注：模型 token/p/s 性能数据会打印在日志中, 当前计算公式下，A3单卡性能需要将日志打印的token/p/s性能指数*2。

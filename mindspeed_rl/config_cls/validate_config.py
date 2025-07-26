@@ -80,11 +80,6 @@ def validate_rl_args(
                 "'multimodal' models cannot use 'use_remove_padding' feature! "
                 "Please set 'use_remove_padding=False' in the RLConfig.")
 
-    # 校验图模式配置
-    if not generate_config.enforce_eager:
-        raise ValueError(
-            "'enforce eager' feature is not available to be False at present.")
-              
     # 校验资源分配合理性
     def _validate_resource(resource, t_size, p_size, c_size, component):
         product = t_size * p_size * c_size
@@ -361,17 +356,16 @@ def validate_rl_args(
             f"{len(rl_config.verifier_function)} vs {len(rl_config.verifier_weight)}")
 
     # DAPO Response Overlong 校验
-    if rl_config.overlong_buffer_enable and rl_config.overlong_buffer >= generate_config.sampling_config["max_tokens"]:
+    if rl_config.overlong_buffer_enable:
         max_tokens = generate_config.sampling_config["max_tokens"]
-        raise ValueError(
-            f"Response max length {max_tokens} "
-            f"must greater than Dapo overlong buffer {rl_config.overlong_buffer}")
-
-    if rl_config.overlong_buffer_enable and rl_config.rollout_max_tokens != generate_config.sampling_config["max_tokens"]:
-        max_tokens = generate_config.sampling_config["max_tokens"]
-        raise ValueError(
-            f"overlong rollout_max_tokens and generate rollout_max_tokens mismatch: "
-            f"{len(rl_config.rollout_max_tokens)} vs {max_tokens}")
+        if rl_config.overlong_buffer >= max_tokens:
+            raise ValueError(
+                f"Response max length {max_tokens} "
+                f"must greater than Dapo overlong buffer {rl_config.overlong_buffer}")
+        if rl_config.rollout_max_tokens != max_tokens:
+            raise ValueError(
+                f"overlong rollout_max_tokens and generate rollout_max_tokens mismatch: "
+                f"{len(rl_config.rollout_max_tokens)} vs {max_tokens}")
 
     # DAPO Clip Higher 校验
     if rl_config.clip_higher_enable:
@@ -379,6 +373,15 @@ def validate_rl_args(
             raise ValueError(
                 f"clip_ratio_low {rl_config.clip_ratio_low} "
                 f"must less than clip_ratio_high {rl_config.clip_ratio_high}")
+
+    # DAPO filter metric key值校验
+    if rl_config.filter_groups_enable:
+        metric = rl_config.filter_groups_metric
+        verifier_function = rl_config.verifier_function
+        if metric not in verifier_function:
+            raise ValueError(
+                f"filter_groups_metric {metric} must in verifier_function {verifier_function}")
+        rl_config.filter_groups_metric += "_rewards/mean"
 
 
 def validate_data_handler_config(config):
@@ -400,3 +403,6 @@ def validate_data_handler_config(config):
 
     if not config.pack and config.neat_pack:
         raise ValueError("Require set `pack` True when `neat-pack` is True.")
+
+    if config.enable_thinking and config.prompt_type != 'qwen3':
+        raise ValueError("enable_thinking only support when using qwen3 prompt type")
