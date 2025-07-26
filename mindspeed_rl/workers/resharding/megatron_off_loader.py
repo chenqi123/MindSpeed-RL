@@ -47,9 +47,6 @@ class MegatronOffLoader:
         """
         This function is designed to re-map addresses when enabling the dist_optimizer and DP=1 scenario.
 
-        When the offloaded memory is onloaded back, the previously reused addresses will become invalid,
-        so reinitializing the address mapping is necessary.
-
         For more details, please refer to the
         "reuse_fp32_param_distrib_optimizer_init" function in the "mindspeed/optimizer/distrib_optimizer.py" file
         """
@@ -78,9 +75,6 @@ class MegatronOffLoader:
     def reuse_storage_of_distributed_optimizer_with_dp(self, optimizer):
         """
         This function is designed to re-map addresses when enabling the dist_optimizer and DP > 1 scenario.
-
-        When the offloaded memory is onloaded back, the previously reused addresses will become invalid,
-        so reinitializing the address mapping is necessary.
 
         For more details, please refer to the
         "reuse_fp32_param_distrib_optimizer_init" function in the "mindspeed/optimizer/distrib_optimizer.py" file
@@ -119,9 +113,6 @@ class MegatronOffLoader:
     def reuse_storage_of_float16_optimizer_with_float16_params(self, optimizer):
         """
         This function is designed to re-map addresses when Disabling the dist_optimizer scenario.
-
-        When the offloaded memory is onloaded back, the previously reused addresses will become invalid,
-        so reinitializing the address mapping is necessary.
 
         For more details, please refer to the
         "reuse_fp32_param_init" function in the "mindspeed/optimizer/optimizer.py" file
