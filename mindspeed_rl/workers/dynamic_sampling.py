@@ -34,7 +34,7 @@ class DynamicSampling(object):
             batch_data, index = ray.get(
                 self.sampling_transfer_dock.get_experience.remote(experience_consumer_stage, experience_columns,
                                                                   experience_count, indexes=sorted_indexes.pop(
-                        0) if self.guarantee_order else None))
+                        0) if self.guarantee_order else None, stage_tag="dynamic_sampling"))
             batch_data = remove_padding_tensor_dict_to_dict(batch_data)
             if batch_data and index:
                 # filter by metric values
@@ -52,5 +52,5 @@ class DynamicSampling(object):
                 index_list = ray.get(self.td.prefetch_request_index.remote(len(kept_idx_list)))
                 if index_list:
                     experience_data = padding_dict_to_tensor_dict(experience_data)
-                    ray.get(self.td.put_experience.remote(experience_data, index_list))
+                    ray.get(self.td.put_experience.remote(experience_data, index_list, stage_tag="dynamic_sampling"))
 

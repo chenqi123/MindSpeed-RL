@@ -57,6 +57,7 @@ class RayDAPOTrainer(RayBaseTrainer):
             tokenizer: BaseTokenizer = None,
             dataset_additional_keys: List[str] = None,
             blocking: bool = False,
+            td_status_log: bool = False,
             guarantee_order: bool = False,
             num_cpus_for_local_task: int = 1,
             **kwargs
@@ -78,6 +79,7 @@ class RayDAPOTrainer(RayBaseTrainer):
             tokenizer=tokenizer,
             dataset_additional_keys=dataset_additional_keys,
             blocking=blocking,
+            td_status_log=td_status_log,
             guarantee_order=guarantee_order,
             num_cpus_for_local_task=num_cpus_for_local_task,
             **kwargs
@@ -105,17 +107,17 @@ class RayDAPOTrainer(RayBaseTrainer):
             # 存储动态采样过滤后的数据，用于计算损失、更新权重等
             self.transfer_dock = GRPOTransferDock.remote(self.max_num_prompt_in_batch, self.n_samples_per_prompt,
                                                          self.metrics, addition_columns=self.addition_columns,
-                                                         addition_consumers=self.addition_consumers)
+                                                         addition_consumers=self.addition_consumers, td_status_log=self.td_status_log)
             # 存储动态采样过滤前的数据，用于生成response、计算奖励等
             self.sampling_transfer_dock = GRPOTransferDock.remote(self.global_batch_size, self.n_samples_per_prompt,
                                                                   self.metrics, addition_columns=self.addition_columns,
-                                                                  addition_consumers=self.addition_consumers)
+                                                                  addition_consumers=self.addition_consumers, td_status_log=self.td_status_log)
             for sampling in self.dynamic_sampling_list:
                 sampling.init_transfer_dock.remote(self.transfer_dock, sampling_transfer_dock=self.sampling_transfer_dock)
         else:
             self.transfer_dock = GRPOTransferDock.remote(self.global_batch_size, self.n_samples_per_prompt,
                                                          self.metrics, addition_columns=self.addition_columns,
-                                                         addition_consumers=self.addition_consumers)
+                                                         addition_consumers=self.addition_consumers, td_status_log=self.td_status_log)
 
         self.actor_worker.sync_init_transfer_dock(self.transfer_dock, sampling_transfer_dock=self.sampling_transfer_dock)
         if self.ref_worker:
@@ -164,12 +166,12 @@ class RayDAPOTrainer(RayBaseTrainer):
                 if index_list:
                     batch, indexes = put_prompts_experience(batch, self.n_samples_per_prompt,
                                                             self.dataset_additional_keys, indexes=index_list)
-                    ray.get(self.sampling_transfer_dock.put_experience.remote(data_dict=batch, indexes=indexes))
+                    ray.get(self.sampling_transfer_dock.put_experience.remote(data_dict=batch, indexes=indexes, stage_tag="DAPO_sampling_put_prompts_experience"))
             else:
                 ray.get(self.transfer_dock.clear.remote())
                 batch, indexes = put_prompts_experience(batch, self.n_samples_per_prompt,
                                                         self.dataset_additional_keys)
-                ray.get(self.transfer_dock.put_experience.remote(data_dict=batch, indexes=indexes))
+                ray.get(self.transfer_dock.put_experience.remote(data_dict=batch, indexes=indexes, stage_tag="put_prompts_experience"))
             
             # generate sequences
             logger.info(f"dapo fit generate_sequences")
