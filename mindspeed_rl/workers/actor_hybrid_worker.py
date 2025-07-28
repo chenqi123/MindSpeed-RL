@@ -278,6 +278,7 @@ class ActorHybridWorkerBase(BaseWorker):
         self.save_checkpoint(iteration, self.model, self.optimizer, self.opt_param_scheduler,
                              self.num_floating_point_operations_so_far)
         self.sharding_manager.exit_train_mode()
+        self.empty_cache()
 
     @mstx_timer_decorator
     def generate_sequences(self):

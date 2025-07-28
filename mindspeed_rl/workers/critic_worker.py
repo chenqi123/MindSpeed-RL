@@ -162,7 +162,7 @@ class CriticWorkerBase(BaseWorker):
                     output = {'values': values}
                     self.collect_transfer_dock_data(output, index)
 
-                MsProbe.save_data({"values": values})
+                    MsProbe.save_data({"values": values})
 
                 end_time = time.time()
                 ray.get(
