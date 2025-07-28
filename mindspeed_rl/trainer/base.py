@@ -43,6 +43,7 @@ class RayBaseTrainer(object):
                  use_dp_batch_balance: bool = False,
                  num_cpus_for_local_task: float = 0.1,
                  use_kl_in_reward: bool = False,
+                 partial_rollout_max_split: int = 1,
                  **kwargs):
 
         self.actor_worker = actor_worker
@@ -71,6 +72,7 @@ class RayBaseTrainer(object):
         self.use_dp_batch_balance = use_dp_batch_balance
         self.num_cpus_for_local_task = num_cpus_for_local_task
         self.use_kl_in_reward = use_kl_in_reward
+        self.partial_rollout_max_split = partial_rollout_max_split
         self.kwargs = kwargs
 
         # define KL control
