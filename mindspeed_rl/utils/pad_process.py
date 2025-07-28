@@ -13,6 +13,7 @@ from mindspeed_rl.utils.utils import mstx_timer_decorator
 def padding_dict_to_tensor_dict(experience_data: Dict[str, Union[Tensor, List[Tensor]]]):
     experience_batch = {}
     experience_data_length = []
+    #print(f"experience_data-:{experience_data}")
     for experience_column, value in experience_data.items():
         max_length = max(len(exp) for exp in value)
         padded_tensors = [torch.nn.functional.pad(exp, (0, max_length - len(exp)),

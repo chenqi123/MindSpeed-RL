@@ -340,3 +340,10 @@ class RayActorGroup:
 
     def get_consumed_train_samples(self):
         return ray.get(self.actor_handlers[0].get_consumed_train_samples.remote())
+
+    def get_distributed_node_num(self):
+        return ray.get(self.actor_handlers[0].get_distributed_node_num.remote())
+
+    def sync_init_metrics(self, metrics):
+        for actor in self.actor_handlers:
+            ray.get(actor.init_metrics.remote(metrics))

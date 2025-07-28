@@ -33,7 +33,7 @@ from mindspeed_rl.trainer.utils.parallel_state import (
 )
 from mindspeed_rl.utils.compute import set_parallel_state, set_vocab_parallel
 from mindspeed_rl.utils.utils import get_current_dp_range_indexes, get_current_node_ip
-from mindspeed_rl.trainer.utils.transfer_dock import pack_experience_columns, unpack_pad_experience
+from mindspeed_rl.trainer.utils.transfer_dock import pack_experience_columns, unpack_pad_experience, get_experience, put_experience
 from mindspeed_rl.trainer.utils.mm_transfer_dock import unpack_mm_experience
 from mindspeed_rl.utils.utils import mstx_timer_decorator, is_multimodal
 
@@ -225,7 +225,7 @@ class BaseWorker(BaseRayWorker, ABC):
     def dispatch_transfer_dock_data(self, experience_consumer_stage,
                                     experience_columns, experience_count, tp_size=1, cp_size=1, cp_algo=None,
                                     use_vllm=False, indexes=None,
-                                    get_n_samples=True):
+                                    get_n_samples=True, pad_token_id=0):
         pad_id = self.tokenizer.pad if self.tokenizer.pad else self.tokenizer.eod
         if is_multimodal():
             mm_columns = ray.get(self.mm_td.get_columns.remote(experience_consumer_stage))
@@ -249,18 +249,12 @@ class BaseWorker(BaseRayWorker, ABC):
 
         if rank_flg:
             if self.sampling_transfer_dock and ray.get(self.sampling_transfer_dock.get_cur_index.remote()):
-                batch_data, index = ray.get(
-                    self.sampling_transfer_dock.get_experience.remote(experience_consumer_stage, experience_columns,
-                                                       experience_count, indexes=indexes,
-                                                       get_n_samples=get_n_samples,
-                                                       use_batch_seqlen_balance=self.rl_config.use_dp_batch_balance))  # cpu数据
+                batch_data, index =  get_experience(self.sampling_transfer_dock, experience_consumer_stage, experience_count,
+                                               indexes=indexes, get_n_samples=get_n_samples, pad_token_id=pad_token_id) 
             else:
-                batch_data, index = ray.get(
-                    self.td.get_experience.remote(experience_consumer_stage, experience_columns,
-                                                       experience_count, indexes=indexes,
-                                                       get_n_samples=get_n_samples,
-                                                       use_batch_seqlen_balance=self.rl_config.use_dp_batch_balance))  # cpu数据
-            batch_data = remove_padding_tensor_dict_to_dict(batch_data)
+                batch_data, index =  get_experience(self.td, experience_consumer_stage, experience_count,
+                                               indexes=indexes, get_n_samples=get_n_samples, pad_token_id=pad_token_id) 
+            #batch_data = remove_padding_tensor_dict_to_dict(batch_data)
             if not index:  # 判断是否取出数据，未取出数据为-1
                 index = [-1] * experience_count
             elif is_multimodal():
@@ -312,7 +306,7 @@ class BaseWorker(BaseRayWorker, ABC):
                 batch_data_ndim = torch.tensor(len(batch_data[key].shape),
                                                dtype=torch.int64, device=torch.cuda.current_device())
             else:
-                batch_data_shape = torch.empty(2, device=torch.cuda.current_device(), dtype=torch.int64)  # 最多支持二维张量
+                batch_data_shape = torch.empty(1, device=torch.cuda.current_device(), dtype=torch.int64)  # 最多支持一维张量 ，MM fix
                 batch_data_dtype = torch.empty(1, device=torch.cuda.current_device(), dtype=torch.int64)
                 batch_data_length_shape = torch.empty(1, device=torch.cuda.current_device(), dtype=torch.int64)
                 batch_data_ndim = torch.empty(1, device=torch.cuda.current_device(), dtype=torch.int64)
@@ -437,11 +431,11 @@ class BaseWorker(BaseRayWorker, ABC):
         if is_pipeline_last_stage(self.parallel_state, use_vllm) and get_tensor_model_parallel_rank(self.parallel_state,
                                                                                                     use_vllm) == 0:
             output = {key: value.cpu() if not isinstance(value, List) else value for key, value in output.items()}
-            output = padding_dict_to_tensor_dict(output)
+            #output = padding_dict_to_tensor_dict(output)
             if self.sampling_transfer_dock and ray.get(self.sampling_transfer_dock.get_cur_index.remote()):
-                self.sampling_transfer_dock.put_experience.remote(data_dict=output, indexes=index)
+                put_experience(self.sampling_transfer_dock, data_dict=output, indexes=index)
             else:
-                self.td.put_experience.remote(data_dict=output, indexes=index)
+                put_experience(self.td, data_dict=output, indexes=index)
 
     @mstx_timer_decorator
     def collect_transfer_dock_mm_data(self, output, index, use_vllm=False):

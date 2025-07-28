@@ -5,7 +5,7 @@ from typing import Dict
 
 import numpy as np
 import torch
-
+import ray
 
 class Metric(ABC):
     def __init__(self):
@@ -139,3 +139,42 @@ class Metric(ABC):
         重置指标状态。
         """
         self.metric = {}
+
+    def metrics_post_processing(self) -> Dict[str, torch.Tensor]:
+        """
+        Calculate the mean of each metric across a list of metric dictionaries.
+
+        Args:
+            metrics_list: A list of dictionaries, where each dictionary contains metrics as key-value pairs.
+
+        Returns:
+            metrics_mean: A dictionary where each key is a metric name and
+                        each value is the mean of that metric across all batches.
+        """
+        new_metrics = {}
+        for key, value in self.metric.items():
+            if "timing" in key:
+                if isinstance(value, list):
+                    new_metrics[key] = self.compute_max(key, value) - self.compute_min(key, value)
+                else:
+                    new_metrics[key] = value
+            elif "start_time" in key:
+                if isinstance(value, list):
+                    new_metrics[key] = self.compute_min(key, value)
+                else:
+                    new_metrics[key] = value
+            elif "end_time" in key:
+                if isinstance(value, list):
+                    new_metrics[key] = self.compute_max(key, value)
+                else:
+                    new_metrics[key] = value
+            elif isinstance(value, list):
+                new_metrics[key] = self.compute_mean(key, value)
+            else:
+                new_metrics[key] = value
+        return new_metrics
+
+
+@ray.remote
+class ActorMetric(Metric):
+    pass
