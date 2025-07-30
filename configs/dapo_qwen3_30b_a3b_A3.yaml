@@ -52,8 +52,8 @@ actor_config:
   adam_beta1: 0.9
   adam_beta2: 0.999
   finetune: true
-  load: ./Qwen3-30B-A3B-tp4-pp1-ep2/
-  save: ./save
+  load: ./ckpt
+  save: ./ckpt
   no_load_optim: true
   no_load_rng: true
   no_save_optim: false
@@ -76,7 +76,7 @@ rl_config:
   epochs: 1
   clip_ratio: 0.2
   entropy_coeff: 0.0
-  # shuffle_minibatch: false
+  shuffle_minibatch: false
   n_samples_per_prompt: 8
   rule_reward: true
   verifier_function: ["acc_for_dapo"]
@@ -119,6 +119,7 @@ generate_config:
   infer_tensor_parallel_size: 1
   infer_pipeline_parallel_size: 1
   infer_expert_parallel_size: 8   # 同步修改runtime_env.yaml中VLLM_DP_SIZE的值，建议保持一致
+  infer_expert_tensor_parallel_size: 2
 
   # vllm 模型相关设置
   max_num_seqs: 1024

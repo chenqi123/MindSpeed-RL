@@ -63,6 +63,9 @@ class GenerateConfig(BaseConfig):
         # 推理时的专家并行大小，默认为 1
         self.infer_expert_parallel_size = 1
 
+        # 推理时的ETP并行大小，默认为 1
+        self.infer_expert_tensor_parallel_size = 1
+
         # 最大可处理的序列数量，默认为 1
         self.max_num_seqs = 1
 
