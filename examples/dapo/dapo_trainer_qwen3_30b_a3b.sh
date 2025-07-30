@@ -19,7 +19,7 @@ export LCAL_COMM_ID=127.0.0.1:27001
 NNODES=1
 NPUS_PER_NODE=16
 #修改为对应主节点IP
-MASTER_ADDR="localhost"
+MASTER_ADDR="IP FOR MASTER NODE"
 #获取当前机器IP
 CURRENT_IP=$(ip -4 addr show $(ip -o -4 route show to default | awk '{print $5}') | grep -oP '(?<=inet\s)\d+(\.\d+){3}')
 

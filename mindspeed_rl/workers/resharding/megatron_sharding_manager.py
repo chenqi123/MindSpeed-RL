@@ -47,6 +47,7 @@ class MegatronShardingManager:
             infer_tensor_parallel_size=None,
             infer_pipeline_parallel_size=None,
             infer_expert_parallel_size=None,
+            infer_expert_tensor_parallel_size=None,
             num_layer_list=None,
             moe_tp_extend_ep=None,
             parallel_state=None,
@@ -66,6 +67,7 @@ class MegatronShardingManager:
             infer_tensor_parallel_size (int): Tensor parallel size during inference.
             infer_pipeline_parallel_size (int): Pipeline parallel size during inference.
             infer_expert_parallel_size (int): Expert parallel size during inference.
+            infer_expert_tensor_parallel_size (int): Expert tensor parallel size during inference.
             num_layer_list (str): a list of number of layers, seperated by comma; e.g., 4,4,4,4.
             moe_tp_extend_ep (bool): Controls whether expert model parameters are split across multiple GPUs.
             parallel_state (ModuleType): Megatron parallel state of the model.
@@ -83,6 +85,7 @@ class MegatronShardingManager:
             infer_tensor_parallel_size=infer_tensor_parallel_size,
             infer_pipeline_parallel_size=infer_pipeline_parallel_size,
             infer_expert_parallel_size=infer_expert_parallel_size,
+            infer_expert_tensor_parallel_size=infer_expert_tensor_parallel_size,
             num_layer_list=num_layer_list,
             moe_tp_extend_ep=moe_tp_extend_ep,
             parallel_state=parallel_state,

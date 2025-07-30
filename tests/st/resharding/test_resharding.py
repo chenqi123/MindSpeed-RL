@@ -318,6 +318,7 @@ class TestActor():
             infer_tensor_parallel_size=args.infer_tp,
             infer_pipeline_parallel_size=args.infer_pp,
             infer_expert_parallel_size=args.infer_ep,
+            infer_expert_tensor_parallel_size=args.infer_etp,
             sampling_config=sampling_config,
             max_num_seqs=16,
             max_model_len=4096,
@@ -339,6 +340,7 @@ class TestActor():
             infer_tensor_parallel_size=args.infer_tp,
             infer_pipeline_parallel_size=args.infer_pp,
             infer_expert_parallel_size=args.infer_ep,
+            infer_expert_tensor_parallel_size=args.infer_etp,
             num_layer_list=None,
             moe_tp_extend_ep=False,
             parallel_state=mpu,
@@ -383,6 +385,7 @@ def parse_args():
     parser.add_argument("--infer-tp", type=int, default=4)
     parser.add_argument("--infer-pp", type=int, default=1)
     parser.add_argument("--infer-ep", type=int, default=1)
+    parser.add_argument("--infer-etp", type=int, default=1)
     return parser.parse_args()
 
 
