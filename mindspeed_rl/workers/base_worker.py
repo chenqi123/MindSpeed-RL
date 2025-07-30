@@ -219,7 +219,7 @@ class BaseWorker(BaseRayWorker, ABC):
                 server_info.dp_world_size = (self.parallel_state.get_tensor_model_parallel_world_size() *
                                              self.parallel_state.get_pipeline_model_parallel_world_size() *
                                              self.parallel_state.get_context_parallel_world_size())
-                server_info.ip_addr = self._get_current_node_ip()
+                server_info.ip_addr = ray._private.services.get_node_ip_address().strip("[]")
                 server_info.register_port = self._get_free_port()
                 server_info.publisher_port = self._get_free_port()
                 server_info.reliability_port = self._get_free_port()
