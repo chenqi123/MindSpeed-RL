@@ -235,10 +235,9 @@ def metrics_sort(metrics, time_all) -> Dict[str, Tensor]:
     reference_end_time = metrics.pop('end_time/reference', None)
     is_reference_exist = True if reference_end_time is not None else False
 
-    if is_reference_exist:
-        custom_order = ['timing/all', 'timing/update', 'timing/resharding_to_infer', 'timing/rollout', 'timing/resharding_to_train', 'timing/old_log_p', 'timing/reference_model', 'timing/non_overlap_reference_model']
-    else:
-        custom_order = ['timing/all', 'timing/update', 'timing/resharding_to_infer', 'timing/rollout', 'timing/resharding_to_train', 'timing/old_log_p']
+    if not is_reference_exist:
+        custom_order.remove('timing/reference_model')
+        custom_order.remove('timing/non_overlap_reference_model')
         reference_end_time = 0
 
     if old_log_p_end_time is None:
@@ -279,7 +278,7 @@ def metrics_sort(metrics, time_all) -> Dict[str, Tensor]:
     return sorted_metric
 
 
-def compute_tps(compute_kwargs, metrics_result, gbs, n_samples, time_all, log_max_throughput):
+def compute_tps(compute_kwargs, metrics_result, gbs, n_samples, time_all, log_max_throughput=False):
     actor_resource = compute_kwargs.get('actor_resource', {})
     reference_resource = compute_kwargs.get('reference_resource', {})
     reward_resource = compute_kwargs.get('reward_resource', None)

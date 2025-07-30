@@ -698,13 +698,16 @@ class Qwen3MoeMVWeightAdaptor(MegatronVLLMWeightAdaptor):
 
 WEIGHT_ADAPTOR_REGISTRY = {
     "Qwen2ForCausalLM": QwenMVWeightAdaptor,
+    "CustomQwen2ForCausalLM": QwenMVWeightAdaptor,
     "Qwen3ForCausalLM": Qwen3MvWeightAdaptor,
+    "CustomQwen3ForCausalLM": Qwen3MvWeightAdaptor,
     "DeepseekV3ForCausalLM": DeepSeekMVWeightAdaptor,
     "DeepseekV2ForCausalLM": DeepSeekMVWeightAdaptor,
     "CustomDeepseekV2ForCausalLM": DeepSeekMVWeightAdaptor,
     "CustomDeepseekV3ForCausalLM": DeepSeekMVWeightAdaptor,
     "Qwen2_5_VLForConditionalGeneration": Qwen2_5_VLWeightAdaptor,
     "CustomQwen3MoeForCausalLM": Qwen3MoeMVWeightAdaptor,
+    "AscendQwen2_5_VLForConditionalGeneration_Without_Padding": Qwen2_5_VLWeightAdaptor,
 }
 
 
