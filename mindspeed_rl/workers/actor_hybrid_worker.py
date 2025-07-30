@@ -306,7 +306,7 @@ class ActorHybridWorkerBase(BaseWorker):
         if self.enable_partial_rollout:
             experience_columns.extend(['responses', 'response_length', 'age'])
 
-        if self.enable_partial_rollout and (self.rl_config.async_engine or self.iteration == self.megatron_config.train_iters -1):
+        if self.enable_partial_rollout and (self.rl_config.async_engine or self.iteration == self.megatron_config.train_iters - 1):
             incomplete_resp_num = ray.get(self.td.get_incomplete_response_num.remote())
             experience_count = int(np.ceil(incomplete_resp_num / self.generate_config.data_parallel_size))
         else:
@@ -387,7 +387,9 @@ class ActorHybridWorkerBase(BaseWorker):
             responses_length_partial = batch_data['response_length']
             responses_partial = truncate_rows(responses, responses_length_partial)
             prompts = truncate_rows(prompts_data, prompt_length_data)
-            prompts_for_vllm = [torch.cat((prompt, response), dim=0) for prompt, response in
+            prompts_for_vllm = [torch.cat(
+                                    (prompt, response), dim=0)
+                                for prompt, response in
                                 zip(prompts, responses_partial)]
             prompts_list = [prompt.numpy().tolist() for prompt in prompts_for_vllm]
         if self.enable_partial_rollout:
@@ -436,7 +438,7 @@ class ActorHybridWorkerBase(BaseWorker):
 
         if self.enable_partial_rollout:
             finish_status = [torch.tensor([0])] * len(responses_length)
-            for idx in range(len(responses)):
+            for idx,_ in enumerate(responses):
                 if responses[idx][-1] == self.tokenizer.eod or \
                         (prompt_length_data[idx][0] + responses_length[
                             idx][0] >= self.generate_config.max_model_len) or responses_length[

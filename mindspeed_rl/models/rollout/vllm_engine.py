@@ -343,7 +343,7 @@ class VLLMInferEngine(BaseInferEngine):
             count = 0
             while self.engine.has_unfinished_requests():
                 count += 1
-                if stop_singal_func is not None and count % 20 == 0: #不必每次调用一次stop_signal_func
+                if stop_singal_func is not None and count % 20 == 0:
                     STOP_SIGNAL = stop_singal_func()
 
                 step_outputs = self.engine.step()

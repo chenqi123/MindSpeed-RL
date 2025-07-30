@@ -416,7 +416,7 @@ class GRPOTransferDock(TransferDock):
                     raise ValueError(
                         f"get experience ERROR: {experience_column} not in TD experience_column {self.experience_columns}"
                     )
-                elif consumer=='actor_rollout' and self.enable_partial_rollout:
+                elif consumer == 'actor_rollout' and self.enable_partial_rollout:
                     experience_columns.remove('age')
 
         if consumer == "actor_rollout" and self.enable_partial_rollout:
@@ -470,7 +470,7 @@ class GRPOTransferDock(TransferDock):
             if sample_num < experience_count and sample_num > 0:
                 min_dp_size_multiple = ((sample_num + dp_size - 1) // dp_size) * dp_size
                 indexes_extend = indexes + [-2] * (min_dp_size_multiple - sample_num)
-                for col, single_exp in enumerate(experience):
+                for col, _ in enumerate(experience):
                     for _, _ in enumerate(indexes_extend[sample_num:]):
                         experience[col].append(experience[col][sample_num - 1])  # 重复最后一条样本
                 indexes = indexes_extend
@@ -485,7 +485,7 @@ class GRPOTransferDock(TransferDock):
         self,
         data_dict: Dict[str, Union[Tensor, List[Tensor]]],
         indexes: List[int] = None,
-        is_prompt = False,
+        is_prompt: bool = False
     ):
         """Put data into specified columns and rows.
 
@@ -562,7 +562,7 @@ class GRPOTransferDock(TransferDock):
                 ), dim=0,
             )
 
-            if self.enable_partial_rollout and consumer!='actor_rollout':
+            if self.enable_partial_rollout and consumer != 'actor_rollout':
                 update_ready_indexes = self.global_ready_mask == 1
                 usable_indexes = (not_consumed_indexes & data_ready_indexes & update_ready_indexes).nonzero(as_tuple=True)[0]
             else:
@@ -739,8 +739,8 @@ class GRPOTransferDock(TransferDock):
         self.global_ready_mask = global_ready_mask
 
         if require_max_age_all_finished:
-            max_age_index = (self.age == self.max_age-1).nonzero(as_tuple=True)[0]
-            self.max_age_all_finished = self.rollout_completed[max_age_index].sum().item() ==len(max_age_index)
+            max_age_index = (self.age == self.max_age - 1).nonzero(as_tuple=True)[0]
+            self.max_age_all_finished = self.rollout_completed[max_age_index].sum().item() == len(max_age_index)
             return (self.stop_partial_rollout_signal and self.max_age_all_finished)
         else:
             return self.stop_partial_rollout_signal
@@ -1045,7 +1045,7 @@ def pack_experience_columns(experience_consumer_stage, experience_dict, experien
     batch_data = {}
     batch_data_length = {}
 
-    if enable_partial_rollout and experience_consumer_stage=='actor_rollout':
+    if enable_partial_rollout and experience_consumer_stage == 'actor_rollout':
         value = experience_dict['prompts']
         experience_count = len(value)
     else:
