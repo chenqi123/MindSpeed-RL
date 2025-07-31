@@ -388,8 +388,7 @@ class ActorHybridWorkerBase(BaseWorker):
             responses_partial = truncate_rows(responses, responses_length_partial)
             prompts = truncate_rows(prompts_data, prompt_length_data)
             prompts_for_vllm = [torch.cat(
-                                    (prompt, response), dim=0)
-                                for prompt, response in
+                                    (prompt, response), dim=0) for prompt, response in
                                 zip(prompts, responses_partial)]
             prompts_list = [prompt.numpy().tolist() for prompt in prompts_for_vllm]
         if self.enable_partial_rollout:
@@ -438,7 +437,7 @@ class ActorHybridWorkerBase(BaseWorker):
 
         if self.enable_partial_rollout:
             finish_status = [torch.tensor([0])] * len(responses_length)
-            for idx,_ in enumerate(responses):
+            for idx, _ in enumerate(responses):
                 if responses[idx][-1] == self.tokenizer.eod or \
                         (prompt_length_data[idx][0] + responses_length[
                             idx][0] >= self.generate_config.max_model_len) or responses_length[
@@ -519,7 +518,7 @@ class ActorHybridWorkerBase(BaseWorker):
 
             if self.enable_partial_rollout:
                 finish_status = [torch.tensor([0])] * len(responses_length)
-                for idx in range(len(responses)):
+                for idx, _ in enumerate(responses):
                     if responses[idx][-1] == self.tokenizer.eod or \
                             prompt_length_new[idx][0].to('cpu') + responses_length[
                         idx][0] >= self.generate_config.max_model_len or responses_length[

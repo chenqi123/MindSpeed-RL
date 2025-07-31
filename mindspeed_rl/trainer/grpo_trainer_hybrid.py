@@ -142,7 +142,7 @@ class RayGRPOTrainer(RayBaseTrainer):
         if self.blocking:
             logger.info('sync start grpo training at iteration: {}/{} ...'.format(iteration, self.train_iters))
         else:
-            logger.info('async start grpo training at iteration: {}/{} ...'.format( iteration, self.train_iters))
+            logger.info('async start grpo training at iteration: {}/{} ...'.format(iteration, self.train_iters))
         if self.enable_partial_rollout:
             first_batch = next(data_iters)
             batch, indexes = put_prompts_experience(first_batch, self.n_samples_per_prompt,
