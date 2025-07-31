@@ -345,7 +345,7 @@ class GRPOTransferDock(TransferDock):
         self.GBS_train = GBS_train
         self.rollout_completed = torch.zeros(self.max_len, dtype=torch.int32)  # 标志当前样本是否完成rollout：eod || max_tokens
         self.age = torch.zeros(self.max_len, dtype=torch.int32)  # 落后当前actor参数的训练步数，是否需要按age排序？age的更新需要在TD逐出和重排序的时候做
-        self.enable_partial_rollout = self.max_age > 1  # max_age = 1 是续推0次，因为rollout_completed的判断是在TD外面做的
+        self.enable_partial_rollout = max_age > 1  # max_age = 1 是续推0次，因为rollout_completed的判断是在TD外面做的
         if self.enable_partial_rollout:
             self.stop_partial_rollout_signal = False
             self.global_ready_mask = torch.zeros(self.max_len, dtype=torch.int32)
