@@ -297,6 +297,7 @@ class BaseWorker(BaseRayWorker, ABC):
         use_vllm = data.use_vllm
         index = data.index
 
+        index_without_pad = []
         for key in experience_columns:
             if rank_flg:
                 batch_data_shape = torch.tensor(batch_data[key].shape,
