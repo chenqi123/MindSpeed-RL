@@ -117,9 +117,6 @@ class TransferDock(ABC):
                 f"Put experience index {max(indexes)} exceeds the Transfer Dock range {self.max_len}."
             )
 
-        if len(indexes) != len(experience[0]):
-            raise ValueError('TD input index len does not match experience len.')
-
         for column_idx, single_column in enumerate(experience_columns):
             for i, idx in enumerate(indexes):
                 if idx >= 0:
