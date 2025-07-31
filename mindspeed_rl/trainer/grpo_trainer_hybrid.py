@@ -104,11 +104,11 @@ class RayGRPOTrainer(RayBaseTrainer):
 
     def transfer_dock_init(self):
         self.transfer_dock = GRPOTransferDock.remote(
-            self.td_max_len,  # max sample num
-            self.n_samples_per_prompt,
-            self.partial_rollout_max_split,
-            self.global_batch_size,  # GBS_train
-            self.metrics,
+            prompts_num=self.td_max_len,  # max sample num
+            n_samples_per_prompt=self.n_samples_per_prompt,
+            metrics=self.metrics,
+            max_age=self.partial_rollout_max_split,
+            GBS_train=self.global_batch_size,  # GBS_train
             addition_columns=self.dataset_additional_keys
         )
         if is_multimodal():
