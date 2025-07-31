@@ -338,9 +338,6 @@ class GRPOTransferDock(TransferDock):
             for key in self.experience_consumers
         }
 
-        if prompts_num < GBS_train:
-            raise ValueError("GBS for update must be smaller than or equal to the sample numbers in TD.")
-
         self.max_age = max_age
         self.GBS_train = GBS_train
         self.rollout_completed = torch.zeros(self.max_len, dtype=torch.int32)  # 标志当前样本是否完成rollout：eod || max_tokens
