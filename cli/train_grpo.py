@@ -184,6 +184,10 @@ def train(config):
         **rl_config.dict()
     )
 
+    if rl_config.auto_parallel:
+        from mindspeed_rl.trainer.auto_parallel.patch.grpo_trainer_hybrid import fit_decorator
+        trainer.fit = fit_decorator(trainer)
+
     trainer.fit(data_iters)
     logger.info("training process successfully!")
 
@@ -557,6 +561,16 @@ def _initialize_distributed():
 
 @hydra.main(config_path='../configs', config_name='grpo_qwen25_7b_A3', version_base=None)
 def main(config):
+    rl_config = RLConfig(config.get("rl_config"))
+    if rl_config.auto_parallel and getattr(rl_config.auto_parallel, 'enabled'):
+        from mindspeed_rl.trainer.auto_parallel.search import get_search_method
+        from mindspeed_rl.trainer.auto_parallel.system_config import SystemConfig
+        SystemConfig.init(config, parse_training_config)
+        SystemConfig.init_global_process_group()
+        search_obj = get_search_method(rl_config, config)
+        search_obj.search()
+        return
+
     if not ray.is_initialized():
         # this is for local ray cluster
         logger.info('start initializing local ray cluster')

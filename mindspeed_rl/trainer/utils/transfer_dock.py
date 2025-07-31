@@ -335,6 +335,24 @@ class GRPOTransferDock(TransferDock):
         self.prefetch_request_index_lock = threading.Lock()
         self.cur_index = 0
 
+    def get_transfer_dock_data(self) -> dict:
+        data_dict = {}
+        data_dict['experience_columns'] = self.experience_columns
+        data_dict['max_len'] = self.max_len
+        data_dict['experience_consumers'] = self.experience_consumers
+        data_dict['experience_consumer_status'] = self.experience_consumer_status
+        data_dict['experience_data'] = self.experience_data
+        data_dict['experience_data_status'] = self.experience_data_status
+        return data_dict
+
+    def set_transfer_dock_data(self, data: dict):
+        self.experience_columns = copy.deepcopy(data['experience_columns'])
+        self.max_len = copy.deepcopy(data['max_len'])
+        self.experience_consumers = copy.deepcopy(data['experience_consumers'])
+        self.experience_consumer_status = copy.deepcopy(data['experience_consumer_status'])
+        self.experience_data = copy.deepcopy(data['experience_data'])
+        self.experience_data_status = copy.deepcopy(data['experience_data_status'])
+
     def get_metrics(self):
         return self.metrics
 

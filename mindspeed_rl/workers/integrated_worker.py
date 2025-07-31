@@ -115,6 +115,24 @@ class IntegratedWorker(ActorHybridWorkerBase, ReferenceWorkerBase, RewardWorkerB
         )
         MsProbe.config_init(self.msprobe_config)
 
+        if self.rl_config.auto_parallel and hasattr(self.rl_config.auto_parallel, 'ref_profile_path'):
+            from mindspeed_rl.trainer.auto_parallel.profiler import AutoProfiler
+            AutoProfiler.register_hook(
+                self.rl_config, self.ref_model, 'Reference', self.rl_config.auto_parallel.ref_profile_path
+            )
+
+    def get_modules_params(self):
+        from mindspeed_rl.trainer.auto_parallel.profiler import AutoProfiler
+        auto_profiler = AutoProfiler.get_instance('GRPO_Ref')
+        auto_profiler.get_module_params("", self.ref_model)
+        auto_profiler.get_current_parallel_config(self.megatron_config, self.rl_config)
+        return auto_profiler.context
+    
+    def get_profile_info(self, worker_name):
+        from mindspeed_rl.trainer.auto_parallel.profiler import AutoProfiler
+        auto_profiler: AutoProfiler = AutoProfiler.get_instance(worker_name)
+        return auto_profiler.context
+
     @mstx_timer_decorator
     def compute_ref_log_prob(self):
         start_onload_time = time.time()
