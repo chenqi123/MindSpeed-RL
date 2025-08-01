@@ -472,6 +472,7 @@ class BaseWorker(BaseRayWorker, ABC):
                         experience_count, indexes=indexes,
                         get_n_samples=get_n_samples,
                         use_batch_seqlen_balance=self.rl_config.use_dp_batch_balance))  # cpu数据
+            batch_data = remove_padding_tensor_dict_to_dict(batch_data)
             if not index:  # 判断是否取出数据，未取出数据为-1
                 index = [-1] * experience_count
             elif is_multimodal():
