@@ -49,9 +49,12 @@ bash examples/data/preprocess_data.sh deepscaler
 接下来，以 Qwen25-32B 模型的权重转换脚本为参考，相应的权重转换步骤如下:
 
 ### 获取权重文件
-
+#### actor model权重文件
 权重文件可以从 Huggingface 网站上获取，可以根据模型的使用场景灵活选择，在这里以
 [Qwen2.5-32B](https://huggingface.co/Qwen/Qwen2.5-32B/tree/main)  为参考。
+#### critic model权重文件
+为了保证训练稳定性，使用预训练好的奖励模型权重进行训练，权重文件可以从 Huggingface 网站上获取，在这里以
+[nvidia/Qwen-2.5-Nemotron-32B-Reward](https://huggingface.co/nvidia/Qwen-2.5-Nemotron-32B-Reward)  为参考。
 
 ### hf 转 mcore
 
