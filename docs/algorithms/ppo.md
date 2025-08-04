@@ -63,6 +63,16 @@ bash examples/data/preprocess_data.sh deepscaler
 
 训练结束后，如果需要将生成的 Mcore 格式权重转换回 Hugging Face 格式,具体权重转换方式可见[安装指南](../install_guide.md)中对应 commit id 的 [MindSpeed-LLM](https://gitee.com/ascend/MindSpeed-LLM) 权重转换部分 。
 
+## 单卡多进程
+### 技术概述
+actor worker与critic worker共用一组placement group，并在该placement group上分别完成分布式进程初始化。在此情况下actor worker与critic worker上实现共卡训练的功能。
+### 配置方法
+在 **configs/envs/runtime_env.yaml** 下配置以下环境变量：
+```yaml
+HCCL_HOST_SOCKET_PORT_RANGE: "60000-60050"
+HCCL_NPU_SOCKET_PORT_RANGE: "61000-61050"
+```
+
 ## 启动训练
 
 以 Qwen25 32B 模型为例,在启动训练之前，需要修改[ 启动脚本 ](../../examples/ppo/ppo_trainer_qwen25_32b.sh)的配置：
@@ -194,6 +204,6 @@ $$
 ## 性能数据
 | 模型         | 机器型号 | GBS | n_samples | max_prompt_length | max_tokens | 端到端 tps | 
 |------------|------|-----|-----------|-------------------|------------|---------| 
-| Qwen25-32B | Atlas A3   | 64  | 16 | 2048              | 2048       | 102     | 
+| Qwen25-32B | Atlas A3   | 128 | 8         | 2048              | 2048       | 74      | 
 
 注：模型 token/p/s 性能数据会打印在日志中, 当前计算公式下，A3单卡性能需要将日志打印的token/p/s性能指数*2。
