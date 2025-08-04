@@ -837,7 +837,7 @@ def pack_experience_columns(experience_dict, experience_count):
         }
     """
 
-    if experience_dict is None:
+    if not experience_dict:
         raise ValueError(f"ERROR: when pack, get an empty experience_dict")
 
     batch_data = {}
