@@ -164,7 +164,6 @@ class BaseWorker(BaseRayWorker, ABC):
             current_device = next(self.model[0].parameters()).device
         status = torch.tensor(0, device=current_device)
 
-        rank_flg = False
         if not use_vllm:
             rank_flg = (get_tensor_model_parallel_rank(self.parallel_state, use_vllm) == 0 and
                         get_context_parallel_rank(self.parallel_state, use_vllm) == 0 and
@@ -439,6 +438,7 @@ class BaseWorker(BaseRayWorker, ABC):
         use_vllm = para.use_vllm
         indexes = para.indexes
         get_n_samples = para.get_n_samples
+        enable_partial_rollout = para.enable_partial_rollout
 
         if use_vllm:
             server_flag = True if hasattr(self, "zmq_server_vllm") else False
@@ -465,6 +465,13 @@ class BaseWorker(BaseRayWorker, ABC):
                         experience_count, indexes=indexes,
                         get_n_samples=get_n_samples,
                         use_batch_seqlen_balance=self.rl_config.use_dp_batch_balance))  # cpu数据
+            elif enable_partial_rollout:
+                # 获取单条数据，不满足的位置补重复样本
+                dp_world_size = self.parallel_state.get_data_parallel_world_size()
+                batch_data, index = ray.get(self.td.get_experience.remote(
+                    experience_consumer_stage, experience_columns,
+                    experience_count, dp_world_size, indexes=indexes,
+                    get_n_samples=get_n_samples))  # cpu数据
             else:
                 batch_data, index = ray.get(
                     self.td.get_experience.remote(
@@ -490,7 +497,9 @@ class BaseWorker(BaseRayWorker, ABC):
             return None, None
 
         if server_flag:
-            batch_data, batch_data_length = pack_experience_columns(batch_data, experience_count)
+            batch_data, batch_data_length = pack_experience_columns(experience_consumer_stage, batch_data, 
+                experience_count, enable_partial_rollout=enable_partial_rollout
+            )
             send_data_size = {}
             data_size = self.compute_batch_data_size(batch_data)
             send_data_size["size"] = torch.tensor(data_size)
@@ -556,12 +565,12 @@ class BaseWorker(BaseRayWorker, ABC):
     def dispatch_transfer_dock_data(self, experience_consumer_stage,
                                     experience_columns, experience_count, tp_size=1, cp_size=1, cp_algo=None,
                                     use_vllm=False, indexes=None,
-                                    get_n_samples=True):
+                                    get_n_samples=True，enable_partial_rollout=False):
         if self.zmq_role != ZMQ_ROLE_NONE:
             zmq_parameter = DispatchZmqParameter(experience_consumer_stage,
                                                  experience_columns, experience_count,
                                                  tp_size, cp_size, cp_algo,
-                                                 use_vllm, indexes, get_n_samples)
+                                                 use_vllm, indexes, get_n_samples, enable_partial_rollout)
             return self.dispatch_transfer_dock_data_zmq(zmq_parameter)
 
         pad_id = self.tokenizer.pad if self.tokenizer.pad else self.tokenizer.eod
@@ -592,6 +601,12 @@ class BaseWorker(BaseRayWorker, ABC):
                                                        experience_count, indexes=indexes,
                                                        get_n_samples=get_n_samples,
                                                        use_batch_seqlen_balance=self.rl_config.use_dp_batch_balance))  # cpu数据
+            elif enable_partial_rollout:
+                # 获取单条数据，不满足的位置补重复样本
+                dp_world_size = self.parallel_state.get_data_parallel_world_size()
+                batch_data, index = ray.get(self.td.get_experience.remote(experience_consumer_stage, experience_columns,
+                                                                          experience_count, dp_world_size, indexes=indexes,
+                                                                          get_n_samples=get_n_samples))  # cpu数据
             else:
                 batch_data, index = ray.get(
                     self.td.get_experience.remote(experience_consumer_stage, experience_columns,
@@ -628,7 +643,10 @@ class BaseWorker(BaseRayWorker, ABC):
             return None, None
 
         if rank_flg:
-            batch_data, batch_data_length = pack_experience_columns(batch_data, experience_count)
+            batch_data, batch_data_length = pack_experience_columns(experience_consumer_stage, batch_data,
+                experience_count,
+                enable_partial_rollout=enable_partial_rollout,
+            )
 
         data_hccl = BroadcastHcclParameter(rank_flg, experience_columns,
                                            batch_data, batch_data_length, use_vllm, index)
