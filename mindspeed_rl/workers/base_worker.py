@@ -68,6 +68,7 @@ class DispatchZmqParameter:
     use_vllm: bool = False
     indexes: List[int] = None
     get_n_samples: bool = True
+    enable_partial_rollout: bool = False
 
 
 class BaseRayWorker:
