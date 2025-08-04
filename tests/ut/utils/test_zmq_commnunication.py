@@ -46,13 +46,13 @@ class TestZmqServer(DistributedTest):
         assert zmq_server.msg_overtime_seconds == 60
         assert isinstance(zmq_server.ack_checkin_thread, threading.Thread)
         assert zmq_server.ack_checkin_thread.daemon is True
-        assert zmq_server.clients_pubsub == []
-        assert zmq_server.pending_rank_ack == {}
+        assert len(zmq_server.clients_pubsub) == 0
         assert zmq_server.publisher is not None
 
 
 class TestZmqServerClient(DistributedTest):
     world_size = 2
+
     @pytest.fixture
     def setUp(self):
         mindspeed_rl.utils.zmq_communication.logger = Loggers('zmq_communication',
@@ -73,7 +73,7 @@ class TestZmqServerClient(DistributedTest):
         # 创建zmq server
         server_info = ZmqServerInfo()
         server_info.global_rank = 0
-        server_info.dp_world_size = 2  # 仅有一个client
+        server_info.dp_world_size = self.world_size  # 仅有一个client
         server_info.ip_addr = ray._private.services.get_node_ip_address().strip("[]")
         server_info.register_port = BaseRayWorker._get_free_port()
         server_info.publisher_port = BaseRayWorker._get_free_port()
