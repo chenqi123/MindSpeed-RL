@@ -97,6 +97,7 @@ generate_config:
   infer_tensor_parallel_size: 2
   infer_pipeline_parallel_size: 1
   infer_expert_parallel_size: 1
+  infer_expert_tensor_parallel_size: 1
 
   # vllm 模型相关设置
   max_num_seqs: 512

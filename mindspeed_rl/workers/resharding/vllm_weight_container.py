@@ -44,6 +44,7 @@ class MegatronStyleVllmWeightContainer:
     def __init__(self, megatron_model, vllm_model, model_config, infer_tensor_parallel_size,
                  infer_pipeline_parallel_size,
                  infer_expert_parallel_size,
+                 infer_expert_tensor_parallel_size,
                  num_layer_list,
                  moe_tp_extend_ep=False,
                  parallel_state=None,
@@ -59,6 +60,7 @@ class MegatronStyleVllmWeightContainer:
             infer_tensor_parallel_size (int): Inference tensor parallel size
             infer_pipeline_parallel_size (int): Inference pipeline parallel size
             infer_expert_parallel_size (int): Inference expert parallel size
+            infer_expert_tensor_parallel_size (int): Inference expert tensor parallel
             num_layer_list (str): a list of number of layers, seperated by comma; e.g., 4,4,4,4.
             moe_tp_extend_ep (bool): Controls whether expert model parameters are split across multiple GPUs.
             parallel_state (ModuleType): Megatron parallel state of the model.
@@ -118,9 +120,9 @@ class MegatronStyleVllmWeightContainer:
         self.moe_tp_extend_ep = moe_tp_extend_ep
 
         # TODO: infer_expert_tensor_parallel_size and num_process is fixed.
-        self.infer_expert_tensor_parallel_size = 1
+        self._infer_etp_size = infer_expert_tensor_parallel_size
         self.num_process = 1
-        self._infer_ep_size = self._infer_ep_size * self._infer_tp_size
+        self._infer_ep_size = self._infer_ep_size * self._infer_tp_size * self._infer_etp_size
         self.experts_memory_expand_N = self._infer_ep_size // self._ep_size
 
         # validate parallel configs
@@ -163,6 +165,10 @@ class MegatronStyleVllmWeightContainer:
                 raise ValueError(
                     f"Do not support split train tp size {self._tp_size} to infer tp size {self._infer_tp_size} "
                     f"with train dp size {(self._world_size // (self._tp_size * self._pp_size))}.")
+        if self._world_size % (self._infer_ep_size * self._infer_etp_size) != 0:
+            raise ValueError(
+                f"The world size {self._world_size} should be multiple of the inference expert {self._infer_ep_size} times inference expert tensor parallel size {self._infer_etp_size}, "
+            )
 
     def get_infer_params(self):
         """
@@ -174,7 +180,7 @@ class MegatronStyleVllmWeightContainer:
         self._update_weight_buffers_inter_pp()
 
         # 执行_update_weight_buffers_ep+_send_receive_experts的前提条件
-        if(self.moe_tp_extend_ep and self._infer_ep_size >= self._ep_size):
+        if((self.moe_tp_extend_ep or self._infer_etp_size > 1) and self._infer_ep_size >= self._ep_size):
             self._update_weight_buffers_ep()
             self._send_receive_experts()
 
@@ -334,6 +340,64 @@ class MegatronStyleVllmWeightContainer:
         return res.permute(1, 0, 2).contiguous()
 
 
+    def expert_tensor_parallel(self, megatron_param, name):
+        # the true ep size, equal to ep_size * etp_size
+        if self.infer_etp_size == 1:
+            return megatron_param
+
+        etp_size = self._infer_etp_size
+
+        num_experts = self.num_local_experts
+
+        # 1. build ep_etp matrix buffer
+        # For megatron param [e0, e1], we make it [a0, a1, b0, b1], in which e0 == [a0, b0]
+
+        # weight1: column cut, be like [g0, u0, g1, u1, ...]
+        if 'weight1' in name:
+
+            hidden_size = megatron_param.shape[0]
+            megatron_param = torch.cat(megatron_param.view(num_experts, hidden_size, -1).unbind(0), dim=1)
+
+            # We can treat both the gate and the up weight as 2 independent experts.
+            num_experts *= 2
+
+        # weight2: row cut, be like [ d0, d1, d2, ...]^T
+        elif 'weight2' in name:
+
+            hidden_size = megatron_param.shape[1]
+            megatron_param = torch.cat(megatron_param.view(num_experts, -1, hidden_size).unbind(0), dim=0)
+
+            # transpose params to handle uniformly with column cut
+            megatron_param = megatron_param.t()
+
+        else:
+            return megatron_param
+
+        # chunk to etp * ep parts
+        chunks = torch.chunk(megatron_param, etp_size * num_experts, dim=1)
+
+        # re-select by etp-ep order
+        # e.g. ETP=2 num_experts=4, old order [1,2,3,4,5,6,7,8],  new order [1,3,5,7,2,4,6,8]
+        new_order = []
+        for i in range(self._ep_size):
+            for j in range(num_experts // self._ep_size):
+                for k in range(self._infer_etp_size):
+                    new_order.append(chunks[i * num_experts // self._ep_size * etp_size + j * etp_size + k])
+
+        reordered_x = torch.cat(new_order, dim=1)
+        new_size = etp_size * num_experts // self._world_size
+        final_chunks = torch.chunk(reordered_x, new_size, dim=1)
+
+        etp_rank = torch.distributed.get_rank(group=self._ep_group)
+        res = final_chunks[etp_rank]
+        total_experts = self.num_local_experts * etp_size
+        res = res.reshape(hidden_size, total_experts, -1)
+
+        if 'weight2' in name:
+            return res.permute(1, 2, 0).contiguous()
+        return res.permute(1, 0, 2).contiguous()
+
+
     def _update_weight_buffers_intra_pp(self):
         """
         Here, we only update the current training pp_rank's buffer.
@@ -346,6 +410,7 @@ class MegatronStyleVllmWeightContainer:
             infer_param = self.allgather_tp_param(megatron_param, name)
             infer_param = self.split_tp_params(infer_param, name)
             infer_param = self.trans_ep_params_to_tp(infer_param, name)
+            infer_param = self.expert_tensor_parallel(infer_param, name)
             return infer_param
 
         pp_rank = self._pp_rank
