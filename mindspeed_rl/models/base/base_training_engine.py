@@ -176,7 +176,7 @@ class BaseTrainingEngine(ABC):
                 
             elif self.use_remove_padding:
                 input_ids, position_ids, process_batch, seqlens_in_batch, cu_seqlens_padded, index = self._get_forward_batch_info(batch_iter)
-                output = model(input_ids=input_ids, attention_mask=None, position_ids=position_ids)
+                output = model(input_ids=input_ids, attention_mask=None, position_ids=position_ids, labels=input_ids if self.megatron_config.mtp_num_layers else None)
                 output.div_(self.temperature)
                 return output, partial(self.loss_func.compute_loss,
                                        batch=process_batch,
@@ -190,7 +190,7 @@ class BaseTrainingEngine(ABC):
                                        index=index)
             else:
                 input_ids, position_ids, process_batch, index = self._get_forward_batch_info(batch_iter)
-                output = model(input_ids=input_ids, attention_mask=None, position_ids=position_ids)
+                output = model(input_ids=input_ids, attention_mask=None, position_ids=position_ids, labels=input_ids if self.megatron_config.mtp_num_layers else None)
                 output.div_(self.temperature)
                 
             return output, partial(self.loss_func.compute_loss,
@@ -273,7 +273,20 @@ class BaseTrainingEngine(ABC):
             cu_seqlens_padded_ring = cu_seqlens_padded
             if self.megatron_config.cp_attention_mask_type == 'causal': 
                 cu_seqlens_padded_ring = (cu_seqlens_padded / get_ring_degree(self.megatron_config)).to(torch.int)
-            self.set_actual_seq_len(cu_seqlens_padded_ring.tolist())
+            cu_seqlens_padded_list = cu_seqlens_padded_ring.tolist()
+            if self.megatron_config.mtp_num_layers:
+                seq_len = input_ids.shape[1]
+                mtp_res = [cu_seqlens_padded_list]
+                for i in range(1, self.megatron_config.mtp_num_layers + 1):
+                    next_actual_seq_len = []
+                    for j in cu_seqlens_padded_list:
+                        if j % seq_len == 0:
+                            next_actual_seq_len.append(j)
+                        else:
+                            next_actual_seq_len.append(j - i)
+                    mtp_res.append(next_actual_seq_len)
+                cu_seqlens_padded_list = mtp_res
+            self.set_actual_seq_len(cu_seqlens_padded_list)
 
             if cp_size > 1:
                 input_ids, position_ids, batch, index = self._get_batch_data_with_cp(batch, input_ids, position_ids, labels)

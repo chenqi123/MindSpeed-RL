@@ -243,14 +243,13 @@ class DeepSeekMVWeightAdaptor(MegatronVLLMWeightAdaptor):
                           'delete': ['q_a_proj']}
         self.params_mapping = [
             # (megatron core gpt model name, vllm model name)
-            ("embedding.word_embeddings", "model.embed_tokens"),
             ("self_attention.linear_qkv", "self_attn.qkv_proj"),  # q_a_proj, kv_a_proj_with_mqa
             ("self_attention.linear_proj", "self_attn.o_proj"),
             ("input_layernorm", "input_layernorm"),
             ("pre_mlp_layernorm", "post_attention_layernorm"),
             ("mlp.linear_fc1", "mlp.gate_up_proj"),
             ("mlp.linear_fc2", "mlp.down_proj"),
-            ("decoder.final_layernorm", "model.norm"),
+            (f"{'decoder.' if int(self.model_config.num_nextn_predict_layers) == 0 else ''}final_layernorm", "model.norm"),
             ("output_layer", "lm_head"),
             ("self_attention.linear_qb", "self_attn.q_b_proj"),
             ("self_attention.linear_kvb", "self_attn.kv_b_proj"),
@@ -262,6 +261,12 @@ class DeepSeekMVWeightAdaptor(MegatronVLLMWeightAdaptor):
             ("mlp.experts.weight2", "mlp.experts.w2_weight"),
             ("self_attention.q_layernorm", "self_attn.q_a_layernorm"),
             ("self_attention.k_layernorm", "self_attn.kv_a_layernorm"),
+            ("mtp.final_layernorms.0.weight", "shared_head.norm.weight"),
+            ("output_layer.weight", "shared_head.head.weight"),
+            ("embedding.word_embeddings.weight", "embed_tokens.weight"),
+            ("enorm", "enorm"),
+            ("hnorm", "hnorm"),
+            ("eh_proj", "eh_proj"),
         ]
 
     def get_weight_buffer_meta(self, model, valid_names=None):
@@ -310,6 +315,49 @@ class DeepSeekMVWeightAdaptor(MegatronVLLMWeightAdaptor):
                     weight_names_meta.append(elements)
 
         return weight_names_meta
+
+
+    def replace_name_i2t(self, inference_name):
+        """
+        transfer inference weight name to training weight name
+        """
+        for m_name, v_name in self.params_mapping:
+            if v_name not in inference_name:
+                continue
+            if "embed_tokens" in inference_name or "shared_head.norm" in inference_name or "shared_head.head" in inference_name:
+                return m_name
+
+            if int(self.model_config.num_nextn_predict_layers) == 1 and f".{self.model_config.num_hidden_layers}." in inference_name:
+                inference_name = inference_name.replace("model", "mtp")
+                inference_name = inference_name.replace("mtp_block", "transformer_layer")
+                inference_name = inference_name.replace(str(self.model_config.num_hidden_layers), "0")
+                if "enorm" in inference_name or "hnorm" in inference_name or "eh_proj" in inference_name:
+                    param_name = inference_name
+                else:
+                    vllm_name_list = inference_name.split(".")
+                    param_name_list = vllm_name_list[:4]
+                    weight_or_bias = vllm_name_list[-1]
+                    param_name_list.append(m_name)
+                    if weight_or_bias in ['weight', 'bias']:
+                        param_name_list.append(weight_or_bias)
+                    param_name = ".".join(param_name_list)
+            elif "layers" in inference_name:  # deal with decoder layers
+                inference_name = inference_name.replace("model", "decoder")
+                vllm_name_list = inference_name.split(".")
+                if "layer_norm_weight" in vllm_name_list or "layer_norm_bias" in vllm_name_list:
+                    param_name_list = vllm_name_list[:3]
+                    param_name_list.append(m_name)
+                    param_name = ".".join(param_name_list)
+                else:
+                    param_name_list = vllm_name_list[:3]
+                    weight_or_bias = vllm_name_list[-1]
+                    param_name_list.append(m_name)
+                    if weight_or_bias in ['weight', 'bias']:
+                        param_name_list.append(weight_or_bias)
+                    param_name = ".".join(param_name_list)
+            else:
+                param_name = inference_name.replace(v_name, m_name)
+            return param_name
 
 
 

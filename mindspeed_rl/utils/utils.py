@@ -21,6 +21,8 @@ import torch_npu
 import torch.distributed as dist
 from torch import Tensor
 
+from mindspeed_rl.utils import Loggers
+
 
 def get_node_nums():
     nodes = ray.nodes()
@@ -653,6 +655,31 @@ def _get_ip_by_ifname():
         return None
     except subprocess.CalledProcessError:
         return None
+
+
+def print_config(config):
+    logger = Loggers("print config")
+
+    # 打印 rl_config 配置
+    logger.info(f"\n\033[1m{config.__module__} CONFIGURATION\033[0m")
+    logger.info("=" * 50)
+    config = config.dict()
+    max_key_len = max(len(k) for k in config.keys())
+    for key, value in config.items():
+        if key in ['verifier_function', 'verifier_weight']:
+            formatted_value = ', '.join(map(str, value))
+            logger.info(f"{key:<{max_key_len}} : [{formatted_value}]")
+        elif key == 'sampling_config':
+            continue
+        else:
+            logger.info(f"{key:<{max_key_len}} : {value}")
+
+    # 子配置 sampling_config
+    sampling_config = config.get('sampling_config', {})
+    if sampling_config:
+        max_sub_key_len = max(len(k) for k in sampling_config.keys())
+        for key, value in sampling_config.items():
+            logger.info(f"  {key:<{max_sub_key_len}} : {value}")
 
 
 def is_multimodal():

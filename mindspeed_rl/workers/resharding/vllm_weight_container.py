@@ -85,6 +85,8 @@ class MegatronStyleVllmWeightContainer:
 
         ## vpp
         self._num_layer_list = self._build_num_layer_list(num_layer_list)
+        if self.model_config.num_nextn_predict_layers >= 1:
+            self._num_layer_list[-1] = self._num_layer_list[-1] + 1
         self._vpp_rank = self.parallel_state._VIRTUAL_PIPELINE_MODEL_PARALLEL_RANK if self.parallel_state._VIRTUAL_PIPELINE_MODEL_PARALLEL_RANK else 0
         self._vpp_size = self.parallel_state._VIRTUAL_PIPELINE_MODEL_PARALLEL_WORLD_SIZE if self.parallel_state._VIRTUAL_PIPELINE_MODEL_PARALLEL_WORLD_SIZE else 1
         self._vpp_layer_list = self._build_vpp_layer_list(self._num_layer_list)

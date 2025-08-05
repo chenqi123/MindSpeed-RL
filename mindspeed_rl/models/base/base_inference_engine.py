@@ -9,6 +9,7 @@ class BaseInferEngine(ABC):
     including tokenizer information, parallel sizes during training and inference,
     model length limits, data types, GPU memory utilization, and trust settings for remote code.
     """
+
     def __init__(
             self,
             tokenizer_name_or_path: str,
@@ -27,6 +28,7 @@ class BaseInferEngine(ABC):
             gpu_memory_utilization: float = 0.5,  # Default value set to 0.5
             trust_remote_code: bool = True,
             enable_expert_parallel: bool = False,
+            megatron_config=None,
     ):
         """
         Initialize the base inference engine.
@@ -63,7 +65,7 @@ class BaseInferEngine(ABC):
         self.gpu_memory_utilization = gpu_memory_utilization
         self.trust_remote_code = trust_remote_code
         self.enable_expert_parallel = enable_expert_parallel
-
+        self.megatron_config = megatron_config
 
     @abstractmethod
     def init_cache_engine(self):

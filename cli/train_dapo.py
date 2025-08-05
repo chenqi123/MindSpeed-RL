@@ -17,7 +17,7 @@ from ray.util import placement_group
 
 from mindspeed_rl.utils import seed_all
 from mindspeed_rl.utils import get_tokenizer
-from mindspeed_rl.utils.utils import MsProbe, get_node_nums
+from mindspeed_rl.utils.utils import MsProbe, get_node_nums, print_config
 from mindspeed_rl.utils.loggers import Loggers
 from mindspeed_rl.utils.utils import parse_args_from_config, init_torch_compile
 from mindspeed_rl.config_cls.validate_config import validate_rl_args
@@ -223,6 +223,9 @@ def parse_training_config(config: Dict):
             role="integrated"
         )
 
+    print_config(rl_config)
+    print_config(generate_config)
+
     return {
         "actor_config": actor_config,
         "ref_config": ref_config,
@@ -293,13 +296,18 @@ def gpt_model_provider(pre_process, post_process):
 
 
     Returns:
-        Union[GPTModel, megatron.legacy.model.GPTModel]: The returned model
+        Union[GPTModel]: The returned model
     """
     from megatron.training import get_args
     from megatron.core.models.gpt import GPTModel
     from megatron.core.models.gpt.gpt_layer_specs import get_gpt_layer_local_spec
     from megatron.core.transformer.spec_utils import import_module
     from megatron.training.arguments import core_transformer_config_from_args
+    from mindspeed_llm.core.models.gpt.gpt_layer_specs import get_gpt_mtp_block_spec
+    from mindspeed_rl.models.base import gpt_model_forward
+
+    GPTModel.forward = gpt_model_forward
+
     args = get_args()
 
     logger.info('building GPT model ...')
@@ -310,7 +318,9 @@ def gpt_model_provider(pre_process, post_process):
         transformer_layer_spec = import_module(args.spec)
     else:
         transformer_layer_spec = get_gpt_layer_local_spec(args.num_experts, args.moe_grouped_gemm, qk_layernorm=args.qk_layernorm)
-
+    mtp_block_spec = None
+    if args.mtp_num_layers is not None:
+        mtp_block_spec = get_gpt_mtp_block_spec(config, transformer_layer_spec, use_transformer_engine=False)
     model = GPTModel(
         config=config,
         transformer_layer_spec=transformer_layer_spec,
@@ -323,7 +333,8 @@ def gpt_model_provider(pre_process, post_process):
         share_embeddings_and_output_weights=not args.untie_embeddings_and_output_weights,
         position_embedding_type=args.position_embedding_type,
         rotary_percent=args.rotary_percent,
-        seq_len_interpolation_factor=args.rotary_seq_len_interpolation_factor
+        seq_len_interpolation_factor=args.rotary_seq_len_interpolation_factor,
+        mtp_block_spec=mtp_block_spec,
     )
 
     return model

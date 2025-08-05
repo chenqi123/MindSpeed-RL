@@ -394,6 +394,9 @@ class MegatronConfig(BaseConfig):
         self.moe_aux_loss_coeff = 0.001
         self.gemm_gradient_accumulation_fusion = False
 
+        self.mtp_num_layers = None
+        self.mtp_loss_scaling_factor = 0.0
+
         self.update(training_config, model_config)
 
         self.pad_to_multiple_of = self.tensor_model_parallel_size * self.context_parallel_size

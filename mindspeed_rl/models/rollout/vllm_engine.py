@@ -42,6 +42,7 @@ class VLLMInferEngine(BaseInferEngine):
             infer_pipeline_parallel_size: int,
             infer_expert_parallel_size: int,
             sampling_config: dict,
+            megatron_config: dict = None,
             prompt_type: str = None,
             prompt_type_path: str = None,
             enable_prefix_caching: bool = False,
@@ -58,6 +59,7 @@ class VLLMInferEngine(BaseInferEngine):
             limit_mm_image_per_prompt: int = 1,
             limit_mm_video_per_prompt: int = 0,
             enable_expert_parallel: bool = False,
+            enable_sequence_parallelism: bool = False,
             **kwargs
     ):
         """
@@ -100,6 +102,7 @@ class VLLMInferEngine(BaseInferEngine):
             gpu_memory_utilization=gpu_memory_utilization,
             trust_remote_code=trust_remote_code,
             enable_expert_parallel=enable_expert_parallel,
+            megatron_config=megatron_config,
         )
         # Additional initialization logic for VLLMInferEngine
 
@@ -129,6 +132,10 @@ class VLLMInferEngine(BaseInferEngine):
             tokenizer_name_or_path,
             trust_remote_code=trust_remote_code
         )
+
+        if self.megatron_config.mtp_num_layers and self.megatron_config.mtp_num_layers != self.hf_config.num_nextn_predict_layers:
+            raise ValueError(f"mtp_num_layers must equal to num_nextn_predict_layers, but got mtp_num_layers="
+                             f"{self.megatron_config.mtp_num_layers} and num_nextn_predict_layers={self.hf_config.num_nextn_predict_layers}")
 
         self.tokenizer = get_tokenizer(tokenizer_name_or_path,
                                        prompt_type=prompt_type, prompt_type_path=prompt_type_path)
@@ -186,6 +193,15 @@ class VLLMInferEngine(BaseInferEngine):
             max_num_batched_tokens=max_num_batched_tokens,
             enable_expert_parallel=enable_expert_parallel,
             limit_mm_per_prompt=limit_mm_per_prompt_dict,
+            speculative_config={
+                "method": "deepseek_mtp",
+                "num_speculative_tokens": self.megatron_config.mtp_num_layers,
+            } if self.megatron_config.mtp_num_layers else None,
+            compilation_config={
+                "pass_config": {
+                    "enable_sequence_parallelism": enable_sequence_parallelism
+                }
+            },
             additional_config={
                 "torchair_graph_config": {
                     "enabled": torchair_graph,
@@ -200,6 +216,11 @@ class VLLMInferEngine(BaseInferEngine):
 
         self.engine = self.llm.llm_engine
         self.model = self.llm.llm_engine.model_executor.driver_worker.worker.model_runner.get_model()
+        self.mtp_model = None
+        if self.megatron_config.mtp_num_layers:
+            self.mtp_model = self.llm.llm_engine.model_executor.driver_worker.worker.model_runner.drafter.model
+            self.model.model.layers.append(self.mtp_model.model.layers['2'])
+
 
         self.cpu_model = {}
         for name, params in self.model.named_parameters():
@@ -268,7 +289,19 @@ class VLLMInferEngine(BaseInferEngine):
     def offload_model_weights(self):
         for name, params in self.model.named_parameters():
             params.data = self.cpu_model[name]
-        if hasattr(self.model, 'model') and hasattr(self.model.model.layers[-1].self_attn, "mla_attn"):
+
+        if self.mtp_model:
+            last_layer = -2
+            mla = self.model.model.layers[-1].mtp_block.self_attn.mla_attn.impl
+            if hasattr(mla, "w_kc"):
+                mla.w_kc = None
+                mla.w_vc = None
+            if hasattr(mla, "W_UV"):
+                mla.W_UV = None
+                mla.W_UK_T = None
+        else:
+            last_layer = -1
+        if hasattr(self.model, 'model') and hasattr(self.model.model.layers[last_layer].self_attn, "mla_attn"):
             for i in range(self.model.model.start_layer, self.model.model.end_layer):
                 mla = self.model.model.layers[i].self_attn.mla_attn.impl
                 if hasattr(mla, "w_kc"):
@@ -355,33 +388,18 @@ class VLLMInferEngine(BaseInferEngine):
                         prompt_ids = [torch.tensor(idx_list[indexes.index(index)])]
                         index = [index]
                         response_ids = self._post_process_outputs([output])
-                        yield (prompt_ids, *response_ids), index
+                        yield (prompt_ids, response_ids), index
                     if STOP_SIGNAL:
                         self.engine.abort_request([request_id])
 
 
     def _post_process_outputs(self, request_outputs):
         output_token_ids = []
-        logprobs = []
         for request_output in request_outputs:  # List[RequestOutput]
             outputs = request_output.outputs
             for output in outputs:  # List[CompletionOutput], usually len == 1
                 output_token_ids.append(torch.tensor(output.token_ids))
-                logprobs_dicts = output.logprobs
-                if logprobs_dicts is None:
-                    continue
-
-                logprob = []
-                for logprobs_dict, token_id in zip(logprobs_dicts, output.token_ids):
-                    logprob.append(logprobs_dict[token_id].logprob)
-                logprobs.append(torch.tensor(logprob))
-
-        output_token_ids = pad_sequence(output_token_ids, batch_first=True,
-                                        padding_value=self.pad_token_id)
-        if len(logprobs) > 0:
-            logprobs = pad_sequence(logprobs, batch_first=True,
-                                    padding_value=self.pad_token_id)
-        return output_token_ids, logprobs
+        return output_token_ids
 
     @contextmanager
     def update_sampling_params(self, **kwargs):
