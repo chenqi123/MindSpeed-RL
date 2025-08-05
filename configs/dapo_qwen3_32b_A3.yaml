@@ -16,11 +16,11 @@ megatron_training:
   bf16: true
   use_distributed_optimizer: true
   tokenizer_type: PretrainedFromHF
-  tokenizer_name_or_path: ./Qwen3-32B
+  tokenizer_name_or_path: /home/d00613215/models/Qwen3-32B-250426/
   global_batch_size: 32
   seq_length: 2048
   save_interval: 100
-  train_iters: 200
+  train_iters: 20
   stage: ray_dapo
   attention_dropout: 0.0
   init_method_std: 0.01
@@ -29,7 +29,7 @@ megatron_training:
   no_shared_storage: true
   variable_seq_lengths: true
   dataset_additional_keys: ['labels',]
-  data_path: ./data
+  data_path: /home/d00613215/dataset/deepscaler-qwen3-32b/data
   split: 100,0,0
   no_shuffle: true
   full_shuffle_instruction_dataset: false
@@ -38,7 +38,7 @@ actor_config:
   model: qwen3_32b
   micro_batch_size: 1
   tensor_model_parallel_size: 8
-  pipeline_model_parallel_size: 2
+  pipeline_model_parallel_size: 1
   lr: 1e-6
   lr_decay_style: constant
   min_lr: 0
@@ -48,7 +48,7 @@ actor_config:
   adam_beta1: 0.9
   adam_beta2: 0.999
   finetune: true
-  load: ./qwen3_32b_tp8pp2
+  load: /home/d00613215/weight/qwen3-32B-tp8-pp1/
   save: ./ckpt
   no_load_optim: true
   no_load_rng: true

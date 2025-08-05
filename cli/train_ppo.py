@@ -285,7 +285,7 @@ def get_megatron_module():
     from megatron.training import get_args
     from megatron.core.pipeline_parallel import get_forward_backward_func
     from megatron.core import DistributedDataParallel as LocalDDP
-    from megatron.legacy.model import Float16Module
+    # from megatron.legacy.model import Float16Module
     from megatron.training.training import get_model, unwrap_model
     from megatron.core.distributed.distributed_data_parallel_config import DistributedDataParallelConfig
     from megatron.core.tensor_parallel.cross_entropy import vocab_parallel_cross_entropy
@@ -305,7 +305,7 @@ def get_megatron_module():
         'save_checkpoint': save_checkpoint,
         'get_args': get_args,
         'get_forward_backward_func': get_forward_backward_func,
-        'float16_module': Float16Module,
+        # 'float16_module': Float16Module,
         'unwrap_model': unwrap_model,
         'local_ddp': LocalDDP,
         'distributed_data_parallel_config': DistributedDataParallelConfig,

@@ -16,7 +16,7 @@ megatron_training:
   bf16: true
   use_distributed_optimizer: true
   tokenizer_type: PretrainedFromHF
-  tokenizer_name_or_path: ./Qwen2.5-32B
+  tokenizer_name_or_path: /home/d00613215/models/Qwen2.5-32B/
   global_batch_size: 32
   seq_length: 2048
   save_interval: 50
@@ -28,7 +28,7 @@ megatron_training:
   distributed_backend: nccl
   no_shared_storage: true
   dataset_additional_keys: ['labels',]
-  data_path: ./data
+  data_path: /home/d00613215/dataset/deepscaler-32B/data
   split: 100,0,0
   no_shuffle: true
   full_shuffle_instruction_dataset: false
@@ -48,7 +48,7 @@ actor_config:
   adam_beta1: 0.9
   adam_beta2: 0.95
   finetune: true
-  load: ./Qwen2.5-32B-tp8-pp1/
+  load: /home/d00613215/weight/Qwen2.5-32B-tp8-pp1/
   save: ./ckpt
   no_load_optim: true
   no_load_rng: true

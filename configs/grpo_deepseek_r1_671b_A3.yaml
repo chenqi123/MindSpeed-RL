@@ -15,8 +15,8 @@ megatron_training:
   sequence_parallel: true
   use_distributed_optimizer: true
   tokenizer_type: PretrainedFromHF
-  tokenizer_name_or_path: ./DeepSeek-V3-hf/
-  global_batch_size: 384
+  tokenizer_name_or_path: /home/d00613215/models/deepseek-v3/
+  global_batch_size: 32
   seq_length: 1024
   save_interval: 100
   train_iters: 1000
@@ -29,7 +29,7 @@ megatron_training:
   variable_seq_lengths: true
   dataset_additional_keys: ['labels',]
   no_shuffle: false
-  data_path: ./deepseek/deepscaler
+  data_path: /home/d00613215/dataset/deepscaler-671b/data
   split: 100,0,0
   swap_optimizer: true
   moe_alltoall_overlap_comm: true
@@ -39,13 +39,13 @@ actor_config:
   model: deepseekv3_671b
   micro_batch_size: 1
   moe_tp_extend_ep: true
-  expert_model_parallel_size: 16
+  expert_model_parallel_size: 4
   tensor_model_parallel_size: 4
-  pipeline_model_parallel_size: 6
-  num_layer_list: 9,10,10,10,11,11
-  recompute_granularity: full
-  recompute_method: block
-  recompute_num_layers: 9
+  pipeline_model_parallel_size: 1
+  # num_layer_list: 9,10,10,10,11,11
+  # recompute_granularity: full
+  # recompute_method: block
+  # recompute_num_layers: 9
   lr: 1e-6
   lr_decay_style: constant
   min_lr: 0.0
@@ -83,7 +83,7 @@ rl_config:
   verifier_function: ["base_acc"]
   verifier_weight: [1.0]
   actor_resource:
-    num_npus: 384
+    num_npus: 16
 
 generate_config:
   # tokenizer相关配置
@@ -91,7 +91,7 @@ generate_config:
   # 推理时的并行配置
   infer_tensor_parallel_size: 2
   infer_pipeline_parallel_size: 1
-  infer_expert_parallel_size: 64
+  infer_expert_parallel_size: 8
   # vllm 模型相关设置
   max_num_seqs: 64
   max_model_len: 3072

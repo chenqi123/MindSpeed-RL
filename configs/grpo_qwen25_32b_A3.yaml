@@ -16,11 +16,11 @@ megatron_training:
   bf16: true
   use_distributed_optimizer: true
   tokenizer_type: PretrainedFromHF
-  tokenizer_name_or_path: ./Qwen2.5-32B
-  global_batch_size: 64
+  tokenizer_name_or_path: /home/d00613215/models/Qwen2.5-32B/
+  global_batch_size: 32
   seq_length: 1024
   save_interval: 200
-  train_iters: 500
+  train_iters: 30
   stage: ray_grpo
   attention_dropout: 0.0
   hidden_dropout: 0.0
@@ -28,7 +28,7 @@ megatron_training:
   no_shared_storage: true
   variable_seq_lengths: true
   dataset_additional_keys: ['labels']
-  data_path: ./data
+  data_path: /home/d00613215/dataset/deepscaler-32B/data
   split: 100,0,0
   no_shuffle: false
   full_shuffle_instruction_dataset: false
@@ -38,9 +38,9 @@ megatron_training:
 actor_config:
   model: qwen25_32b
   micro_batch_size: 2
-  tensor_model_parallel_size: 4
-  pipeline_model_parallel_size: 4
-  num_layer_list: 16,17,16,15
+  tensor_model_parallel_size: 8
+  pipeline_model_parallel_size: 1
+  # num_layer_list: 16,17,16,15
   lr: 1e-6
   lr_decay_style: constant
   min_lr: 0.0
@@ -50,7 +50,7 @@ actor_config:
   adam_beta1: 0.9
   adam_beta2: 0.95
   finetune: true
-  load: ./ckpt
+  load: /home/d00613215/weight/Qwen2.5-32B-tp8-pp1/
   save: ./ckpt
   no_load_optim: true
   no_load_rng: true
@@ -96,7 +96,7 @@ generate_config:
 
   # vllm 模型相关设置
   max_num_seqs: 64
-  max_model_len: 3072
+  max_model_len: 5120
   dtype: "bfloat16"
   gpu_memory_utilization: 0.6
 
@@ -104,7 +104,7 @@ generate_config:
   sampling_config:
     seed: 1
     logprobs: 1
-    max_tokens: 2048
+    max_tokens: 4096
     top_p: 1.0
     top_k: -1
     min_p: 0

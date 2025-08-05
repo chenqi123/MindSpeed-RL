@@ -18,7 +18,7 @@ megatron_training:
   micro_batch_size: 1
   global_batch_size: 64
   tokenizer_type: PretrainedFromHF
-  tokenizer_name_or_path: ./model_from_hf/Qwen3-30B-A3B
+  tokenizer_name_or_path: /home/d00613215/models/Qwen3-30B-A3B/
   train_iters: 1000
   lr: 5e-8
   min-lr: 0
@@ -52,7 +52,7 @@ megatron_training:
   swap_attention: true
 
   # data_args:
-  data_path: ./dataset/dpo
+  data_path: /home/d00613215/dataset/qwen3-30b-dapo_math_17k/data
   split: 100,0,0
   seed: 42
 

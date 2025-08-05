@@ -34,8 +34,8 @@ class MegatronConfig(BaseConfig):
     high_freq_factor: High frequency factor (default: None)
     original_max_position_embeddings: Original maximum position embeddings (default: None)
     max_position_embeddings: Maximum position embeddings (default: None)
-    rope_scaling_beta_fast: Yarn rope: rope beta fast (default: 32)
-    rope_scaling_beta_slow: Yarn rope: rope beta slow (default: 1)
+    beta_fast: Yarn rope: rope beta fast (default: 32)
+    beta_slow: Yarn rope: rope beta slow (default: 1)
     rope_scaling_mscale: Yarn rope: rope mscale (default: 1.0)
     rope_scaling_mscale_all_dim: Yarn rope: rope mscale all dim (default: 0.0)
     rope_scaling_original_max_position_embeddings: Yarn rope: rope original max position embeddings (default: None)
@@ -65,9 +65,9 @@ class MegatronConfig(BaseConfig):
     bf16: Whether to use BF16 precision (default: False)
     untie_embeddings_and_output_weights: Untie embeddings and output weights (default: False)
 
-    multi_head_latent_attention: Use Multi-head Latent Attention(MLA) (default: False)
-    qk_rope_head_dim: The qk head dim for rope (default: None)
-    qk_nope_head_dim: The qk head dim for only self-attn (default: None)
+    multi_latent_attention: Use Multi-head Latent Attention(MLA) (default: False)
+    qk_pos_emb_head_dim: The qk head dim for rope (default: None)
+    qk_head_dim: The qk head dim for only self-attn (default: None)
     q_lora_rank: The low rank of q (default: None)
     kv_lora_rank: The low rank of k and v (default: None)
     v_head_dim: The head dim of v (default: None)
@@ -201,7 +201,7 @@ class MegatronConfig(BaseConfig):
     reuse_fp32_param: The distributed training optimizer frees up 'param copies of FP32 to save memory. (default: False)
     moe_tp_extend_ep: use tp group to extend experts parallelism instead of sharding weight tensor of experts in tp group
     moe_alltoall_overlap_comm: moe_alltoall_overlap_comm
-    noop_layers:  noop layers string
+    noop_layers:  noop layers string ，PP切分时，层不够加的冗余层
     cp_attention_mask_type: attention mask type in cp
     reset_attention_mask: reset attention_mask in cp
     use_ascend_coc: switch to open CoC feature (default: False)
@@ -233,8 +233,8 @@ class MegatronConfig(BaseConfig):
         self.high_freq_factor = None
         self.original_max_position_embeddings = None
         self.max_position_embeddings = None
-        self.rope_scaling_beta_fast = 32
-        self.rope_scaling_beta_slow = 1
+        self.beta_fast = 32
+        self.beta_slow = 1
         self.rope_scaling_mscale = 1.0
         self.rope_scaling_mscale_all_dim = 0.0
         self.rope_scaling_original_max_position_embeddings = None
@@ -248,9 +248,9 @@ class MegatronConfig(BaseConfig):
         self.num_query_groups = 1
         self.untie_embeddings_and_output_weights = False
 
-        self.multi_head_latent_attention = False
-        self.qk_rope_head_dim = None
-        self.qk_nope_head_dim = None
+        self.multi_latent_attention = False
+        self.qk_pos_emb_head_dim = None
+        self.qk_head_dim = None
         self.q_lora_rank = None
         self.kv_lora_rank = None
         self.v_head_dim = None
@@ -269,6 +269,8 @@ class MegatronConfig(BaseConfig):
         self.num_experts = None
         self.n_shared_experts = None
         self.moe_intermediate_size = None
+        self.moe_ffn_hidden_size = None
+        self.transformer_impl = 'local'
         self.moe_router_load_balancing_type = 'aux_loss'
         self.n_group = None
         self.topk_group = None
