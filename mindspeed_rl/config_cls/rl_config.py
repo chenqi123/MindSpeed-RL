@@ -32,6 +32,7 @@ class RLConfig(BaseConfig):
 
     actor_forward_micro_batch_size: micro batch size for actor log_p calculation
     ref_forward_micro_batch_size: micro batch size for ref log_p calculation
+    vit_forward_micro_batch_size: micro batch size for vit calculation
     actor_rollout_dispatch_size: experience count every forward step for generate (default: same as experience_count_all)
     actor_logprob_dispatch_size: experience count every forward step for actor_logprob (default: same as experience_count_all)
     ref_dispatch_size: experience count every forward step for reference (default: same as experience_count_all)
@@ -57,6 +58,7 @@ class RLConfig(BaseConfig):
     use_dp_batch_balance: Whether to use dynamic batch size balancing across data parallel ranks (default: False)
     # Default values can still be defined if no config is provided
     use_remove_padding: Whether to use packed sequences for forward (default: False)
+    reuse_image_embeds: Whether to reuse image embeds for vit calculation (default: False)
     partial_rollout_max_split: The multiple of token splitting for max tokens when partial rollout is enabled. (default: 1)
     require_max_age_all_finished: wherther to require the reponses that have reached max_age must be completed in this iteration or can be incomplete (default: True)
     '''
@@ -109,6 +111,7 @@ class RLConfig(BaseConfig):
         self.use_dp_batch_balance = False
         self.ref_forward_micro_batch_size = None
         self.actor_forward_micro_batch_size = None
+        self.vit_forward_micro_batch_size = None
 
         self.actor_rollout_dispatch_size = None
         self.actor_logprob_dispatch_size = None
@@ -123,6 +126,7 @@ class RLConfig(BaseConfig):
 
         self.is_multimodal = False
         self.use_remove_padding = False
+        self.reuse_image_embeds = False
 
         self.n_samples_per_prompt = config_dict.get('n_samples_per_prompt', 1)
         self.mini_batch_size = 1

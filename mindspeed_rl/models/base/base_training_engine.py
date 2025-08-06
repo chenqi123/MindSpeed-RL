@@ -62,6 +62,7 @@ class BaseTrainingEngine(ABC):
             temperature: float = 1.0,
             role: str = None,
             micro_batch_size: int = 1,
+            reuse_image_embeds: bool = False,
             use_dynamic_bsz: bool = False,
             max_packing_token_size: bool = 4096,
             dynamic_max_batch_size: int = None,
@@ -81,6 +82,7 @@ class BaseTrainingEngine(ABC):
             **kwargs):
         self.forward_backward_func = forward_backward_func
         self.micro_batch_size = micro_batch_size
+        self.reuse_image_embeds = reuse_image_embeds
         self.use_dynamic_bsz = use_dynamic_bsz
         self.max_packing_token_size = max_packing_token_size
         self.dynamic_max_batch_size = dynamic_max_batch_size
@@ -147,8 +149,8 @@ class BaseTrainingEngine(ABC):
                 batches[batch_idx][key] = tensors[partition]
         return batches, partitions
 
-    def _forward_backward_batch(self, batch: Dict[str, torch.Tensor], forward_only: bool = False):
-        if self.use_dynamic_bsz:
+    def _forward_backward_batch(self, batch: Dict[str, torch.Tensor], forward_only: bool = False, compute_vit_only: bool = False):
+        if not compute_vit_only and self.use_dynamic_bsz:
             batches, indices = self._split_batches_with_dynamic_bsz(batch, self.max_packing_token_size, self.dynamic_max_batch_size)
         else:
             batches = self._split_batches(batch, batch_size=self.micro_batch_size,
@@ -165,9 +167,9 @@ class BaseTrainingEngine(ABC):
         def forward_step(batch_iter, model):
             cp_size = get_parallel_state().get_context_parallel_world_size()
             if is_multimodal():
-                process_batch, seqlens_in_batch, cu_seqlens_padded = self._get_mulitmodal_forward_batch_info(batch_iter)
+                process_batch, seqlens_in_batch, cu_seqlens_padded = self._get_mulitmodal_forward_batch_info(batch_iter, compute_vit_only)
                 output = model(**process_batch)
-                if post_process:
+                if post_process and not compute_vit_only:
                     output = postprocess_packed_seqs(output=output['logits'],
                                                      seqlens_in_batch=seqlens_in_batch,
                                                      cu_seqlens_padded=cu_seqlens_padded,
@@ -213,7 +215,7 @@ class BaseTrainingEngine(ABC):
         )
 
         # Reverse the batch index to be the same outside
-        if self.use_dynamic_bsz and forward_only and post_process:
+        if not compute_vit_only and self.use_dynamic_bsz and forward_only and post_process:
             losses_reduced_list = torch.cat(losses_reduced, dim=0)
             indices = list(itertools.chain.from_iterable(indices))
             revert_indices = get_reverse_idx(indices)
@@ -287,9 +289,15 @@ class BaseTrainingEngine(ABC):
                 input_ids, position_ids, batch, index = self._get_batch_data_with_cp(batch, input_ids, position_ids, labels)
 
         return input_ids, position_ids, batch, index
-    
-    def _get_mulitmodal_forward_batch_info(self, batch_iter):
+
+    def _get_mulitmodal_forward_batch_info(self, batch_iter, compute_vit_only: bool = False):
         batch = next(batch_iter)
+
+        if compute_vit_only:
+            batch['vit_only'] = True
+            batch['batch'] = batch
+            return batch, None, None
+
         input_ids = batch['input_ids']
         batch_size = input_ids.size(0)
 
@@ -321,6 +329,7 @@ class BaseTrainingEngine(ABC):
         batch['input_ids'] = input_ids_rmpad
         batch['position_ids'] = position_ids_rmpad
         batch['attention_mask'] = None
+        batch['llm_only'] = self.reuse_image_embeds
         return batch, seqlens_in_batch, cu_seqlens_padded
 
     def post_process_forward_backward_output(self, output: [torch.Tensor],
@@ -333,7 +342,7 @@ class BaseTrainingEngine(ABC):
         """
         raise NotImplementedError("Subclasses must implement this method.")
 
-    def forward(self, data: Dict) -> torch.Tensor:
+    def forward(self, data: Dict, compute_vit_only: bool = False) -> torch.Tensor:
         """
         模型前向计算
         :param data: 前向计算数据
@@ -347,7 +356,7 @@ class BaseTrainingEngine(ABC):
         for model_module in self.model:
             model_module.eval()
         with torch.no_grad():
-            output = self._forward_backward_batch(data, forward_only=True)
+            output = self._forward_backward_batch(data, forward_only=True, compute_vit_only=compute_vit_only)
             return self.post_process_forward_backward_output(output=output, batch=data)
 
     def update(self, data: Dict, kl_ctrl=None) -> Dict:
