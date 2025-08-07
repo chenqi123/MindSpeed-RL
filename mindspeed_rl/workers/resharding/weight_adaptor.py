@@ -332,11 +332,12 @@ class DeepSeekMVWeightAdaptor(MegatronVLLMWeightAdaptor):
 
             if int(self.model_config.num_nextn_predict_layers) == 1 and (has_mtp_special_keys or has_mtp_block):
                 inference_name = inference_name.replace("model", "mtp")
-                inference_name = inference_name.replace(str(self.model_config.num_hidden_layers), "0")
+                inference_name = inference_name.replace("mtp_block", "transformer_layer")
+                vllm_name_list = inference_name.split(".")
+                inference_name = inference_name.replace(str(vllm_name_list[2]), "0")
                 if has_mtp_special_keys:
                     param_name = inference_name
                 else:
-                    inference_name = inference_name.replace("mtp_block", "transformer_layer")
                     vllm_name_list = inference_name.split(".")
                     param_name_list = vllm_name_list[:4]
                     weight_or_bias = vllm_name_list[-1]
@@ -361,7 +362,6 @@ class DeepSeekMVWeightAdaptor(MegatronVLLMWeightAdaptor):
             else:
                 param_name = inference_name.replace(v_name, m_name)
             return param_name
-
 
 
 class QwenMVWeightAdaptor(MegatronVLLMWeightAdaptor):
