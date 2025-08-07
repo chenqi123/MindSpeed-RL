@@ -39,6 +39,7 @@ class RLConfig(BaseConfig):
     reward_dispatch_size: experience count every forward step for reward (default: same as experience_count_all)
     adv_dispatch_size: experience count every forward step for advantages (default: same as experience_count_all)
     actor_update_dispatch_size: experience count every forward step for actor update (default: same as experience_count_all)
+    actor_image_embeds_dispatch_size: experience count every forward step for actor image embeds (default: same as experience_count_all)
 
     shuffle_mini_batch: Whether to shuffle minibatch (default: False)
     n_samples_per_prompt: Number of samples per prompt (default: 1)
@@ -123,6 +124,7 @@ class RLConfig(BaseConfig):
         self.critic_update_dispatch_size = None
         self.critic_value_dispatch_size = None
         self.kl_dispatch_size = None
+        self.actor_image_embeds_dispatch_size = None
 
         self.is_multimodal = False
         self.use_remove_padding = False

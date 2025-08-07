@@ -101,7 +101,11 @@ class RayMMGRPOTrainer(RayBaseTrainer):
             self.metrics,
             addition_columns=self.dataset_additional_keys
         )
-        self.mm_transfer_dock = MMGRPOTransferDock.remote(self.global_batch_size, self.n_samples_per_prompt)
+        self.mm_transfer_dock = MMGRPOTransferDock.remote(
+            self.global_batch_size, 
+            self.n_samples_per_prompt,
+            self.reuse_image_embeds
+        )
 
         self.actor_worker.sync_init_transfer_dock(self.transfer_dock, self.mm_transfer_dock)
         self.ref_worker.sync_init_transfer_dock(self.transfer_dock, self.mm_transfer_dock)
