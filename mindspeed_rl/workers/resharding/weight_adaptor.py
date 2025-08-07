@@ -327,13 +327,16 @@ class DeepSeekMVWeightAdaptor(MegatronVLLMWeightAdaptor):
             if "embed_tokens" in inference_name or "shared_head.norm" in inference_name or "shared_head.head" in inference_name:
                 return m_name
 
-            if int(self.model_config.num_nextn_predict_layers) == 1 and f".{self.model_config.num_hidden_layers}." in inference_name:
+            has_mtp_special_keys = "enorm" in inference_name or "hnorm" in inference_name or "eh_proj" in inference_name
+            has_mtp_block = "mtp_block" in inference_name
+
+            if int(self.model_config.num_nextn_predict_layers) == 1 and (has_mtp_special_keys or has_mtp_block):
                 inference_name = inference_name.replace("model", "mtp")
-                inference_name = inference_name.replace("mtp_block", "transformer_layer")
                 inference_name = inference_name.replace(str(self.model_config.num_hidden_layers), "0")
-                if "enorm" in inference_name or "hnorm" in inference_name or "eh_proj" in inference_name:
+                if has_mtp_special_keys:
                     param_name = inference_name
                 else:
+                    inference_name = inference_name.replace("mtp_block", "transformer_layer")
                     vllm_name_list = inference_name.split(".")
                     param_name_list = vllm_name_list[:4]
                     weight_or_bias = vllm_name_list[-1]
