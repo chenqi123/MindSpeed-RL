@@ -639,8 +639,11 @@ class MegatronStyleVllmWeightContainer:
             else:
                 partition_dim = get_tensor_parallel_partition_dim(param)
                 infer_params = torch.cat(infer_params, dim=partition_dim)
-                split_params = torch.chunk(infer_params, self._infer_tp_size, dim=partition_dim)
-                new_params_list = list(split_params)
+                if not "eh_proj" in name:
+                    split_params = torch.chunk(infer_params, self._infer_tp_size, dim=partition_dim)
+                    new_params_list = list(split_params)
+                else:
+                    new_params_list = [infer_params] * self._infer_tp_size
 
             # make_list
             param_list = new_params_list
@@ -653,7 +656,7 @@ class MegatronStyleVllmWeightContainer:
         return param_list[infer_tp_rank_in_group]
 
     def allgather_tp_param(self, param, name):
-        if self._tp_size <= self._infer_tp_size:
+        if self._tp_size < self._infer_tp_size:
             return param
         tp_allgather_size = get_tp_allgather_world_size()
         tp_allgather_group = get_tp_allgather_group()
@@ -668,9 +671,12 @@ class MegatronStyleVllmWeightContainer:
             torch.distributed.all_gather(infer_param, param, group=tp_allgather_group)
             if self.enable_validate:
                 update_md5_by_rank(infer_param, param, self.origin_params_for_md5, self.infer_params_for_md5)
-            part_len = len(infer_param) // self._infer_tp_size
-            start = self._rank % self._infer_tp_size
-            part_param = infer_param[part_len * start:part_len * (start + 1)]
-            infer_param = self._default_tp_concat_fn(name, param, part_param)
+            if "eh_proj" in name:
+                infer_param = self._default_tp_concat_fn(name, param, infer_param)
+            else:
+                part_len = len(infer_param) // self._infer_tp_size
+                start = self._rank % self._infer_tp_size
+                part_param = infer_param[part_len * start:part_len * (start + 1)]
+                infer_param = self._default_tp_concat_fn(name, param, part_param)
 
         return infer_param
