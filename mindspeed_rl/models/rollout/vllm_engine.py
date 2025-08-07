@@ -219,7 +219,7 @@ class VLLMInferEngine(BaseInferEngine):
         self.mtp_model = None
         if self.megatron_config.mtp_num_layers:
             self.mtp_model = self.llm.llm_engine.model_executor.driver_worker.worker.model_runner.drafter.model
-            self.model.model.layers.append(self.mtp_model.model.layers['2'])
+            self.model.model.layers.append(self.mtp_model.model.layers[f'{self.megatron_config.num_layers}'])
 
 
         self.cpu_model = {}
