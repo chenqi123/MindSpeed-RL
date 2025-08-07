@@ -533,7 +533,7 @@ class MultiModalActorHybridWorkerBase(BaseWorker):
                 cp_size=self.megatron_config.context_parallel_size,
                 cp_algo=self.megatron_config.context_parallel_algo,
                 indexes=sorted_indexes.pop(0) if self.rl_config.guarantee_order else None,
-                get_n_samples=False
+                get_n_samples=True
             )
             if not start_time_defined:
                 start_time = time.time()
