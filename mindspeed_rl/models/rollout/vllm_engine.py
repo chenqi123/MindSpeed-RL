@@ -331,6 +331,15 @@ class VLLMInferEngine(BaseInferEngine):
                 mla.W_UV = None
                 mla.W_UK_T = None
             mla.process_weights_after_loading(None)
+        if self.mtp_model:
+            mla = self.model.model.layers[-1].mtp_block.self_attn.mla_attn.impl
+            if hasattr(mla, "w_kc"):
+                mla.w_kc = None
+                mla.w_vc = None
+            if hasattr(mla, "W_UV"):
+                mla.W_UV = None
+                mla.W_UK_T = None
+            mla.process_weights_after_loading(None)
 
     @torch.no_grad()
     def generate_sequences(self, idx_list, **kwargs):
