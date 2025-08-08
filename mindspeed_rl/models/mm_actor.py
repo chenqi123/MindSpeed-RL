@@ -95,7 +95,7 @@ class MMActor(MMTrainingEngine):
     
     @mstx_timer_decorator
     def compute_image_embeds(self, data: Dict) -> tuple[Tensor, Dict]:
-        return super().compute_image_embeds(data)
+        return super().forward(data, compute_vit_only=True)
 
     @mstx_timer_decorator
     def update_actor(self, data: Dict, kl_ctrl=None) -> Dict[str, torch.Tensor]:
