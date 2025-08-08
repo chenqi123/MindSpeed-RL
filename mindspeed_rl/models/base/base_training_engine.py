@@ -350,6 +350,26 @@ class BaseTrainingEngine(ABC):
 class MMTrainingEngine(BaseTrainingEngine):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+    
+    def forward(self, data: Dict, compute_vit_only: bool = False) -> torch.Tensor:
+        """
+        模型前向计算
+        :param data: 前向计算数据
+        :return: 模型前向计算结果。
+        """
+        for k, v in data.items():
+            if isinstance(v, List):
+                data[k] = [t.to(next(self.model[0].parameters()).device) for t in v]
+            else:
+                data[k] = v.to(next(self.model[0].parameters()).device)
+        for model_module in self.model:
+            model_module.eval()
+        with torch.no_grad():
+            if compute_vit_only:
+                output = self.compute_image_embeds(data)
+            else:
+                output = self._forward_backward_batch(data, forward_only=True)
+            return self.post_process_forward_backward_output(output=output, batch=data)
 
     def _forward_backward_batch(self, batch: Dict[str, torch.Tensor], forward_only: bool = False):
         batches = self._split_batches(batch, batch_size=self.micro_batch_size,
@@ -399,46 +419,31 @@ class MMTrainingEngine(BaseTrainingEngine):
         return output['vit_embeds']
 
     def compute_image_embeds(self, data: Dict) -> torch.Tensor:
-        """
-        独立的图像特征前向路径，避免复用通用的 _forward_backward_batch 分支逻辑。
-        仅做多模态 ViT 编码的前向，绕过文本相关处理与损失计算。
-        """
-        # move to device and eval
-        for k, v in data.items():
-            if isinstance(v, List):
-                data[k] = [t.to(next(self.model[0].parameters()).device) for t in v]
-            else:
-                data[k] = v.to(next(self.model[0].parameters()).device)
-        for model_module in self.model:
-            model_module.eval()
+        batches = self._split_batches(data, batch_size=self.micro_batch_size,
+                                        shuffle_mini_batch=self.shuffle_mini_batch)
+        n_micro_batch = len(batches)
+        seq_len = batches[0]['input_ids'].shape[1]
+        data_iter = iter(batches)
+        if len(self.model) > 1:
+            data_iter = [iter(batches) for _ in self.model]
 
-        with torch.no_grad():
-            # split batches without dynamic bsz for vit-only path
-            batches = self._split_batches(data, batch_size=self.micro_batch_size,
-                                          shuffle_mini_batch=self.shuffle_mini_batch)
-            n_micro_batch = len(batches)
-            seq_len = batches[0]['input_ids'].shape[1]
-            data_iter = iter(batches)
-            if len(self.model) > 1:
-                data_iter = [iter(batches) for _ in self.model]
+        def forward_step_vit_only(batch_iter, model):
+            process_batch, _, _ = self._get_mulitmodal_forward_batch_info(batch_iter, compute_vit_only=True)
+            output = model(**process_batch)
+            return output, self._extract_vit_embeds
 
-            def forward_step_vit_only(batch_iter, model):
-                process_batch, _, _ = self._get_mulitmodal_forward_batch_info(batch_iter, compute_vit_only=True)
-                output = model(**process_batch)
-                return output, self._extract_vit_embeds
+        outputs = self.forward_backward_func(
+            forward_step_func=forward_step_vit_only,
+            data_iterator=data_iter,
+            model=self.model,
+            num_microbatches=n_micro_batch,
+            seq_length=seq_len,
+            micro_batch_size=self.micro_batch_size,
+            forward_only=True,
+            collect_non_loss_data=True,
+        )
 
-            outputs = self.forward_backward_func(
-                forward_step_func=forward_step_vit_only,
-                data_iterator=data_iter,
-                model=self.model,
-                num_microbatches=n_micro_batch,
-                seq_length=seq_len,
-                micro_batch_size=self.micro_batch_size,
-                forward_only=True,
-                collect_non_loss_data=True,
-            )
-
-            return self.post_process_forward_backward_output(output=outputs, batch=data)
+        return self.post_process_forward_backward_output(output=outputs, batch=data)
     
     def _get_mulitmodal_forward_batch_info(self, batch_iter, compute_vit_only: bool = False):
         batch = next(batch_iter)
