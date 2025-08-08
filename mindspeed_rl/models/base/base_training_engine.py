@@ -355,6 +355,7 @@ class MMTrainingEngine(BaseTrainingEngine):
         """
         模型前向计算
         :param data: 前向计算数据
+        :param compute_vit_only: 是否只计算图像特征
         :return: 模型前向计算结果。
         """
         for k, v in data.items():
