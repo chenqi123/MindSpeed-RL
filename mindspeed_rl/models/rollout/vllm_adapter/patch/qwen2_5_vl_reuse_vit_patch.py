@@ -66,7 +66,7 @@ def _process_preprocessed_input(
 
         image_token_length = multi_modal_data["image_embeds"].shape[0]
 
-        vision_start_token = 151652
+        vision_start_token = self.get_tokenizer().convert_tokens_to_ids("<|vision_start|>")
         start_pos = None
         for i, token_id in enumerate(prompt_token_ids, 1):
             if token_id == vision_start_token:
@@ -92,7 +92,6 @@ def _process_preprocessed_input(
     eos_token_id = self.processor.input_preprocessor.get_eos_token_id(lora_request)
 
     # Handle sampling params
-    assert isinstance(params, SamplingParams)
     sampling_params = params.clone()
     
     # If unset max tokens, then generate up to the max_model_len
