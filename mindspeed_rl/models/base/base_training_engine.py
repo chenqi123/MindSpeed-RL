@@ -17,7 +17,6 @@ from mindspeed_rl.utils.seqlen_balancing import rearrange_micro_batches, get_rev
 from mindspeed_rl.utils.remove_padding import preprocess_packed_seqs, postprocess_packed_seqs
 from mindspeed_rl.utils.compute import get_parallel_state
 from mindspeed_rl.utils.context_parallel import get_batch_on_this_cp_rank, get_ring_degree
-from mindspeed_rl.utils.utils import is_multimodal
 
 
 class BaseTrainingEngine(ABC):
@@ -149,8 +148,8 @@ class BaseTrainingEngine(ABC):
                 batches[batch_idx][key] = tensors[partition]
         return batches, partitions
 
-    def _forward_backward_batch(self, batch: Dict[str, torch.Tensor], forward_only: bool = False, compute_vit_only: bool = False):
-        if not compute_vit_only and self.use_dynamic_bsz:
+    def _forward_backward_batch(self, batch: Dict[str, torch.Tensor], forward_only: bool = False):
+        if self.use_dynamic_bsz:
             batches, indices = self._split_batches_with_dynamic_bsz(batch, self.max_packing_token_size, self.dynamic_max_batch_size)
         else:
             batches = self._split_batches(batch, batch_size=self.micro_batch_size,
@@ -166,18 +165,7 @@ class BaseTrainingEngine(ABC):
 
         def forward_step(batch_iter, model):
             cp_size = get_parallel_state().get_context_parallel_world_size()
-            if is_multimodal():
-                index = None
-                process_batch, seqlens_in_batch, cu_seqlens_padded = self._get_mulitmodal_forward_batch_info(batch_iter, compute_vit_only)
-                output = model(**process_batch)
-                if post_process and not compute_vit_only:
-                    output = postprocess_packed_seqs(output=output['logits'],
-                                                     seqlens_in_batch=seqlens_in_batch,
-                                                     cu_seqlens_padded=cu_seqlens_padded,
-                                                     seq_len=seq_len)
-                    output.div_(self.temperature)
-                
-            elif self.use_remove_padding:
+            if self.use_remove_padding:
                 input_ids, position_ids, process_batch, seqlens_in_batch, cu_seqlens_padded, index = self._get_forward_batch_info(batch_iter)
                 output = model(input_ids=input_ids, attention_mask=None, position_ids=position_ids)
                 output.div_(self.temperature)
@@ -216,7 +204,7 @@ class BaseTrainingEngine(ABC):
         )
 
         # Reverse the batch index to be the same outside
-        if not compute_vit_only and self.use_dynamic_bsz and forward_only and post_process:
+        if self.use_dynamic_bsz and forward_only and post_process:
             losses_reduced_list = torch.cat(losses_reduced, dim=0)
             indices = list(itertools.chain.from_iterable(indices))
             revert_indices = get_reverse_idx(indices)
@@ -291,47 +279,6 @@ class BaseTrainingEngine(ABC):
 
         return input_ids, position_ids, batch, index
 
-    def _get_mulitmodal_forward_batch_info(self, batch_iter, compute_vit_only: bool = False):
-        batch = next(batch_iter)
-
-        if compute_vit_only:
-            batch['vit_only'] = True
-            return batch, None, None
-
-        input_ids = batch['input_ids']
-        batch_size = input_ids.size(0)
-
-        response_attention_mask = generate_mask(batch['responses'], batch['response_length']).to(input_ids.device)
-        attention_mask = torch.cat((batch['attention_mask'], response_attention_mask), dim=-1).bool()
-
-        delta_position_id = torch.tensor(generate_position_ids(batch['responses'])).to(input_ids.device) + 1
-        delta_position_id = delta_position_id.unsqueeze(1).expand(batch_size, 1, -1)
-
-        if batch['position_ids'].dim() == 3:  # qwen2vl mrope
-            delta_position_id = delta_position_id.expand(batch_size, 3, -1)
-        else:
-            batch['position_ids'] = batch['position_ids'].view(batch_size, 1, -1)
-        response_position_ids = batch['position_ids'][..., -1:] + delta_position_id
-        position_ids = torch.cat([batch['position_ids'], response_position_ids], dim=-1)
-
-        input_ids_rmpad_list = []
-        position_ids_rmpad_list = []
-        for i in range(batch_size):
-            input_ids_rmpad_list.append(input_ids[i].masked_select(attention_mask[i]))
-            masked_position_ids = position_ids[i].masked_select(attention_mask[i].expand_as(position_ids[i]))
-            position_ids_rmpad_list.append(masked_position_ids.view(delta_position_id.size(1), -1).t())
-        input_ids_rmpad = torch.cat(input_ids_rmpad_list).unsqueeze(0)
-        position_ids_rmpad = torch.cat(position_ids_rmpad_list).t().unsqueeze(1)
-
-        seqlens_in_batch = attention_mask.sum(dim=-1, dtype=torch.int32)
-        cu_seqlens_padded = F.pad(torch.cumsum(seqlens_in_batch, dim=0, dtype=torch.int32), (1, 0))
-
-        batch['input_ids'] = input_ids_rmpad
-        batch['position_ids'] = position_ids_rmpad
-        batch['llm_only'] = self.reuse_image_embeds
-        batch['attention_mask'] = None
-        return batch, seqlens_in_batch, cu_seqlens_padded
-
     def post_process_forward_backward_output(self, output: [torch.Tensor],
                                              batch: Dict[str, torch.Tensor]) -> torch.Tensor:
         """
@@ -342,7 +289,7 @@ class BaseTrainingEngine(ABC):
         """
         raise NotImplementedError("Subclasses must implement this method.")
 
-    def forward(self, data: Dict, compute_vit_only: bool = False) -> torch.Tensor:
+    def forward(self, data: Dict) -> torch.Tensor:
         """
         模型前向计算
         :param data: 前向计算数据
@@ -356,7 +303,7 @@ class BaseTrainingEngine(ABC):
         for model_module in self.model:
             model_module.eval()
         with torch.no_grad():
-            output = self._forward_backward_batch(data, forward_only=True, compute_vit_only=compute_vit_only)
+            output = self._forward_backward_batch(data, forward_only=True)
             return self.post_process_forward_backward_output(output=output, batch=data)
 
     def update(self, data: Dict, kl_ctrl=None) -> Dict:
@@ -398,3 +345,138 @@ class BaseTrainingEngine(ABC):
 
         metrics[f"{self.role}/grad_norm"] = grad_norm_list
         return metrics
+
+
+class MMTrainingEngine(BaseTrainingEngine):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+
+    def _forward_backward_batch(self, batch: Dict[str, torch.Tensor], forward_only: bool = False):
+        batches = self._split_batches(batch, batch_size=self.micro_batch_size,
+                                        shuffle_mini_batch=self.shuffle_mini_batch)
+        n_micro_batch = len(batches)
+        batch_size = batch['input_ids'].shape[0]
+        seq_len = batches[0]['input_ids'].shape[1]
+        data_iter = iter(batches)
+        if len(self.model) > 1:
+            data_iter = [iter(batches) for _ in self.model]
+        self.loss_func.add_loss_meta_info(self.get_loss_meta_func())
+        post_process = get_parallel_state().get_pipeline_model_parallel_world_size() == 1 or get_parallel_state().is_pipeline_last_stage()
+
+        def forward_step(batch_iter, model):
+            index = None
+            process_batch, seqlens_in_batch, cu_seqlens_padded = self._get_mulitmodal_forward_batch_info(batch_iter)
+            output = model(**process_batch)
+            if post_process:
+                output = postprocess_packed_seqs(output=output['logits'],
+                                                    seqlens_in_batch=seqlens_in_batch,
+                                                    cu_seqlens_padded=cu_seqlens_padded,
+                                                    seq_len=seq_len)
+                output.div_(self.temperature)
+                
+            return output, partial(self.loss_func.compute_loss,
+                                   batch=process_batch,
+                                   forward_only=forward_only,
+                                   use_dynamic_bsz=self.use_dynamic_bsz,
+                                   actual_micro_batch_size=batch_size / n_micro_batch,
+                                   index=index)
+
+        # batch should be a list of batches inside micro-batches
+        losses_reduced = self.forward_backward_func(
+            forward_step_func=forward_step,
+            data_iterator=data_iter,
+            model=self.model,
+            num_microbatches=n_micro_batch,
+            seq_length=self.micro_batch_size * seq_len if self.use_remove_padding else seq_len,
+            micro_batch_size=1 if self.use_remove_padding else self.micro_batch_size,
+            forward_only=forward_only,
+            collect_non_loss_data=forward_only,
+        )
+
+        return losses_reduced
+    
+    def _extract_vit_embeds(self, output, **kwargs):
+        return output['vit_embeds']
+
+    def compute_image_embeds(self, data: Dict) -> torch.Tensor:
+        """
+        独立的图像特征前向路径，避免复用通用的 _forward_backward_batch 分支逻辑。
+        仅做多模态 ViT 编码的前向，绕过文本相关处理与损失计算。
+        """
+        # move to device and eval
+        for k, v in data.items():
+            if isinstance(v, List):
+                data[k] = [t.to(next(self.model[0].parameters()).device) for t in v]
+            else:
+                data[k] = v.to(next(self.model[0].parameters()).device)
+        for model_module in self.model:
+            model_module.eval()
+
+        with torch.no_grad():
+            # split batches without dynamic bsz for vit-only path
+            batches = self._split_batches(data, batch_size=self.micro_batch_size,
+                                          shuffle_mini_batch=self.shuffle_mini_batch)
+            n_micro_batch = len(batches)
+            seq_len = batches[0]['input_ids'].shape[1]
+            data_iter = iter(batches)
+            if len(self.model) > 1:
+                data_iter = [iter(batches) for _ in self.model]
+
+            def forward_step_vit_only(batch_iter, model):
+                process_batch, _, _ = self._get_mulitmodal_forward_batch_info(batch_iter, compute_vit_only=True)
+                output = model(**process_batch)
+                return output, self._extract_vit_embeds
+
+            outputs = self.forward_backward_func(
+                forward_step_func=forward_step_vit_only,
+                data_iterator=data_iter,
+                model=self.model,
+                num_microbatches=n_micro_batch,
+                seq_length=seq_len,
+                micro_batch_size=self.micro_batch_size,
+                forward_only=True,
+                collect_non_loss_data=True,
+            )
+
+            return self.post_process_forward_backward_output(output=outputs, batch=data)
+    
+    def _get_mulitmodal_forward_batch_info(self, batch_iter, compute_vit_only: bool = False):
+        batch = next(batch_iter)
+
+        if compute_vit_only:
+            batch['vit_only'] = True
+            return batch, None, None
+
+        input_ids = batch['input_ids']
+        batch_size = input_ids.size(0)
+
+        response_attention_mask = generate_mask(batch['responses'], batch['response_length']).to(input_ids.device)
+        attention_mask = torch.cat((batch['attention_mask'], response_attention_mask), dim=-1).bool()
+
+        delta_position_id = torch.tensor(generate_position_ids(batch['responses'])).to(input_ids.device) + 1
+        delta_position_id = delta_position_id.unsqueeze(1).expand(batch_size, 1, -1)
+
+        if batch['position_ids'].dim() == 3:  # qwen2vl mrope
+            delta_position_id = delta_position_id.expand(batch_size, 3, -1)
+        else:
+            batch['position_ids'] = batch['position_ids'].view(batch_size, 1, -1)
+        response_position_ids = batch['position_ids'][..., -1:] + delta_position_id
+        position_ids = torch.cat([batch['position_ids'], response_position_ids], dim=-1)
+
+        input_ids_rmpad_list = []
+        position_ids_rmpad_list = []
+        for i in range(batch_size):
+            input_ids_rmpad_list.append(input_ids[i].masked_select(attention_mask[i]))
+            masked_position_ids = position_ids[i].masked_select(attention_mask[i].expand_as(position_ids[i]))
+            position_ids_rmpad_list.append(masked_position_ids.view(delta_position_id.size(1), -1).t())
+        input_ids_rmpad = torch.cat(input_ids_rmpad_list).unsqueeze(0)
+        position_ids_rmpad = torch.cat(position_ids_rmpad_list).t().unsqueeze(1)
+
+        seqlens_in_batch = attention_mask.sum(dim=-1, dtype=torch.int32)
+        cu_seqlens_padded = F.pad(torch.cumsum(seqlens_in_batch, dim=0, dtype=torch.int32), (1, 0))
+
+        batch['input_ids'] = input_ids_rmpad
+        batch['position_ids'] = position_ids_rmpad
+        batch['llm_only'] = self.reuse_image_embeds
+        batch['attention_mask'] = None
+        return batch, seqlens_in_batch, cu_seqlens_padded

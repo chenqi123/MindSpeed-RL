@@ -66,7 +66,7 @@ def _process_preprocessed_input(
 
         image_token_length = multi_modal_data["image_embeds"].shape[0]
 
-        vision_start_token = self.get_tokenizer().convert_tokens_to_ids("<|vision_start|>")
+        vision_start_token = self.tokenizer.tokenizer.convert_tokens_to_ids("<|vision_start|>")
         start_pos = None
         for i, token_id in enumerate(prompt_token_ids, 1):
             if token_id == vision_start_token:

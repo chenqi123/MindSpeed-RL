@@ -52,8 +52,6 @@ class GRPOActorLossFunc(BaseLossFunc):
         :param forward_only: 是否只进行前向计算。
         :return: 损失值和统计信息。
         """
-        if isinstance(output, dict) and 'vit_embeds' in output:
-            return output['vit_embeds']
         # compute log probs
         if forward_only:
             log_probs, _ = super().compute_log_probs(output=output, batch=batch, **kwargs)

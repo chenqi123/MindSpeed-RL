@@ -5,11 +5,11 @@ from typing import Dict, Callable
 import torch
 from torch import Tensor
 
-from mindspeed_rl.models.base.base_training_engine import BaseTrainingEngine
+from mindspeed_rl.models.base.base_training_engine import MMTrainingEngine
 from mindspeed_rl.utils.utils import mstx_timer_decorator
 
 
-class MMActor(BaseTrainingEngine):
+class MMActor(MMTrainingEngine):
     """
     Actor class. This class implements the simple logics.
     Args:
@@ -86,16 +86,16 @@ class MMActor(BaseTrainingEngine):
         return meta_info
 
     def post_process_forward_backward_output(self, output: torch.Tensor,
-                                             batch: Dict[str, torch.Tensor]) -> (Tensor, Dict):
+                                             batch: Dict[str, torch.Tensor]) -> tuple[Tensor, Dict]:
         return output, batch
 
     @mstx_timer_decorator
-    def compute_log_prob(self, data: Dict) -> (Tensor, Dict):
+    def compute_log_prob(self, data: Dict) -> tuple[Tensor, Dict]:
         return super().forward(data)
     
     @mstx_timer_decorator
-    def compute_image_embeds(self, data: Dict) -> (Tensor, Dict):
-        return super().forward(data, compute_vit_only=True)
+    def compute_image_embeds(self, data: Dict) -> tuple[Tensor, Dict]:
+        return super().compute_image_embeds(data)
 
     @mstx_timer_decorator
     def update_actor(self, data: Dict, kl_ctrl=None) -> Dict[str, torch.Tensor]:
