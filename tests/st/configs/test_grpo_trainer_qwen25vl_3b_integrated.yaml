@@ -90,6 +90,7 @@ rl_config:
   verifier_weight: [1.0]
   num_cpus_for_local_task: 1.0
   use_tensorboard: false
+  reuse_image_embeds: true
   actor_resource:
     num_npus: 4
 
