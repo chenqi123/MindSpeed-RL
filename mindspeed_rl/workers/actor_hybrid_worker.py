@@ -339,9 +339,9 @@ class ActorHybridWorkerBase(BaseWorker):
             if batch_data and index:
                 if self.rl_config.async_engine:
                     logger.info(f"do async generate process.")
-                    self.async_generate_process(batch_data, index, pad_token_id)
+                    self.async_generate_process(batch_data, index)
                 else:
-                    self.sync_generate_process(batch_data, experience_count, index, pad_token_id)
+                    self.sync_generate_process(batch_data, experience_count, index)
             if self.enable_partial_rollout:
                 torch.distributed.barrier()
         end_time = time.time()
@@ -372,7 +372,7 @@ class ActorHybridWorkerBase(BaseWorker):
             )
             logger.info("finish generate_sequences")
 
-    def sync_generate_process(self, batch_data, experience_count, index, pad_token_id):
+    def sync_generate_process(self, batch_data, experience_count, index):
         if not self.enable_partial_rollout:
             indexes = list(range(0, experience_count, self.rl_config.n_samples_per_prompt))
             prompts_data = batch_data['prompts'][indexes]
@@ -393,14 +393,12 @@ class ActorHybridWorkerBase(BaseWorker):
             prompts_list = [prompt.numpy().tolist() for prompt in prompts_for_vllm]
         if self.enable_partial_rollout:
             max_tokens = self.generate_config.sampling_config["max_tokens"] // self.rl_config.partial_rollout_max_split
-            responses_pad_right = self.actor_hybrid.generate_sequences(copy.deepcopy(prompts_list),
+            responses = self.actor_hybrid.generate_sequences(copy.deepcopy(prompts_list),
                                                                        max_tokens=max_tokens, n=1,
                                                                        extra_info=batch_data)
         else:
-            responses_pad_right = self.actor_hybrid.generate_sequences(copy.deepcopy(prompts_list),
+            responses = self.actor_hybrid.generate_sequences(copy.deepcopy(prompts_list),
                                                                        extra_info=batch_data)
-
-        responses = remove_padding_and_split_to_list(responses_pad_right, self.tokenizer.eod, pad_token_id)
 
         if is_multimodal():
             prompts_data = batch_data['input_ids'][indexes].cpu().unbind()
@@ -449,7 +447,7 @@ class ActorHybridWorkerBase(BaseWorker):
         MsProbe.save_data({"responses": responses, "prompts": prompts})
 
 
-    def async_generate_process(self, batch_data, index, pad_token_id):
+    def async_generate_process(self, batch_data, index):
         self.actor_hybrid.inference_actor.init_cache_engine()
         prompts_data = batch_data['prompts']
         prompt_length_data = batch_data['prompt_length']
@@ -480,7 +478,6 @@ class ActorHybridWorkerBase(BaseWorker):
 
         for samples, idx_output in response_generator:
             prompts, responses, log_probs = samples
-            responses = remove_padding_and_split_to_list(responses, self.tokenizer.eod, pad_token_id)
 
             remove_input_ids = False
             if self.enable_partial_rollout and len(responses[0]) == 1:
@@ -635,6 +632,7 @@ class ActorHybridWorkerBase(BaseWorker):
             max_num_batched_tokens=self.generate_config.max_num_batched_tokens,
             limit_mm_image_per_prompt=self.generate_config.limit_mm_image_per_prompt,
             limit_mm_video_per_prompt=self.generate_config.limit_mm_video_per_prompt,
+            enable_sequence_parallelism=self.generate_config.enable_sequence_parallelism,
             )
         return rollout
 

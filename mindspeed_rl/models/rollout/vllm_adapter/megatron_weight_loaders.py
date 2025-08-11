@@ -185,6 +185,7 @@ def load_single_weight(params_dict, name, loaded_weight):
 
 
 def update_megatron_weight_loader():
+    from torch.nn import Linear
     from vllm.model_executor.layers.linear import (
     ColumnParallelLinear, MergedColumnParallelLinear, QKVParallelLinear,
     RowParallelLinear, ReplicatedLinear)
@@ -199,7 +200,8 @@ def update_megatron_weight_loader():
         VocabParallelEmbedding: parallel_weight_loader,
         ParallelLMHead: parallel_weight_loader,
         ReplicatedLinear: parallel_weight_loader,
-        FusedMoE: parallel_weight_loader
+        FusedMoE: parallel_weight_loader,
+        Linear: parallel_weight_loader
     }
 
     for layer_class, weight_loader in LAYER_WEIGHT_MEGATRON_LOADER_REGISTRY.items():

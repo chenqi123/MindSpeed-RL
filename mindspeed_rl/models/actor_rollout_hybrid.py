@@ -95,7 +95,7 @@ class ActorRolloutHybrid(ABC):
                 **kwargs,
             )
         else:
-            res = self.inference_actor.generate_sequences(prompts_list, **kwargs)[0]
+            res = self.inference_actor.generate_sequences(prompts_list, **kwargs)
         return res
 
     @mstx_timer_decorator
