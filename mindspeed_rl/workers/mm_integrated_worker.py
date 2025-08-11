@@ -17,7 +17,7 @@ from mindspeed_rl.workers.resharding.megatron_off_loader import MegatronOffLoade
 from mindspeed_rl.utils.utils import mstx_timer_decorator, profiler_start, profiler_step
 from mindspeed_rl.utils.utils import MsProbe
 
-from mindspeed_rl.workers.mm_actor_hybrid_worker import MultiModalActorHybridWorkerBase
+from mindspeed_rl.workers.mm_actor_hybrid_worker import MMActorHybridWorkerBase
 from mindspeed_rl.workers.reference_woker import ReferenceWorkerBase
 from mindspeed_rl.workers.reward_woker import RewardWorkerBase
 from mindspeed_rl.models.mm_reference import MMReference
@@ -25,7 +25,7 @@ from mindspeed_rl.models.reward import Reward
 
 
 @ray.remote(resources={"NPU": 0.7})
-class MultiModalIntegratedWorker(MultiModalActorHybridWorkerBase, ReferenceWorkerBase, RewardWorkerBase):
+class MMIntegratedWorker(MMActorHybridWorkerBase, ReferenceWorkerBase, RewardWorkerBase):
     """
     MultiModal IntegratedWorker class. This class implements the integrated worker for the Actor, Reference and Reward Worker.
 
@@ -57,7 +57,7 @@ class MultiModalIntegratedWorker(MultiModalActorHybridWorkerBase, ReferenceWorke
     ):
 
         # We use Actor as main worker, so only do init for Actor here.
-        MultiModalActorHybridWorkerBase.__init__(
+        MMActorHybridWorkerBase.__init__(
             self,
             megatron_config,
             rl_config,

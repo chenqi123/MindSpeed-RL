@@ -34,19 +34,19 @@ from mindspeed_rl.config_cls.mindstudio_config import ProfilerConfig, MsprobeCon
 from mindspeed_rl.utils.tokenizer import BaseTokenizer
 from mindspeed_rl.workers.base_worker import BaseWorker
 from mindspeed_rl.workers.actor_hybrid_worker import ActorHybridWorker
-from mindspeed_rl.workers.mm_actor_hybrid_worker import MultiModalActorHybridWorker
+from mindspeed_rl.workers.mm_actor_hybrid_worker import MMActorHybridWorkerBase
 from mindspeed_rl.workers.reference_woker import ReferenceWorker
 from mindspeed_rl.workers.reward_woker import RewardWorker
 from mindspeed_rl.workers.integrated_worker import IntegratedWorker
-from mindspeed_rl.workers.mm_integrated_worker import MultiModalIntegratedWorker
+from mindspeed_rl.workers.mm_integrated_worker import MMIntegratedWorker
 from mindspeed_rl.workers.critic_worker import CriticWorker
 
 
 resource_mapping: Dict[str, Callable[[RLConfig], int]] = {
     ActorHybridWorker.__ray_actor_class__.__name__: lambda config: config.actor_resource,
     IntegratedWorker.__ray_actor_class__.__name__: lambda config: config.actor_resource,
-    MultiModalActorHybridWorker.__ray_actor_class__.__name__: lambda config: config.actor_resource,
-    MultiModalIntegratedWorker.__ray_actor_class__.__name__: lambda config: config.actor_resource,
+    MMActorHybridWorkerBase.__ray_actor_class__.__name__: lambda config: config.actor_resource,
+    MMIntegratedWorker.__ray_actor_class__.__name__: lambda config: config.actor_resource,
     RewardWorker.__ray_actor_class__.__name__: lambda config: config.reward_resource,
     ReferenceWorker.__ray_actor_class__.__name__: lambda config: config.reference_resource,
     CriticWorker.__ray_actor_class__.__name__: lambda config: config.critic_resource

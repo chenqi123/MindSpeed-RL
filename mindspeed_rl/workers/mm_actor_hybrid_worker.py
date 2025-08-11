@@ -33,7 +33,7 @@ class ActorState(Enum):
     INFER = "infer"
 
 
-class MultiModalActorHybridWorkerBase(BaseWorker):
+class MMActorHybridWorkerBase(BaseWorker):
     """
     MultiModal ActorHybridWorker class. This class implements the hybrid worker logic for training and inference.
 
@@ -657,5 +657,5 @@ class MultiModalActorHybridWorkerBase(BaseWorker):
 
 
 @ray.remote(resources={"NPU": 0.7})
-class MultiModalActorHybridWorker(MultiModalActorHybridWorkerBase):
+class MMActorHybridWorker(MMActorHybridWorkerBase):
     pass
