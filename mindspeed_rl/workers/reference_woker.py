@@ -11,6 +11,7 @@ from mindspeed_rl.config_cls.megatron_config import MegatronConfig
 from mindspeed_rl.config_cls.rl_config import RLConfig
 from mindspeed_rl.config_cls.generate_config import GenerateConfig
 from mindspeed_rl.models.reference import Reference
+from mindspeed_rl.models.mm_reference import MMReference
 from mindspeed_rl.utils.pad_process import truncate_rows
 from mindspeed_rl.utils.tokenizer import BaseTokenizer
 from mindspeed_rl.workers.base_worker import BaseWorker
@@ -70,28 +71,50 @@ class ReferenceWorkerBase(BaseWorker):
         else:
             self.megatron_config.iteration = 0
             self.megatron_config.num_floating_point_operations_so_far = 0
-
-        self.reference = Reference(
-            self.model,
-            megatron_config=self.megatron_config,
-            beta=self.rl_config.beta,
-            mini_batch_size=self.rl_config.mini_batch_size,
-            epochs=self.rl_config.epochs,
-            shuffle_mini_batch=self.rl_config.shuffle_mini_batch,
-            generate_config=self.generate_config,
-            stage=self.megatron_config.stage,
-            forward_backward_func=self.forward_backward_func,
-            micro_batch_size=self.megatron_config.micro_batch_size,
-            use_dynamic_bsz=self.rl_config.use_dynamic_bsz,
-            max_packing_token_size=self.rl_config.max_packing_token_size,
-            dynamic_max_batch_size=self.rl_config.dynamic_max_batch_size,
-            use_remove_padding=self.rl_config.use_remove_padding,
-            set_actual_seq_len=self.set_actual_seq_len,
-            get_actual_seq_len=self.get_actual_seq_len,
-            set_position_ids=self.set_position_ids,
-            context_parallel_size=self.megatron_config.context_parallel_size,
-            temperature=self.generate_config.sampling_config["temperature"]
-        )
+        if not is_multimodal():
+            self.reference = Reference(
+                self.model,
+                megatron_config=self.megatron_config,
+                beta=self.rl_config.beta,
+                mini_batch_size=self.rl_config.mini_batch_size,
+                epochs=self.rl_config.epochs,
+                shuffle_mini_batch=self.rl_config.shuffle_mini_batch,
+                generate_config=self.generate_config,
+                stage=self.megatron_config.stage,
+                forward_backward_func=self.forward_backward_func,
+                micro_batch_size=self.megatron_config.micro_batch_size,
+                use_dynamic_bsz=self.rl_config.use_dynamic_bsz,
+                max_packing_token_size=self.rl_config.max_packing_token_size,
+                dynamic_max_batch_size=self.rl_config.dynamic_max_batch_size,
+                use_remove_padding=self.rl_config.use_remove_padding,
+                set_actual_seq_len=self.set_actual_seq_len,
+                get_actual_seq_len=self.get_actual_seq_len,
+                set_position_ids=self.set_position_ids,
+                context_parallel_size=self.megatron_config.context_parallel_size,
+                temperature=self.generate_config.sampling_config["temperature"]
+            )
+        else:
+            self.reference = MMReference(
+                self.model,
+                megatron_config=self.megatron_config,
+                beta=self.rl_config.beta,
+                mini_batch_size=self.rl_config.mini_batch_size,
+                epochs=self.rl_config.epochs,
+                shuffle_mini_batch=self.rl_config.shuffle_mini_batch,
+                generate_config=self.generate_config,
+                stage=self.megatron_config.stage,
+                forward_backward_func=self.forward_backward_func,
+                micro_batch_size=self.megatron_config.micro_batch_size,
+                use_dynamic_bsz=self.rl_config.use_dynamic_bsz,
+                max_packing_token_size=self.rl_config.max_packing_token_size,
+                dynamic_max_batch_size=self.rl_config.dynamic_max_batch_size,
+                use_remove_padding=self.rl_config.use_remove_padding,
+                set_actual_seq_len=self.set_actual_seq_len,
+                get_actual_seq_len=self.get_actual_seq_len,
+                set_position_ids=self.set_position_ids,
+                context_parallel_size=self.megatron_config.context_parallel_size,
+                temperature=self.generate_config.sampling_config["temperature"]
+            )
 
     def init_transfer_dock(self, td, mm_td, sampling_transfer_dock=None):
         self.td = td

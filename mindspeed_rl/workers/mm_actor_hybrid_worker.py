@@ -35,7 +35,7 @@ class ActorState(Enum):
 
 class MultiModalActorHybridWorkerBase(BaseWorker):
     """
-    ActorHybridWorker class. This class implements the hybrid worker logic for training and inference.
+    MultiModal ActorHybridWorker class. This class implements the hybrid worker logic for training and inference.
 
     Args:
         megatron_config: MegatronConfig Configuration for Megatron-LM (e.g., model parallelism settings).

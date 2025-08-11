@@ -11,7 +11,7 @@ from mindspeed_rl.utils.utils import mstx_timer_decorator
 
 class MMActorRolloutHybrid(ABC):
     """
-    ActorRolloutHybrid class. This class combines training and inference logic for hybrid actor models.
+    MultiModal ActorRolloutHybrid class. This class combines training and inference logic for hybrid actor models.
 
     Args:
         model: The network model to be trained.

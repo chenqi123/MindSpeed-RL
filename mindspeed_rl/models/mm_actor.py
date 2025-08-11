@@ -11,7 +11,7 @@ from mindspeed_rl.utils.utils import mstx_timer_decorator
 
 class MMActor(MMTrainingEngine):
     """
-    Actor class. This class implements the simple logics.
+    MultiModal Actor class. This class implements the simple logics.
     Args:
         model:  The network model to be trained.
         optimizer: The optimizer for updating model parameters (e.g., Adam).

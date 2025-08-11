@@ -11,7 +11,7 @@ import torch.nn.functional as F
 from mindspeed_rl.models.loss.base_loss_func import BaseLossFunc
 from mindspeed_rl.models.loss.loss_func_factory import LossFuncFactory
 from mindspeed_rl.utils.utils import (
-    append_to_dict, generate_mask, generate_position_ids, is_multimodal
+    append_to_dict, generate_mask, generate_position_ids
 )
 from mindspeed_rl.utils.seqlen_balancing import rearrange_micro_batches, get_reverse_idx
 from mindspeed_rl.utils.remove_padding import preprocess_packed_seqs, postprocess_packed_seqs
@@ -367,7 +367,7 @@ class MMTrainingEngine(BaseTrainingEngine):
             model_module.eval()
         with torch.no_grad():
             if compute_vit_only:
-                output = self.compute_image_embeds(data)
+                output = self._compute_image_embeds(data)
             else:
                 output = self._forward_backward_batch(data, forward_only=True)
             return self.post_process_forward_backward_output(output=output, batch=data)
@@ -419,7 +419,7 @@ class MMTrainingEngine(BaseTrainingEngine):
     def _extract_vit_embeds(self, output, **kwargs):
         return output['vit_embeds']
 
-    def compute_image_embeds(self, data: Dict) -> torch.Tensor:
+    def _compute_image_embeds(self, data: Dict) -> torch.Tensor:
         batches = self._split_batches(data, batch_size=self.micro_batch_size,
                                         shuffle_mini_batch=self.shuffle_mini_batch)
         n_micro_batch = len(batches)
@@ -433,7 +433,7 @@ class MMTrainingEngine(BaseTrainingEngine):
             output = model(**process_batch)
             return output, self._extract_vit_embeds
 
-        outputs = self.forward_backward_func(
+        vit_embeds = self.forward_backward_func(
             forward_step_func=forward_step_vit_only,
             data_iterator=data_iter,
             model=self.model,
@@ -444,7 +444,7 @@ class MMTrainingEngine(BaseTrainingEngine):
             collect_non_loss_data=True,
         )
 
-        return self.post_process_forward_backward_output(output=outputs, batch=data)
+        return vit_embeds
     
     def _get_mulitmodal_forward_batch_info(self, batch_iter, compute_vit_only: bool = False):
         batch = next(batch_iter)

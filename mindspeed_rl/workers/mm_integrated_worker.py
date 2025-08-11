@@ -20,14 +20,14 @@ from mindspeed_rl.utils.utils import MsProbe
 from mindspeed_rl.workers.mm_actor_hybrid_worker import MultiModalActorHybridWorkerBase
 from mindspeed_rl.workers.reference_woker import ReferenceWorkerBase
 from mindspeed_rl.workers.reward_woker import RewardWorkerBase
-from mindspeed_rl.models.reference import Reference
+from mindspeed_rl.models.mm_reference import MMReference
 from mindspeed_rl.models.reward import Reward
 
 
 @ray.remote(resources={"NPU": 0.7})
 class MultiModalIntegratedWorker(MultiModalActorHybridWorkerBase, ReferenceWorkerBase, RewardWorkerBase):
     """
-    IntegratedWorker class. This class implements the integrated worker for the Actor, Reference and Reward Worker.
+    MultiModal IntegratedWorker class. This class implements the integrated worker for the Actor, Reference and Reward Worker.
 
     Args:
         megatron_config: MegatronConfig Configuration for Megatron-LM (e.g., model parallelism settings).
@@ -93,7 +93,7 @@ class MultiModalIntegratedWorker(MultiModalActorHybridWorkerBase, ReferenceWorke
         self.ref_manager = MegatronOffLoader(self.ref_model, wrap_with_ddp=False)
         self.ref_manager.offload_param()
         
-        self.reference = Reference(
+        self.reference = MMReference(
             self.ref_model,
             megatron_config=self.megatron_config,
             beta=self.rl_config.beta,
