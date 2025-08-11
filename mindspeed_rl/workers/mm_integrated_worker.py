@@ -161,9 +161,9 @@ class MMIntegratedWorker(MMActorHybridWorkerBase, ReferenceWorkerBase, RewardWor
                     args=self.get_args(),
                     new_mbs=self.actor_forward_micro_batch_size
             ):
-                MultiModalActorHybridWorkerBase.compute_log_prob(self)
+                MMActorHybridWorkerBase.compute_log_prob(self)
         else:
-            MultiModalActorHybridWorkerBase.compute_log_prob(self)
+            MMActorHybridWorkerBase.compute_log_prob(self)
 
     def compute_image_embeds(self):
         if self.vit_forward_micro_batch_size is not None:
@@ -172,9 +172,9 @@ class MMIntegratedWorker(MMActorHybridWorkerBase, ReferenceWorkerBase, RewardWor
                 args=self.get_args(),
                 new_mbs=self.vit_forward_micro_batch_size
             ):
-                MultiModalActorHybridWorkerBase.compute_image_embeds(self)
+                MMActorHybridWorkerBase.compute_image_embeds(self)
         else:
-            MultiModalActorHybridWorkerBase.compute_image_embeds(self)
+            MMActorHybridWorkerBase.compute_image_embeds(self)
 
     def load_checkpoint_with_path(self, model, path, ckpt_only=False):
         """Load model checkpoint from a specified path with flexible control.
