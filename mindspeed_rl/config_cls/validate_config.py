@@ -243,6 +243,12 @@ def validate_rl_args(
             rl_config.ref_dispatch_size or
             (ref_config.global_batch_size * rl_config.n_samples_per_prompt // ref_data_parallel_size)
         )
+    
+    if rl_config.reuse_image_embeds:
+        rl_config.actor_image_embeds_dispatch_size = (
+            rl_config.actor_image_embeds_dispatch_size or
+            (actor_config.global_batch_size * rl_config.n_samples_per_prompt // actor_data_parallel_size)
+        )
 
     if rl_config.reward_resource:
         reward_data_parallel_size = rl_config.reward_resource.num_npus // (
