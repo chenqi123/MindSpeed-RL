@@ -82,7 +82,7 @@ class MMIntegratedWorker(MMActorHybridWorkerBase, ReferenceWorkerBase, RewardWor
     def initialize(self):
 
         # Based on Actor
-        MultiModalActorHybridWorkerBase.initialize(self)
+        MMActorHybridWorkerBase.initialize(self)
 
         # Add Reference
         self.ref_model = self.get_model(self.model_provider, self.model_type, wrap_with_ddp=False)
