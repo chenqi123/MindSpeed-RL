@@ -2,7 +2,9 @@
 
 from mindspeed_rl.utils.utils import is_multimodal
 from .qwen2_5_vl_visionmlp_patch import replace_qwen2_5_visionmlp
+from .embed_patch import image_emb_reuse
 
 
 if is_multimodal():
     replace_qwen2_5_visionmlp()
+    image_emb_reuse()
