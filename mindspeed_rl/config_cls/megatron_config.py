@@ -202,7 +202,7 @@ class MegatronConfig(BaseConfig):
     moe_tp_extend_ep: use tp group to extend experts parallelism instead of sharding weight tensor of experts in tp group
     moe_alltoall_overlap_comm: moe_alltoall_overlap_comm
     noop_layers:  noop layers string ，PP切分时，层不够加的冗余层
-    cp_attention_mask_type: attention mask type in cp
+    attention_mask_type: attention mask type in cp
     reset_attention_mask: reset attention_mask in cp
     use_ascend_coc: switch to open CoC feature (default: False)
     coc_mode: 0=original, 1=rewrite, 2=coc default
@@ -268,7 +268,6 @@ class MegatronConfig(BaseConfig):
         self.moe_router_topk = 2
         self.num_experts = None
         self.n_shared_experts = None
-        self.moe_intermediate_size = None
         self.moe_ffn_hidden_size = None
         self.transformer_impl = 'local'
         self.moe_router_load_balancing_type = 'aux_loss'
@@ -332,7 +331,7 @@ class MegatronConfig(BaseConfig):
         self.finetune = False
         self.load = None
         self.save = None
-        self.pad_to_multiple_of = 8
+        # self.pad_to_multiple_of = 8
         self.data_path = None
         self.split = None
         self.dataloader_type = None
@@ -376,9 +375,9 @@ class MegatronConfig(BaseConfig):
         self.swap_attention = False
         self.ai_framework = None
         self.noop_layers = None
-        self.cp_attention_mask_type = 'causal'
+        self.attention_mask_type = 'causal'
         self.reset_attention_mask = False
-        self.dpo_loss_type = 'sigmoid'
+        # self.dpo_loss_type = 'sigmoid'
 
         self.use_ascend_coc = False
         self.coc_mode = -1

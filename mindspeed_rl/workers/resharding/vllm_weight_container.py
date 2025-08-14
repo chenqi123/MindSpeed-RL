@@ -101,8 +101,6 @@ class MegatronStyleVllmWeightContainer:
         if moe_tp_extend_ep:
             self._ep_group = self.parallel_state.get_expert_tensor_parallel_group()
             self._ep_size = self._tp_size * self._ep_size
-            print("daikang _ep_group = ", self._ep_group)
-            print("daikang _ep_size = ", self._ep_size)
         else:
             self._ep_group = self.parallel_state.get_expert_model_parallel_group()
 

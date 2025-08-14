@@ -17,7 +17,7 @@ megatron_training:
   use_distributed_optimizer: true
   tokenizer_type: PretrainedFromHF
   tokenizer_name_or_path: /home/d00613215/models/Qwen2.5-32B/
-  global_batch_size: 64
+  global_batch_size: 16
   seq_length: 2048
   save_interval: 200
   train_iters: 20000
@@ -99,9 +99,9 @@ rl_config:
   num_cpus_for_local_task: 1.0
   use_tensorboard: false
   actor_resource:
-    num_npus: 16
+    num_npus: 8
   critic_resource:
-    num_npus: 16
+    num_npus: 8
 
 generate_config:
   enforce_eager: True
@@ -117,7 +117,7 @@ generate_config:
 
   # vllm 模型相关设置
   max_num_seqs: 1024
-  max_model_len: 2068
+  max_model_len: 4096
   max_num_batched_tokens: 8192
   dtype: "bfloat16"
   gpu_memory_utilization: 0.4
@@ -125,7 +125,7 @@ generate_config:
   # 采样配置
   sampling_config:
     logprobs: 1
-    max_tokens: 20
+    max_tokens: 2048
     top_p: 1
     top_k: -1
     min_p: 0.0

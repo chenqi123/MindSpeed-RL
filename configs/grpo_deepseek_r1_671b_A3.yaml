@@ -16,13 +16,13 @@ megatron_training:
   use_distributed_optimizer: true
   tokenizer_type: PretrainedFromHF
   tokenizer_name_or_path: /home/d00613215/models/deepseek-v3/
-  global_batch_size: 32
+  global_batch_size: 16
   seq_length: 1024
   save_interval: 100
-  train_iters: 1000
+  train_iters: 50
   stage: ray_grpo
   attention_dropout: 0.0
-  init_method_std: 0.01
+  init_method_std: 0.02
   hidden_dropout: 0.0
   distributed_backend: nccl
   no_shared_storage: true
@@ -34,6 +34,8 @@ megatron_training:
   swap_optimizer: true
   moe_alltoall_overlap_comm: true
   reset_position_ids: true
+  use_ascend_coc: true
+  coc_fused_kernel: true
 
 actor_config:
   model: deepseekv3_671b

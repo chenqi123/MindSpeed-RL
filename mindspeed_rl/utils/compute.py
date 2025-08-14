@@ -75,12 +75,13 @@ class _VocabParallelEntropy(torch.autograd.Function):
     def backward(ctx, grad_output: torch.Tensor) -> torch.Tensor:
         vocab_parallel_logits, softmax_logits, sum_softmax_times_logits = ctx.saved_tensors
         # reuse softmax_logits as grad
-        vocab_parallel_logits.sub_(sum_softmax_times_logits)
-        softmax_logits.mul_(vocab_parallel_logits)
-        softmax_logits.mul_(grad_output.unsqueeze(dim=-1))
+        vocab_parallel_logits.sub(sum_softmax_times_logits)
+        softmax_logits.mul(vocab_parallel_logits)
+        softmax_logits.mul(grad_output.unsqueeze(dim=-1))
         # recover vocab_parallel_logits
-        vocab_parallel_logits.add_(sum_softmax_times_logits)
-        softmax_logits.mul_(-1)
+        vocab_parallel_logits.add(sum_softmax_times_logits)
+        # vocab_parallel_logits.add_(sum_softmax_times_logits)
+        softmax_logits.mul(-1)
         return softmax_logits
 
 

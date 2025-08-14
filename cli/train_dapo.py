@@ -216,7 +216,7 @@ def parse_training_config(config: Dict):
             role="integrated"
         ),
     })
-    actor_config.max_prompt_length = rl_config.max_prompt_length
+    # actor_config.max_prompt_length = rl_config.max_prompt_length
 
     msprobe_config = MsprobeConfig(
             config.get("msprobe_config", {}),
@@ -243,7 +243,7 @@ def get_megatron_module():
     from megatron.training import get_args
     from megatron.core.pipeline_parallel import get_forward_backward_func
     from megatron.core import DistributedDataParallel as LocalDDP
-    # from megatron.legacy.model import Float16Module
+    from megatron.core.transformer.module import Float16Module
     from megatron.training.training import get_model, unwrap_model
     from megatron.core.distributed.distributed_data_parallel_config import DistributedDataParallelConfig
     from megatron.core.tensor_parallel.cross_entropy import vocab_parallel_cross_entropy
@@ -263,7 +263,7 @@ def get_megatron_module():
         'save_checkpoint': save_checkpoint,
         'get_args': get_args,
         'get_forward_backward_func': get_forward_backward_func,
-        # 'float16_module': Float16Module,
+        'float16_module': Float16Module,
         'unwrap_model': unwrap_model,
         'local_ddp': LocalDDP,
         'distributed_data_parallel_config': DistributedDataParallelConfig,
@@ -403,11 +403,11 @@ def initialize_megatron(
     # Initialize torch.compile global variables to avoid training-related patches affecting vLLM graph mode enabling.
     init_torch_compile(torch.compile)
     # Note: Importing this line activates the megatron_adapter.
+    
     from mindspeed_llm.training.arguments import parse_args_decorator
     import megatron
 
-    parse_args = parse_args_decorator(megatron.training.arguments.parse_args)
-    args = parse_args(extra_args_provider, ignore_unknown_args)
+    args = megatron.training.arguments.parse_args()
     sys.argv = origin_sys_argv
 
     if not allow_no_cuda:
@@ -423,18 +423,18 @@ def initialize_megatron(
         _init_autoresume, _compile_dependencies, \
         _initialize_tp_communicators
 
-    if args.use_checkpoint_args or args_defaults.get("use_checkpoint_args", False):
-        if args.load is None:
-            raise ValueError("--use-checkpoints-args requires --load argument.")
-        load_args_from_checkpoint(args)
+    # if args.use_checkpoint_args or args_defaults.get("use_checkpoint_args", False):
+    #     if args.load is None:
+    #         raise ValueError("--use-checkpoints-args requires --load argument.")
+    #     load_args_from_checkpoint(args)
 
     validate_args(args, args_defaults)
 
     set_global_variables(args)
 
-    if args.use_deter_comp:
-        seed_all(args.seed)
-        logger.info("deterministic computing is applied for npu.")
+    # if args.use_deter_comp:
+    #     seed_all(args.seed)
+    #     logger.info("deterministic computing is applied for npu.")
 
     # torch.distributed initialization
     def finish_mpu_init():

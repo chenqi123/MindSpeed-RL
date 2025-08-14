@@ -70,7 +70,7 @@ rl_config:
   kl_ctrl_type: fixed
   init_kl_coef: 0.001
   mini_batch_size: 64
-  max_prompt_length: 1024
+  # max_prompt_length: 1024
   epochs: 1
   clip_ratio: 0.2
   entropy_coeff: 0
@@ -96,7 +96,7 @@ generate_config:
 
   # vllm 模型相关设置
   max_num_seqs: 64
-  max_model_len: 5120
+  max_model_len: 3072
   dtype: "bfloat16"
   gpu_memory_utilization: 0.6
 
@@ -104,7 +104,7 @@ generate_config:
   sampling_config:
     seed: 1
     logprobs: 1
-    max_tokens: 4096
+    max_tokens: 2048
     top_p: 1.0
     top_k: -1
     min_p: 0

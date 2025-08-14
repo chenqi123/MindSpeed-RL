@@ -34,9 +34,8 @@ megatron_training:
   dataset_additional_keys: ['labels',]
   data_path: /home/d00613215/dataset/deepscaler-qwen3-235b/data
   split: 100,0,0
-  # swap_optimizer: true
+  swap_optimizer: true
   reset_position_ids: true
-  reuse_fp32_param: true
   overlap_grad_reduce: true
   overlap_param_gather: true
 
@@ -45,7 +44,7 @@ actor_config:
   moe_tp_extend_ep: true
   gemm_gradient_accumulation_fusion: true
   micro_batch_size: 1
-  expert_model_parallel_size: 2
+  expert_model_parallel_size: 4
   tensor_model_parallel_size: 4
   pipeline_model_parallel_size: 1
   # noop_layers: "5,95"
@@ -72,7 +71,7 @@ rl_config:
   use_integrated_worker: true
   ref_forward_micro_batch_size: 2
   actor_forward_micro_batch_size: 2
-  mini_batch_size: 256
+  mini_batch_size: 16
   n_samples_per_prompt: 8
   use_remove_padding: true
   blocking: true

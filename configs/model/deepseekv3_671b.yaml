@@ -6,17 +6,12 @@ deepseekv3_671b:
   num_layers: 4
   # num_layers: 61
   num_experts: 256
-  moe_layer_freq: -1
-  first_k_dense_replace: -1
-  moe_intermediate_size: 2048
   moe_ffn_hidden_size: 2048
   ffn_hidden_size: 18432
   num_attention_heads: 128
   hidden_size: 7168
   untie_embeddings_and_output_weights: true
   disable_bias_linear: true
-  
-  transformer_impl: local
   multi_latent_attention: true
   qk_pos_emb_head_dim: 64
   qk_head_dim: 128
@@ -28,8 +23,8 @@ deepseekv3_671b:
   moe_permutation_async_comm: true
   use_fused_moe_token_permute_and_unpermute: false
   moe_token_dispatcher_type: alltoall_seq
-  # first_k_dense_replace: 3
-  # moe_layer_freq: 1
+  first_k_dense_replace: 1
+  moe_layer_freq: 1
   n_shared_experts: 1
   moe_router_topk: 8
   moe_router_load_balancing_type: noaux_tc

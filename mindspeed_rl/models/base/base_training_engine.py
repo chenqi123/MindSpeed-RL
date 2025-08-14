@@ -180,7 +180,7 @@ class BaseTrainingEngine(ABC):
                 if post_process:
                     if cp_size > 1:
                         output = get_output_allgather_cp_with_pack(output, cp_size, index)
-                    if self.megatron_config.cp_attention_mask_type == 'causal':
+                    if self.megatron_config.attention_mask_type == 'causal':
                         cu_seqlens_padded *= get_ring_degree(self.megatron_config)
                 output.div_(self.temperature)
                 return output, partial(self.loss_func.compute_loss,
@@ -262,7 +262,7 @@ class BaseTrainingEngine(ABC):
             input_ids, position_ids, seqlens_in_batch, cu_seqlens_padded = preprocess_packed_seqs(
                 input_ids=input_ids, attention_mask_1d=attention_mask_1d, tp_size=multi)
 
-            if self.megatron_config.cp_attention_mask_type == 'causal': 
+            if self.megatron_config.attention_mask_type == 'causal': 
                 cu_seqlens_padded /= get_ring_degree(self.megatron_config)
             self.set_actual_seq_len(cu_seqlens_padded.tolist())
 

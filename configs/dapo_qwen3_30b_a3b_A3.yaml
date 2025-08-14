@@ -17,10 +17,10 @@ megatron_training:
   use_distributed_optimizer: true
   tokenizer_type: PretrainedFromHF
   tokenizer_name_or_path: /home/d00613215/models/Qwen3-30B-A3B/
-  global_batch_size: 32
+  global_batch_size: 16
   seq_length: 2048
   save_interval: 100
-  train_iters: 20
+  train_iters: 100
   stage: ray_dapo
   attention_dropout: 0.0
   init_method_std: 0.01
@@ -34,6 +34,8 @@ megatron_training:
   no_shuffle: true
   full_shuffle_instruction_dataset: false
   seed: 1234
+  use_rotary_position_embeddings: true
+  moe_alltoall_overlap_comm: true
 
 actor_config:
   model: qwen3_30b_a3b
@@ -53,6 +55,7 @@ actor_config:
   adam_beta2: 0.999
   finetune: true
   load: /home/d00613215/weight/qwen3-30b-t4p1e2/
+  # load: ./ckpt
   save: ./save
   no_load_optim: true
   no_load_rng: true
@@ -71,7 +74,7 @@ rl_config:
   kl_penalty: low_var_kl
   kl_ctrl_type: fixed
   init_kl_coef: 0.0
-  mini_batch_size: 32    # 新的要改成32,会乘以n_samples_per_prompt
+  mini_batch_size: 16    # 新的要改成32,会乘以n_samples_per_prompt
   max_prompt_length: 2048
   epochs: 1
   clip_ratio: 0.2
@@ -102,7 +105,7 @@ rl_config:
   filter_groups_enable: true
   filter_groups_metric: acc_for_dapo
   filter_groups_max_batches: -1
-  filter_groups_train_batch_size: 32
+  filter_groups_train_batch_size: 8
 
   actor_resource:
     num_npus: 16
@@ -125,7 +128,7 @@ generate_config:
   max_model_len: 4096
   max_num_batched_tokens: 8192
   dtype: "bfloat16"
-  gpu_memory_utilization: 0.6
+  gpu_memory_utilization: 0.8
 
   # 采样配置
   sampling_config:

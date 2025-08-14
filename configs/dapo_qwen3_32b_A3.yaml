@@ -17,10 +17,10 @@ megatron_training:
   use_distributed_optimizer: true
   tokenizer_type: PretrainedFromHF
   tokenizer_name_or_path: /home/d00613215/models/Qwen3-32B-250426/
-  global_batch_size: 32
+  global_batch_size: 8
   seq_length: 2048
-  save_interval: 100
-  train_iters: 20
+  save_interval: 500
+  train_iters: 500
   stage: ray_dapo
   attention_dropout: 0.0
   init_method_std: 0.01
@@ -67,7 +67,7 @@ rl_config:
   kl_penalty: low_var_kl
   kl_ctrl_type: fixed
   init_kl_coef: 0.0
-  mini_batch_size: 32
+  mini_batch_size: 8
   max_prompt_length: 2048
   epochs: 1
   clip_ratio: 0.2
@@ -97,7 +97,7 @@ rl_config:
   filter_groups_enable: true
   filter_groups_metric: acc_for_dapo
   filter_groups_max_batches: -1
-  filter_groups_train_batch_size: 32
+  filter_groups_train_batch_size: 8
 
   actor_resource:
     num_npus: 16
