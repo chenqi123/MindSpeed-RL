@@ -120,7 +120,6 @@ class vLLMRolloutPatch(NPUPatchHelper[vLLMRollout]):
             engine_kwargs["limit_mm_per_prompt"] = {"image": config.get("limit_images")}
 
         # patch this for npu
-        enable_infer_ep = config.get("enable_expert_parallel", False)
         if hasattr(config, "dp_model_parallel_size") and config.dp_model_parallel_size > 1:
             self._init_dp_env(config)
 
@@ -141,7 +140,7 @@ class vLLMRolloutPatch(NPUPatchHelper[vLLMRollout]):
             enable_chunked_prefill=config.enable_chunked_prefill,
             enable_prefix_caching=config.get("enable_prefix_caching", True),
             trust_remote_code=trust_remote_code,
-            enable_expert_parallel=enable_infer_ep,
+            enable_expert_parallel=config.get("enable_expert_parallel", False),
             max_num_seqs=int(config.get("max_num_seqs", 256)),
             seed=config.get("seed", 0),
             **lora_kwargs,
