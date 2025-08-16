@@ -72,16 +72,35 @@ class _VocabParallelEntropy(torch.autograd.Function):
         return entropy.squeeze(dim=-1)
 
     @staticmethod
+    # def backward(ctx, grad_output: torch.Tensor) -> torch.Tensor:
+    #     vocab_parallel_logits, softmax_logits, sum_softmax_times_logits = ctx.saved_tensors
+        
+    #     # 1. 替代 vocab_parallel_logits.sub_(sum_softmax_times_logits)
+    #     vocab_parallel_logits = vocab_parallel_logits - sum_softmax_times_logits  # 非原地减法，覆盖原变量
+        
+    #     # 2. 替代 softmax_logits.mul_(vocab_parallel_logits)
+    #     softmax_logits = softmax_logits * vocab_parallel_logits  # 非原地乘法，覆盖原变量
+        
+    #     # 3. 修复原代码中未赋值的 mul 操作（非原地需赋值才有效）
+    #     softmax_logits = softmax_logits * grad_output.unsqueeze(dim=-1)  # 覆盖原变量
+        
+    #     # 4. 替代 vocab_parallel_logits.add(sum_softmax_times_logits)（恢复原值，需赋值）
+    #     vocab_parallel_logits = vocab_parallel_logits + sum_softmax_times_logits  # 非原地加法，覆盖原变量
+        
+    #     # 5. 修复原代码中未赋值的 mul(-1) 操作
+    #     softmax_logits = softmax_logits * (-1)  # 非原地乘法，覆盖原变量
+        
+    #     return softmax_logits
     def backward(ctx, grad_output: torch.Tensor) -> torch.Tensor:
         vocab_parallel_logits, softmax_logits, sum_softmax_times_logits = ctx.saved_tensors
         # reuse softmax_logits as grad
-        vocab_parallel_logits.sub(sum_softmax_times_logits)
-        softmax_logits.mul(vocab_parallel_logits)
-        softmax_logits.mul(grad_output.unsqueeze(dim=-1))
+        vocab_parallel_logits.sub_(sum_softmax_times_logits)
+        softmax_logits.mul_(vocab_parallel_logits)
+        softmax_logits.mul_(grad_output.unsqueeze(dim=-1))
         # recover vocab_parallel_logits
-        vocab_parallel_logits.add(sum_softmax_times_logits)
+        vocab_parallel_logits.add_(sum_softmax_times_logits)
         # vocab_parallel_logits.add_(sum_softmax_times_logits)
-        softmax_logits.mul(-1)
+        softmax_logits.mul_(-1)
         return softmax_logits
 
 

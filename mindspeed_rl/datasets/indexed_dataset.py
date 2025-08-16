@@ -279,6 +279,7 @@ class CombinedDataset(torch.utils.data.Dataset):
 
     def __init__(self, datasets: dict):
         # check input dataset info
+        print("daikang datasets = ", datasets)
         self.length = len(list(datasets.values())[0])
         for dataset in datasets.values():
             if len(dataset) != self.length:

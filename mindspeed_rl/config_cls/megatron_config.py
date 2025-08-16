@@ -369,7 +369,7 @@ class MegatronConfig(BaseConfig):
         self.recompute_num_layers = None
         self.num_layer_list = None
         self.dataset_additional_keys = []
-        self.use_deter_comp = False
+        self.npu_deterministic = False
         self.overlap_param_gather = False
         self.recompute_activation_function = False
         self.swap_attention = False

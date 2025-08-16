@@ -6,17 +6,17 @@ megatron_training:
   # tune_args:
   finetune: true
   stage: dpo
-  is_pairwise_dataset: true
+  # is_pairwise_dataset: true
   variable_seq_lengths: true
   tokenizer_not_use_fast: true
-  dpo_loss_type: sigmoid
+  # dpo_loss_type: sigmoid
 
   # gpt_args:
   moe_grouped_gemm: true
   moe_permutation_async_comm: false
   norm_epsilon: 1e-6
   micro_batch_size: 1
-  global_batch_size: 64
+  global_batch_size: 16
   tokenizer_type: PretrainedFromHF
   tokenizer_name_or_path: /home/d00613215/models/Qwen3-30B-A3B/
   train_iters: 1000
@@ -52,7 +52,7 @@ megatron_training:
   swap_attention: true
 
   # data_args:
-  data_path: /home/d00613215/dataset/qwen3-30b-dapo_math_17k/data
+  data_path: /home/d00613215/dataset/orca_dpo/dpo
   split: 100,0,0
   seed: 42
 
@@ -61,7 +61,7 @@ megatron_training:
   no_load_rng: true
   no_save_optim: true
   no_save_rng: true
-  load: ./model_weights/Qwen3-30B-TP2-PP8-EP1/
+  load: ./ckpt
   save: ./ckpt
   model: qwen3_30b_a3b
 

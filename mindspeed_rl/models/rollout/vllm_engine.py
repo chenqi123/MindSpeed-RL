@@ -301,40 +301,40 @@ class VLLMInferEngine(BaseInferEngine):
 
     @torch.no_grad()
     def generate_sequences(self, idx_list, **kwargs):
-        self.init_cache_engine()
-        if is_multimodal():
-            images = kwargs.pop("extra_info")
-            if torch.sum(images['image_num']).item() > 0:
-                prompts = [
-                    {"prompt_token_ids": prompt, "multi_modal_data": {"image": image}}
-                    for prompt, image in zip(idx_list, images['image'])
-                ]
-            else:
-                prompts = [
-                    {"prompt_token_ids": prompt, "multi_modal_data": {"video": video}, 'mm_processor_kwargs': {'fps': fps.squeeze().tolist()}}
-                    for prompt, video, fps in zip(idx_list, images['video'], images['video_fps'])
-                ]
-            idx_list = None
-        else:
-            prompts = None
-        with self.update_sampling_params(**kwargs):
-            response = self.llm.generate(
-                prompts=prompts,
-                sampling_params=self.sampling_params,
-                prompt_token_ids=idx_list,
-                use_tqdm=False
-            )
-            outs = self._post_process_outputs(response)
-        self.free_cache_engine()
-        return outs
+        # self.init_cache_engine()
+        # if is_multimodal():
+        #     images = kwargs.pop("extra_info")
+        #     if torch.sum(images['image_num']).item() > 0:
+        #         prompts = [
+        #             {"prompt_token_ids": prompt, "multi_modal_data": {"image": image}}
+        #             for prompt, image in zip(idx_list, images['image'])
+        #         ]
+        #     else:
+        #         prompts = [
+        #             {"prompt_token_ids": prompt, "multi_modal_data": {"video": video}, 'mm_processor_kwargs': {'fps': fps.squeeze().tolist()}}
+        #             for prompt, video, fps in zip(idx_list, images['video'], images['video_fps'])
+        #         ]
+        #     idx_list = None
+        # else:
+        #     prompts = None
+        # with self.update_sampling_params(**kwargs):
+        #     response = self.llm.generate(
+        #         prompts=prompts,
+        #         sampling_params=self.sampling_params,
+        #         prompt_token_ids=idx_list,
+        #         use_tqdm=False
+        #     )
+        #     outs = self._post_process_outputs(response)
+        # self.free_cache_engine()
+        # return outs
 
-        # outs = []
-        # for _ in idx_list:
-        #     for _ in range(self.sampling_params.n):
-        #         outs.append((torch.rand(
-        #             (self.sampling_params.max_tokens,)) * 1000).long() + 10)
-        # outs = pad_sequence(outs, batch_first=True, padding_value=0)
-        # return outs, outs
+        outs = []
+        for _ in idx_list:
+            for _ in range(self.sampling_params.n):
+                outs.append((torch.rand(
+                    (self.sampling_params.max_tokens,)) * 1000).long() + 10)
+        outs = pad_sequence(outs, batch_first=True, padding_value=0)
+        return outs, outs
 
     @torch.no_grad()
     def async_generate_sequences(self, idx_list, indexes, n_samples_per_prompt=None, **kwargs):
