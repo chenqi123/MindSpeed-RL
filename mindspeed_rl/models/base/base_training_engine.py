@@ -272,10 +272,10 @@ class BaseTrainingEngine(ABC):
                 input_ids=input_ids, labels=labels, attention_mask_1d=attention_mask_1d, tp_size=multi)
             batch['labels'] = labels
             
-            # cu_seqlens_padded_ring = cu_seqlens_padded
-            # if self.megatron_config.cp_attention_mask_type == 'causal': 
-            #     cu_seqlens_padded_ring = (cu_seqlens_padded / get_ring_degree(self.megatron_config)).to(torch.int)
-            # self.set_actual_seq_len(cu_seqlens_padded_ring.tolist())
+            cu_seqlens_padded_ring = cu_seqlens_padded
+            if self.megatron_config.attention_mask_type == 'causal': 
+                cu_seqlens_padded_ring = (cu_seqlens_padded / get_ring_degree(self.megatron_config)).to(torch.int)
+            self.set_actual_seq_len(cu_seqlens_padded_ring.tolist())
 
             if cp_size > 1:
                 input_ids, position_ids, batch, index = self._get_batch_data_with_cp(batch, input_ids, position_ids, labels)
