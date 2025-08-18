@@ -36,8 +36,8 @@ megatron_training:
   split: 100,0,0
   swap_optimizer: true
   reset_position_ids: true
-  overlap_grad_reduce: true
-  overlap_param_gather: true
+  # overlap_grad_reduce: true
+  # overlap_param_gather: true
 
 actor_config:
   model: qwen3_235b_a22b

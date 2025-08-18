@@ -381,7 +381,7 @@ class MegatronConfig(BaseConfig):
         self.reset_attention_mask = False
         self.use_cp_send_recv_overlap = False
         self.use_fused_ring_attention_update = False
-        self.dpo_loss_type = 'sigmoid'
+        # self.dpo_loss_type = 'sigmoid'
 
         self.use_ascend_coc = False
         self.coc_mode = -1
