@@ -234,6 +234,7 @@ def metrics_sort(metrics, time_all) -> Dict[str, Tensor]:
     reference_start_time = metrics.pop('start_time/reference_model', None)
     reference_end_time = metrics.pop('end_time/reference', None)
     is_reference_exist = True if reference_end_time is not None else False
+    is_old_log_p_exist = True if old_log_p_end_time is not None else False
 
     if not is_reference_exist:
         custom_order.remove('timing/reference_model')
@@ -249,7 +250,10 @@ def metrics_sort(metrics, time_all) -> Dict[str, Tensor]:
     else:
         non_overlap_reference_model_time = 0 
 
-    non_overlap_adv_time = max(max(old_log_p_end_time, end_adv_time) - old_log_p_end_time, 0)
+    if not is_old_log_p_exist and not is_reference_exist:
+        non_overlap_adv_time = metrics.get("timing/adv", 0)
+    else:
+        non_overlap_adv_time = max(end_adv_time - old_log_p_end_time, 0)
 
     if "timing/rule_reward" in metrics.keys():
         reward_start_time = metrics.pop('start_time/rule_reward', None)
@@ -339,7 +343,37 @@ def parse_args_from_config(config):
         elif value is None:
             continue
         else:
-            sys.argv.append(f"--{key.replace('_', '-')}={value}")
+            sys.argv.append(f"--{key.replace('_', '-')}")
+            sys.argv.append(f"{value}")
+
+
+def save_json(data, file_path, indent=4):
+    """
+    简单处理不可序列化类型的保存方法
+    遇到不能序列化的对象直接转为字符串
+    """
+    # 递归处理字典中的所有值
+    def convert(obj):
+        if isinstance(obj, dict):
+            # 处理字典
+            return {k: convert(v) for k, v in obj.items()}
+        elif isinstance(obj, list) or isinstance(obj, tuple):
+            # 处理列表和元组
+            return [convert(item) for item in obj]
+        else:
+            # 尝试直接序列化，失败则转为字符串
+            try:
+                json.dumps(obj)
+                return obj
+            except Exception:
+                return str(obj)
+    
+    # 转换数据
+    converted_data = convert(data)
+    
+    # 保存为带缩进的JSON
+    with open(file_path, 'w', encoding='utf-8') as f:
+        json.dump(converted_data, f, indent=indent, ensure_ascii=False)
 
 
 class MsProbe:
@@ -376,7 +410,10 @@ class MsProbe:
             return
         if not cls.config.configurations_dump:
             return
-        cls.saver.save_config(data)
+        try:
+            save_json(data, os.path.join(cls.config.dump_path, 'configurations.json'))
+        except Exception:
+            print("Save configuratons failed.")
 
     @classmethod
     def save_data(cls, data):
