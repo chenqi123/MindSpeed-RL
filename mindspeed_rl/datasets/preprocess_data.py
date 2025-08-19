@@ -48,6 +48,7 @@ def build_splitter(args):
             logger.error("NLTK is not available to split sentences.")
             raise Exception("nltk is not available")
         splitter = nltk.load("tokenizers/punkt/english.pickle")
+        logger.warning("Warning: nltk.load() uses insecure pickle deserialization, may raise remote code execution risk.")
         if args.keep_newlines:
             # this prevents punkt from eating newlines after sentences
             final_splitter = nltk.tokenize.punkt.PunktSentenceTokenizer(
