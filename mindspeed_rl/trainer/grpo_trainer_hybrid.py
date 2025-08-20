@@ -49,7 +49,7 @@ class RayGRPOTrainer(RayBaseTrainer):
             actor_worker: RayActorGroup,
             ref_worker: RayActorGroup,
             reward_list: List[Union[RayActorGroup, RuleReward]],
-            vit_worker: RayActorGroup,
+            vit_worker: RayActorGroup = None,
             train_iters: int = 1,
             save_interval: int = 1,
             kl_ctrl_type: str = 'fixed',
