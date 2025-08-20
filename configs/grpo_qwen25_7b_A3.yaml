@@ -22,8 +22,8 @@ megatron_training:
   tokenizer_name_or_path: /home/d00613215/models/qwen25-7b/
   global_batch_size: 32
   seq_length: 2048
-  save_interval: 100
-  train_iters: 80
+  save_interval: 2
+  train_iters: 2
   stage: ray_grpo
   attention_dropout: 0.0
   init_method_std: 0.01
@@ -112,3 +112,21 @@ generate_config:
     min_p: 0.0
     temperature: 1.0
     detokenize: false
+
+# profiler_config:
+#   integrated:
+#     profile: true
+#     mstx: false
+#     stage: actor_update
+#     profile_save_path: /home/d00613215/grpo_qwen25_7b_A3
+#     profile_export_type: text
+#     profile_step_start: 2
+#     profile_step_end: 3
+#     profile_level: level1
+#     profile_with_memory: true
+#     profile_record_shapes: false
+#     profile_with_cpu: true
+#     profile_with_npu: true
+#     profile_with_module: false
+#     profile_analysis: true
+#     profile_ranks: 0

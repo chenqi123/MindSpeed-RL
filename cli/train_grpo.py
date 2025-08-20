@@ -125,6 +125,8 @@ def train(config):
 
             reward_list.append(reward_worker)
 
+    actor_config.max_prompt_length = rl_config.max_prompt_length
+
     rule_reward_num_process = get_node_nums()
     if rl_config.rule_reward:
         pg = placement_group(
@@ -226,7 +228,6 @@ def parse_training_config(config: Dict):
             role="integrated"
         ),
     })
-    # actor_config.max_prompt_length = rl_config.max_prompt_length
 
     msprobe_config = MsprobeConfig(
             config.get("msprobe_config", {}),
@@ -461,8 +462,8 @@ def initialize_megatron(
         if args.rank == 0:
             logger.info("> setting random seeds to {} ...".format(args.seed))
         _set_random_seed(args.seed, args.data_parallel_random_init)
-        # if args.use_ascend_mc2:
-        #     initialize_cfg_from_args(args)
+        if args.use_ascend_mc2:
+            initialize_cfg_from_args(args)
 
     if skip_mpu_initialization:
         return None

@@ -20,7 +20,7 @@ megatron_training:
   global_batch_size: 8
   seq_length: 2048
   save_interval: 500
-  train_iters: 500
+  train_iters: 3
   stage: ray_dapo
   attention_dropout: 0.0
   init_method_std: 0.01
@@ -91,7 +91,7 @@ rl_config:
   overlong_buffer_enable: true
   rollout_max_tokens : 2048
   overlong_buffer: 512
-  overlong_buffer_penalty_factor: 0.1
+  overlong_buffer_penalty_factor: 1.0
 
   #Prompt过滤措施
   filter_groups_enable: false

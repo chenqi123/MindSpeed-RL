@@ -52,7 +52,6 @@ def train(config):
         'rl': rl_config.dict(),
         'generate': generate_config.dict()
         })
-
     tokenizer = get_tokenizer(tokenizer_model=actor_config.tokenizer_name_or_path,
                               prompt_type=actor_config.prompt_type, prompt_type_path=actor_config.prompt_type_path)
 
@@ -109,7 +108,8 @@ def train(config):
             ).initialize()
 
             reward_list.append(reward_worker)
-
+            
+    actor_config.max_prompt_length = rl_config.max_prompt_length
     num_process = get_node_nums()
     if rl_config.rule_reward:
         pg = placement_group(
@@ -215,7 +215,6 @@ def parse_training_config(config: Dict):
             role="integrated"
         ),
     })
-    # actor_config.max_prompt_length = rl_config.max_prompt_length
 
     msprobe_config = MsprobeConfig(
             config.get("msprobe_config", {}),

@@ -9,7 +9,7 @@ megatron_training:
   # is_pairwise_dataset: true
   variable_seq_lengths: true
   tokenizer_not_use_fast: true
-  # dpo_loss_type: sigmoid
+  dpo_loss_type: sigmoid
 
   # gpt_args:
   moe_grouped_gemm: true

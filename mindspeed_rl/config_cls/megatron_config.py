@@ -271,7 +271,6 @@ class MegatronConfig(BaseConfig):
         self.num_experts = None
         self.n_shared_experts = None
         self.moe_ffn_hidden_size = None
-        self.transformer_impl = 'local'
         self.moe_router_load_balancing_type = 'aux_loss'
         self.n_group = None
         self.topk_group = None
@@ -333,7 +332,7 @@ class MegatronConfig(BaseConfig):
         self.finetune = False
         self.load = None
         self.save = None
-        # self.pad_to_multiple_of = 8
+        self.pad_to_multiple_of = 8
         self.data_path = None
         self.split = None
         self.dataloader_type = None

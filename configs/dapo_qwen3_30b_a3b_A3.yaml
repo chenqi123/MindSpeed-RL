@@ -20,7 +20,7 @@ megatron_training:
   global_batch_size: 16
   seq_length: 1024
   save_interval: 300
-  train_iters: 300
+  train_iters: 3
   stage: ray_dapo
   attention_dropout: 0.0
   init_method_std: 0.01
@@ -102,7 +102,7 @@ rl_config:
   overlong_buffer_penalty_factor: 0.1
 
   #Prompt过滤措施
-  filter_groups_enable: true
+  filter_groups_enable: false
   filter_groups_metric: acc_for_dapo
   filter_groups_max_batches: -1
   filter_groups_train_batch_size: 16
