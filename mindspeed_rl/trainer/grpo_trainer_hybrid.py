@@ -72,7 +72,7 @@ class RayGRPOTrainer(RayBaseTrainer):
             actor_worker,
             ref_worker,
             reward_list,
-            vit_worker,
+            vit_worker=vit_worker,
             train_iters=train_iters,
             save_interval=save_interval,
             kl_ctrl_type=kl_ctrl_type,
