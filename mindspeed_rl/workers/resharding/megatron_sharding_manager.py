@@ -19,7 +19,8 @@ Megatron Sharding Mananger:
 Manager used to shard weight and offload/onload optimizer from training stage to inference stage
 """
 import os
-
+import torch
+import torch.distributed as dist
 import vllm.distributed.parallel_state as ps
 
 from mindspeed_rl.utils.loggers import Loggers
@@ -88,7 +89,11 @@ class MegatronShardingManager:
             parallel_state=parallel_state,
             weight_adaptor=self.weight_adaptor,
             enable_validate=enable_validate,
-            noop_layers=noop_layers)
+            noop_layers=noop_layers,
+            eplb_map = self.inference_engine.eplb_map,
+            global_redundant_expert_num = self.inference_engine.global_redundant_expert_num,
+            infer_local_num_experts = self.inference_engine.infer_local_num_experts
+            )
 
         self.optimizer_offload = optimizer_offload
         self.grad_offload = grad_offload
@@ -132,6 +137,10 @@ class MegatronShardingManager:
         if self.train_param_offload:
             self.megatron_offloader.offload_param()
         self.inference_engine.sync_model_weights(infer_params, load_format='megatron')
+        # 保存权重
+        # cur_rank = dist.get_rank()
+        # vllm_weight_dict = self.inference_engine.model.state_dict()
+        # torch.save(vllm_weight_dict,"resharding_"+str(cur_rank)+".pt")
 
 
     @mstx_timer_decorator

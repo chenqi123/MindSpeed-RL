@@ -1,0 +1,263 @@
+{
+    "moe_layer_count": 3,
+    "layer_list": [
+        {
+            "layer_id": 0,
+            "device_count": 8,
+            "device_list": [
+                {
+                    "device_id": 0,
+                    "device_expert": [
+                        0,
+                        1,
+                        2,
+                        3,
+                        25
+                    ]
+                },
+                {
+                    "device_id": 1,
+                    "device_expert": [
+                        4,
+                        5,
+                        6,
+                        7,
+                        28
+                    ]
+                },
+                {
+                    "device_id": 2,
+                    "device_expert": [
+                        8,
+                        9,
+                        10,
+                        11,
+                        31
+                    ]
+                },
+                {
+                    "device_id": 3,
+                    "device_expert": [
+                        12,
+                        13,
+                        14,
+                        15,
+                        2
+                    ]
+                },
+                {
+                    "device_id": 4,
+                    "device_expert": [
+                        16,
+                        17,
+                        18,
+                        19,
+                        10
+                    ]
+                },
+                {
+                    "device_id": 5,
+                    "device_expert": [
+                        20,
+                        21,
+                        22,
+                        23,
+                        11
+                    ]
+                },
+                {
+                    "device_id": 6,
+                    "device_expert": [
+                        24,
+                        25,
+                        26,
+                        27,
+                        15
+                    ]
+                },
+                {
+                    "device_id": 7,
+                    "device_expert": [
+                        28,
+                        29,
+                        30,
+                        31,
+                        20
+                    ]
+                }
+            ]
+        },
+        {
+            "layer_id": 1,
+            "device_count": 8,
+            "device_list": [
+                {
+                    "device_id": 0,
+                    "device_expert": [
+                        0,
+                        1,
+                        2,
+                        3,
+                        15
+                    ]
+                },
+                {
+                    "device_id": 1,
+                    "device_expert": [
+                        4,
+                        5,
+                        6,
+                        7,
+                        10
+                    ]
+                },
+                {
+                    "device_id": 2,
+                    "device_expert": [
+                        8,
+                        9,
+                        10,
+                        11,
+                        2
+                    ]
+                },
+                {
+                    "device_id": 3,
+                    "device_expert": [
+                        12,
+                        13,
+                        14,
+                        15,
+                        8
+                    ]
+                },
+                {
+                    "device_id": 4,
+                    "device_expert": [
+                        16,
+                        17,
+                        18,
+                        19,
+                        20
+                    ]
+                },
+                {
+                    "device_id": 5,
+                    "device_expert": [
+                        20,
+                        21,
+                        22,
+                        23,
+                        19
+                    ]
+                },
+                {
+                    "device_id": 6,
+                    "device_expert": [
+                        24,
+                        25,
+                        26,
+                        27,
+                        17
+                    ]
+                },
+                {
+                    "device_id": 7,
+                    "device_expert": [
+                        28,
+                        29,
+                        30,
+                        31,
+                        21
+                    ]
+                }
+            ]
+        },
+        {
+            "layer_id": 2,
+            "device_count": 8,
+            "device_list": [
+                {
+                    "device_id": 0,
+                    "device_expert": [
+                        0,
+                        1,
+                        2,
+                        3,
+                        30
+                    ]
+                },
+                {
+                    "device_id": 1,
+                    "device_expert": [
+                        4,
+                        5,
+                        6,
+                        7,
+                        10
+                    ]
+                },
+                {
+                    "device_id": 2,
+                    "device_expert": [
+                        8,
+                        9,
+                        10,
+                        11,
+                        27
+                    ]
+                },
+                {
+                    "device_id": 3,
+                    "device_expert": [
+                        12,
+                        13,
+                        14,
+                        15,
+                        10
+                    ]
+                },
+                {
+                    "device_id": 4,
+                    "device_expert": [
+                        16,
+                        17,
+                        18,
+                        19,
+                        25
+                    ]
+                },
+                {
+                    "device_id": 5,
+                    "device_expert": [
+                        20,
+                        21,
+                        22,
+                        23,
+                        1
+                    ]
+                },
+                {
+                    "device_id": 6,
+                    "device_expert": [
+                        24,
+                        25,
+                        26,
+                        27,
+                        7
+                    ]
+                },
+                {
+                    "device_id": 7,
+                    "device_expert": [
+                        28,
+                        29,
+                        30,
+                        31,
+                        6
+                    ]
+                }
+            ]
+        }
+    ]
+}
