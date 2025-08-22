@@ -674,7 +674,7 @@ class BaseWorker(BaseRayWorker, ABC):
             output = {key: value.cpu() if not isinstance(value, List) else value for key, value in output.items()}
             output = padding_dict_to_tensor_dict(output)
             if self.sampling_transfer_dock and is_generate:
-                self.sampling_transfer_dock.put_experience.remote(data_dict=output, indexes=index)
+                ray.get(self.sampling_transfer_dock.put_experience.remote(data_dict=output, indexes=index))
             else:
                 ray.get(self.td.put_experience.remote(data_dict=output, indexes=index))
 
