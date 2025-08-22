@@ -20,7 +20,7 @@ megatron_training:
   global_batch_size: 32
   seq_length: 2048
   save_interval: 100
-  train_iters: 3
+  train_iters: 100
   stage: ray_grpo
   attention_dropout: 0.0
   init_method_std: 0.01

@@ -6,10 +6,9 @@ megatron_training:
   # tune_args:
   finetune: true
   stage: dpo
-  # is_pairwise_dataset: true
+  
   variable_seq_lengths: true
   tokenizer_not_use_fast: true
-  dpo_loss_type: sigmoid
 
   # gpt_args:
   moe_grouped_gemm: true
@@ -70,3 +69,7 @@ megatron_training:
   save_interval: 5000
   eval_interval: 5000
   eval_iters: 0
+
+rl_config:
+  dpo_loss_type: sigmoid
+  is_pairwise_dataset: true

@@ -17,7 +17,7 @@ megatron_training:
   use_distributed_optimizer: true
   tokenizer_type: PretrainedFromHF
   tokenizer_name_or_path: /home/d00613215/models/Qwen2.5-32B/
-  global_batch_size: 32
+  global_batch_size: 64
   seq_length: 1024
   save_interval: 500
   train_iters: 500
@@ -59,8 +59,8 @@ rl_config:
   blocking: true
   use_remove_padding: true
   ref_forward_micro_batch_size: 16
-  reward_dispatch_size: 32
-  adv_dispatch_size: 32
+  reward_dispatch_size: 64
+  adv_dispatch_size: 64
   actor_update_dispatch_size: 16
   use_integrated_worker: true
   gamma: 1.0
@@ -69,7 +69,7 @@ rl_config:
   kl_penalty: low_var_kl
   kl_ctrl_type: fixed
   init_kl_coef: 0.001
-  mini_batch_size: 32
+  mini_batch_size: 64
   max_prompt_length: 1024
   epochs: 1
   clip_ratio: 0.2

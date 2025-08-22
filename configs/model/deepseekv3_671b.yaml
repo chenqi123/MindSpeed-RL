@@ -21,16 +21,15 @@ deepseekv3_671b:
   qk_layernorm: true
   moe_grouped_gemm: true
   moe_permutation_async_comm: true
-  use_fused_moe_token_permute_and_unpermute: false
   moe_token_dispatcher_type: alltoall_seq
   first_k_dense_replace: 1
   moe_layer_freq: 1
   n_shared_experts: 1
   moe_router_topk: 8
-  moe_router_load_balancing_type: noaux_tc
-  n_group: 8
-  topk_group: 4
-  routed_scaling_factor: 2.5
+  moe_router_load_balancing_type: none
+  moe_router_num_groups: 8
+  moe_router_group_topk: 4
+  moe_router_topk_scaling_factor: 2.5
   seq_aux: true
   norm_topk_prob: true
   moe_router_score_function: sigmoid

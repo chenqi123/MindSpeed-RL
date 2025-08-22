@@ -272,9 +272,9 @@ class MegatronConfig(BaseConfig):
         self.n_shared_experts = None
         self.moe_ffn_hidden_size = None
         self.moe_router_load_balancing_type = 'aux_loss'
-        self.n_group = None
-        self.topk_group = None
-        self.routed_scaling_factor = None
+        self.moe_router_num_groups = None
+        self.moe_router_group_topk = None
+        self.moe_router_topk_scaling_factor = None
         self.norm_topk_prob = False
         self.moe_router_score_function = 'softmax'
         self.moe_router_enable_expert_bias = False
@@ -380,7 +380,6 @@ class MegatronConfig(BaseConfig):
         self.reset_attention_mask = False
         self.use_cp_send_recv_overlap = False
         self.use_fused_ring_attention_update = False
-        # self.dpo_loss_type = 'sigmoid'
 
         self.use_ascend_coc = False
         self.coc_mode = -1
