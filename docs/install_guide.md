@@ -166,7 +166,7 @@ git checkout core_v0.12.1
 cp -r megatron ../MindSpeed-RL/
 cd ..
 
-git clone https://gitee.com/ascend/MindSpeed-LLM.git
+git clone https://gitee.com/ascend/MindSpeed-LLM.git -b 2.1.0
 cd MindSpeed-LLM
 git checkout 9f254e07e5638d233bede64f40c9b255bc8be8b7
 cp -r mindspeed_llm ../MindSpeed-RL/
