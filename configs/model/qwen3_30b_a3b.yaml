@@ -19,8 +19,6 @@ qwen3_30b_a3b:
   attention_bias: false
   qk_layernorm: true
 
-  moe_layer_freq: -1
-  first_k_dense_replace: -1
   num_experts: 128
   moe_router_topk: 8
   moe_router_load_balancing_type: aux_loss

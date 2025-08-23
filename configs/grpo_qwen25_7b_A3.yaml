@@ -19,11 +19,11 @@ megatron_training:
   bf16: true
   use_distributed_optimizer: true
   tokenizer_type: PretrainedFromHF
-  tokenizer_name_or_path: /home/d00613215/models/qwen25-7b/
+  tokenizer_name_or_path: ./Qwen2.5-7B
   global_batch_size: 32
   seq_length: 2048
-  save_interval: 2
-  train_iters: 2
+  save_interval: 100
+  train_iters: 500
   stage: ray_grpo
   attention_dropout: 0.0
   init_method_std: 0.01
@@ -31,7 +31,7 @@ megatron_training:
   distributed_backend: nccl
   no_shared_storage: true
   dataset_additional_keys: ['labels',]
-  data_path: /home/d00613215/dataset/deepscaler-7B/data
+  data_path: ./dataset/deepscaler/data
   split: 100,0,0
   no_shuffle: false
   full_shuffle_instruction_dataset: false
@@ -41,8 +41,8 @@ megatron_training:
 actor_config:
   model: qwen25_7b
   micro_batch_size: 4
-  tensor_model_parallel_size: 4
-  pipeline_model_parallel_size: 1
+  tensor_model_parallel_size: 2
+  pipeline_model_parallel_size: 2
   lr: 1e-6
   lr_decay_style: constant
   min_lr: 0
@@ -52,7 +52,7 @@ actor_config:
   adam_beta1: 0.9
   adam_beta2: 0.95
   finetune: true
-  load: /home/d00613215/weight/qwen25-7b-tp4-pp1-080/
+  load: ./ckpt
   save: ./ckpt
   no_load_optim: true
   no_load_rng: true
@@ -112,21 +112,3 @@ generate_config:
     min_p: 0.0
     temperature: 1.0
     detokenize: false
-
-# profiler_config:
-#   integrated:
-#     profile: true
-#     mstx: false
-#     stage: actor_update
-#     profile_save_path: /home/d00613215/grpo_qwen25_7b_A3
-#     profile_export_type: text
-#     profile_step_start: 2
-#     profile_step_end: 3
-#     profile_level: level1
-#     profile_with_memory: true
-#     profile_record_shapes: false
-#     profile_with_cpu: true
-#     profile_with_npu: true
-#     profile_with_module: false
-#     profile_analysis: true
-#     profile_ranks: 0

@@ -16,11 +16,11 @@ megatron_training:
   bf16: true
   use_distributed_optimizer: true
   tokenizer_type: PretrainedFromHF
-  tokenizer_name_or_path: /home/d00613215/models/Qwen3-8B/
+  tokenizer_name_or_path: ./Qwen3-8B
   global_batch_size: 32
   seq_length: 2048
   save_interval: 100
-  train_iters: 100
+  train_iters: 1000
   stage: ray_grpo
   attention_dropout: 0.0
   init_method_std: 0.01
@@ -28,7 +28,7 @@ megatron_training:
   distributed_backend: nccl
   no_shared_storage: true
   dataset_additional_keys: ['labels',]
-  data_path: /home/d00613215/dataset/deepscaler_shuffled_npu/preprocessed_shuffled
+  data_path: ./data
   split: 100,0,0
   no_shuffle: false
   full_shuffle_instruction_dataset: false
@@ -48,7 +48,7 @@ actor_config:
   adam_beta1: 0.9
   adam_beta2: 0.95
   finetune: false
-  load: /home/d00613215/weight/qwen3-8b-tp2-pp2/
+  load: ./qwen3-8b-tp2-pp2/
   save: ./ckpt/
   no_load_optim: true
   no_load_rng: true
@@ -93,7 +93,7 @@ generate_config:
 
   # vllm 模型相关设置
   max_num_seqs: 1024
-  max_model_len: 6144
+  max_model_len: 10240
   max_num_batched_tokens: 8192
   dtype: "bfloat16"
   gpu_memory_utilization: 0.6
@@ -101,7 +101,7 @@ generate_config:
   # 采样配置
   sampling_config:
     logprobs: 1
-    max_tokens: 4096
+    max_tokens: 8192
     top_p: 1.0
     top_k: -1
     min_p: 0.0

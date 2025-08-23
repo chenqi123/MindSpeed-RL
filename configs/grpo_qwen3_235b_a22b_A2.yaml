@@ -18,12 +18,11 @@ megatron_training:
   sequence_parallel: true
   use_distributed_optimizer: true
   tokenizer_type: PretrainedFromHF
-  tokenizer_name_or_path: /home/d00613215/models/Qwen3-235B-A22B-250426/
-  global_batch_size: 16
-  seq_length: 1024
-  # seq_length: 8192
+  tokenizer_name_or_path: ./Qwen3-235B-A22B
+  global_batch_size: 256
+  seq_length: 8192
   save_interval: 100
-  train_iters: 10
+  train_iters: 200
   stage: ray_grpo
   attention_dropout: 0.0
   init_method_std: 0.01
@@ -32,12 +31,10 @@ megatron_training:
   no_shared_storage: true
   variable_seq_lengths: true
   dataset_additional_keys: ['labels',]
-  data_path: /home/d00613215/dataset/deepscaler-qwen3-235b/data
+  data_path: ./data
   split: 100,0,0
   swap_optimizer: true
   reset_position_ids: true
-  # overlap_grad_reduce: true
-  # overlap_param_gather: true
 
 actor_config:
   model: qwen3_235b_a22b
@@ -45,13 +42,13 @@ actor_config:
   gemm_gradient_accumulation_fusion: true
   micro_batch_size: 1
   expert_model_parallel_size: 4
-  tensor_model_parallel_size: 4
-  pipeline_model_parallel_size: 1
-  # noop_layers: "5,95"
-  # num_layers: 96
-  # recompute_granularity: full
-  # recompute_method: block
-  # recompute_num_layers: 6
+  tensor_model_parallel_size: 2
+  pipeline_model_parallel_size: 16
+  noop_layers: "5,95"
+  num_layers: 96
+  recompute_granularity: full
+  recompute_method: block
+  recompute_num_layers: 6
   lr: 1e-6
   lr_decay_style: constant
   min_lr: 0.0
@@ -71,7 +68,7 @@ rl_config:
   use_integrated_worker: true
   ref_forward_micro_batch_size: 2
   actor_forward_micro_batch_size: 2
-  mini_batch_size: 16
+  mini_batch_size: 256
   n_samples_per_prompt: 8
   use_remove_padding: true
   blocking: true
@@ -92,7 +89,7 @@ rl_config:
   log_max_throughput: true
   num_cpus_for_local_task: 1.0
   actor_resource:
-    num_npus: 16
+    num_npus: 128
 
 generate_config:
   enforce_eager: true
@@ -101,13 +98,13 @@ generate_config:
   trust_remote_code: true
 
   # 推理时的并行配置
-  infer_tensor_parallel_size: 2
+  infer_tensor_parallel_size: 4
   infer_pipeline_parallel_size: 1
   infer_expert_parallel_size: 8
 
   # vllm 模型相关设置
   max_num_seqs: 64
-  max_model_len: 2048
+  max_model_len: 16384
   max_num_batched_tokens: 8192
   dtype: "bfloat16"
   gpu_memory_utilization: 0.85
@@ -121,7 +118,7 @@ generate_config:
   # 采样配置
   sampling_config:
     logprobs: 1
-    max_tokens: 1024
+    max_tokens: 8192
     top_p: 0.9
     top_k: 50
     min_p: 0.01

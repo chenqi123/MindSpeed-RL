@@ -3,8 +3,7 @@
   spec:
     - mindspeed_llm.tasks.models.spec.qwen3_spec
     - layer_spec
-  num_layers: 4
-  # num_layers: 94
+  num_layers: 94
   num_experts: 128
   moe_router_topk: 8
   moe_ffn_hidden_size: 1536
@@ -33,6 +32,4 @@
   moe_router_load_balancing_type: aux_loss
   moe_aux_loss_coeff: 0.001
 
-  moe_layer_freq: -1
-  first_k_dense_replace: -1
   

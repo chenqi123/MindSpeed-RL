@@ -261,8 +261,6 @@ class DeepSeekMVWeightAdaptor(MegatronVLLMWeightAdaptor):
             ("output_layer", "lm_head"),
             ("self_attention.linear_q_up_proj", "self_attn.q_b_proj"),
             ("self_attention.linear_kv_up_proj", "self_attn.kv_b_proj"),
-            # ("self_attention.linear_qb", "self_attn.q_b_proj"),
-            # ("self_attention.linear_kvb", "self_attn.kv_b_proj"),
             ("mlp.router.expert_bias", "mlp.gate.e_score_correction_bias"),
             ('mlp.router', 'mlp.gate'),  # weight, expert_bias
             ("mlp.shared_experts.linear_fc1", "mlp.shared_experts.gate_up_proj"),
@@ -271,7 +269,6 @@ class DeepSeekMVWeightAdaptor(MegatronVLLMWeightAdaptor):
             ("mlp.experts.weight2", "mlp.experts.w2_weight"),
             ("self_attention.q_layernorm", "self_attn.q_a_layernorm"),
             ("self_attention.kv_layernorm", "self_attn.kv_a_layernorm"),
-            # ("self_attention.k_layernorm", "self_attn.kv_a_layernorm"),
         ]
 
     def get_weight_buffer_meta(self, model, valid_names=None):
@@ -636,7 +633,6 @@ class Qwen3MvWeightAdaptor(MegatronVLLMWeightAdaptor):
             ("decoder.final_layernorm", "model.norm"),
             ("output_layer", "lm_head"),
             ("self_attention.q_layernorm", "self_attn.q_norm"),
-            # ("self_attention.kv_layernorm", "self_attn.k_norm"),
             ("self_attention.k_layernorm", "self_attn.k_norm"),
         ]
 
@@ -682,7 +678,6 @@ class Qwen3MoeMVWeightAdaptor(MegatronVLLMWeightAdaptor):
             ("mlp.experts.weight2", "mlp.experts.w2_weight"),
             ('mlp.router', 'mlp.gate'),
             ("self_attention.q_layernorm", "self_attn.q_norm"),
-            # ("self_attention.kv_layernorm", "self_attn.k_norm"),
             ("self_attention.k_layernorm", "self_attn.k_norm"),
         ]
 

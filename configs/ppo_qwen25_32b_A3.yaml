@@ -16,7 +16,7 @@ megatron_training:
   bf16: true
   use_distributed_optimizer: true
   tokenizer_type: PretrainedFromHF
-  tokenizer_name_or_path: /home/d00613215/models/Qwen2.5-32B/
+  tokenizer_name_or_path: ./Qwen2.5-32B-Instruct
   global_batch_size: 128
   seq_length: 2048
   save_interval: 200
@@ -29,7 +29,7 @@ megatron_training:
   no_shared_storage: true
   variable_seq_lengths: true
   dataset_additional_keys: ['labels']
-  data_path: /home/d00613215/dataset/deepscaler-32B/data
+  data_path: ./data
   split: 100,0,0
   no_shuffle: false
   full_shuffle_instruction_dataset: false
@@ -49,7 +49,7 @@ actor_config:
   adam_beta1: 0.9
   adam_beta2: 0.95
   finetune: true
-  load: /home/d00613215/weight/Qwen2.5-32B-tp8-pp1/
+  load: ./ckpt
   save: ./ckpt
   no_load_optim: true
   no_load_rng: true
@@ -100,9 +100,9 @@ rl_config:
   num_cpus_for_local_task: 1.0
   use_tensorboard: false
   actor_resource:
-    num_npus: 16
+    num_npus: 32
   critic_resource:
-    num_npus: 16
+    num_npus: 32
 
 generate_config:
   enforce_eager: True
@@ -121,7 +121,7 @@ generate_config:
   max_model_len: 4096
   max_num_batched_tokens: 8192
   dtype: "bfloat16"
-  gpu_memory_utilization: 0.6
+  gpu_memory_utilization: 0.4
 
   # 采样配置
   sampling_config:

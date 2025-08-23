@@ -126,7 +126,6 @@ def train(config):
             reward_list.append(reward_worker)
 
     actor_config.max_prompt_length = rl_config.max_prompt_length
-
     rule_reward_num_process = get_node_nums()
     if rl_config.rule_reward:
         pg = placement_group(
@@ -172,6 +171,7 @@ def train(config):
     for reward in reward_list:
         if hasattr(reward, 'wait_all_ref_objs_run_over'):
             reward.wait_all_ref_objs_run_over()
+
     trainer = RayGRPOTrainer(
         actor_worker,
         reference_worker,
@@ -420,7 +420,6 @@ def initialize_megatron(
     import megatron
 
     args = megatron.training.arguments.parse_args()
-    # args = parse_args
     sys.argv = origin_sys_argv
 
     if not allow_no_cuda:

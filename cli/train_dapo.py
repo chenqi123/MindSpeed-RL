@@ -52,6 +52,7 @@ def train(config):
         'rl': rl_config.dict(),
         'generate': generate_config.dict()
         })
+
     tokenizer = get_tokenizer(tokenizer_model=actor_config.tokenizer_name_or_path,
                               prompt_type=actor_config.prompt_type, prompt_type_path=actor_config.prompt_type_path)
 
@@ -403,7 +404,6 @@ def initialize_megatron(
     # Initialize torch.compile global variables to avoid training-related patches affecting vLLM graph mode enabling.
     init_torch_compile(torch.compile)
     # Note: Importing this line activates the megatron_adapter.
-    
     from mindspeed_llm.training.arguments import parse_args_decorator
     import megatron
 

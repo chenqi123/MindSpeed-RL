@@ -1,6 +1,6 @@
-input: /home/d00613215/dataset/orca_dpo_pairs/orca_rlhf.jsonl
-tokenizer_name_or_path: /home/d00613215/models/Qwen3-30B-A3B/
-output_prefix: /home/d00613215/dataset/orca_dpo/dpo
+input: ./dataset/orca_rlhf.jsonl
+tokenizer_name_or_path: ./model_from_hf/Qwen3
+output_prefix: ./dataset/dpo
 handler_name: AlpacaStylePairwiseHandler
 tokenizer_type: HuggingFaceTokenizer
 workers: 12
