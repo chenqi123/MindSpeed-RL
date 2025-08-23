@@ -10,7 +10,7 @@ echo "Use $YAML"
 ulimit -n 32768
 mkdir logs
 
-export TASK_QUEUE_ENABLE=1
+export TASK_QUEUE_ENABLE=2
 export HCCL_IF_BASE_PORT=24703
 export LD_PRELOAD=/usr/local/lib/libjemalloc.so.2
 export MALLOC_MMAP_THRESHOLD_=512768

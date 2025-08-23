@@ -194,7 +194,7 @@ def initialize_megatron(
 
     set_global_variables(args)
 
-    if args.use_deter_comp:
+    if args.npu_deterministic:
         seed_all(args.seed)
         logger.info("deterministic computing is applied for npu.")
 
