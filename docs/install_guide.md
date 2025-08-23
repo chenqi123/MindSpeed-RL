@@ -155,20 +155,20 @@ git clone https://gitee.com/ascend/MindSpeed-RL.git -b 2.1.0
 
 git clone https://gitee.com/ascend/MindSpeed.git 
 cd MindSpeed
-git checkout ca70c1338f1b3d1ce46a0ea426e5779ae1312e2e  # 参考MindSpeed-LLM依赖版本
+git checkout c99f34c0  # 参考MindSpeed-LLM依赖版本
 pip install -r requirements.txt 
 cp -r mindspeed ../MindSpeed-RL/
 cd ..
 
 git clone https://github.com/NVIDIA/Megatron-LM.git  # Megatron从github下载，请确保网络能访问
 cd Megatron-LM
-git checkout core_r0.8.0
+git checkout core_v0.12.1
 cp -r megatron ../MindSpeed-RL/
 cd ..
 
 git clone https://gitee.com/ascend/MindSpeed-LLM.git
 cd MindSpeed-LLM
-git checkout fe7d93c5b6dd36043203e6080e2d2566604e4860
+git checkout 766ed674a38829a740726ecd936eed41072c6950
 cp -r mindspeed_llm ../MindSpeed-RL/
 cd ..
 
