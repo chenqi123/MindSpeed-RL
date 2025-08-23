@@ -131,13 +131,6 @@ class MegatronVLLMWeightAdaptor(BaseWeightAdaptor):
                 param_dict[prefix + "linear_kv_up_proj.weight"].tensor_model_parallel = True
                 param_dict[prefix + "linear_kv_up_proj.weight"].partition_dim = param_dict[prefix + "linear_kv_nope.weight"].partition_dim
                 
-                # param_dict[prefix + "linear_qb.weight"] = torch.nn.Parameter(torch.concat([param_dict[prefix + "linear_qk_nope.weight"].reshape(num_attention_heads_per_tp, qk_head_dim, -1), param_dict[prefix + "linear_qk_rope.weight"].reshape(num_attention_heads_per_tp, qk_pos_emb_head_dim, -1)], dim=1).reshape(num_attention_heads_per_tp * (qk_head_dim + qk_pos_emb_head_dim), -1))
-                # param_dict[prefix + "linear_qb.weight"].tensor_model_parallel = True
-                # param_dict[prefix + "linear_qb.weight"].partition_dim = param_dict[prefix + "linear_qk_nope.weight"].partition_dim
-                # param_dict[prefix + "linear_kvb.weight"] = torch.nn.Parameter(torch.concat([param_dict[prefix + "linear_kv_nope.weight"].reshape(num_attention_heads_per_tp, qk_head_dim, -1), param_dict[prefix + "linear_v.weight"].reshape(num_attention_heads_per_tp, v_head_dim, -1)], dim=1).reshape(num_attention_heads_per_tp * (qk_head_dim + v_head_dim), -1))
-                # param_dict[prefix + "linear_kvb.weight"].tensor_model_parallel = True
-                # param_dict[prefix + "linear_kvb.weight"].partition_dim = param_dict[prefix + "linear_kv_nope.weight"].partition_dim
-        
         return param_dict
 
     @staticmethod
