@@ -168,7 +168,7 @@ cd ..
 
 git clone https://gitee.com/ascend/MindSpeed-LLM.git
 cd MindSpeed-LLM
-git checkout 766ed674a38829a740726ecd936eed41072c6950
+git checkout 9f254e07e5638d233bede64f40c9b255bc8be8b7
 cp -r mindspeed_llm ../MindSpeed-RL/
 cd ..
 
