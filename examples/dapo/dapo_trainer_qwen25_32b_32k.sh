@@ -4,7 +4,7 @@ export RAY_DEDUP_LOGS=0
 export HYDRA_FULL_ERROR=1 
 
 SOCKET_IFNAME="Your SOCKET IFNAME"
-DEFAULT_YAML="dapo_trainer_qwen25_32b_32k"
+DEFAULT_YAML="dapo_qwen25_32b_A3_32k"
 YAML=${1:-$DEFAULT_YAML}
 echo "Use $YAML"
 
