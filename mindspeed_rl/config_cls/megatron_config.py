@@ -380,8 +380,6 @@ class MegatronConfig(BaseConfig):
         self.reset_attention_mask = False
         self.use_cp_send_recv_overlap = False
         self.use_fused_ring_attention_update = False
-        self.ref_model = ''
-        self.refer_model_iter = 1
         self.wandb_exp_name = ''
         self.wandb_project = ''
         self.wandb_save_dir = ''
