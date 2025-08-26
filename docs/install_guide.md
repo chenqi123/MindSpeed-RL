@@ -160,7 +160,8 @@ pip install -r requirements.txt
 cp -r mindspeed ../MindSpeed-RL/
 cd ..
 
-git clone https://github.com/NVIDIA/Megatron-LM.git  # Megatron从github下载，请确保网络能访问
+# Megatron从github下载，请确保网络能访问
+git clone https://github.com/NVIDIA/Megatron-LM.git
 cd Megatron-LM
 git checkout core_v0.12.1
 cp -r megatron ../MindSpeed-RL/
@@ -168,7 +169,7 @@ cd ..
 
 git clone https://gitee.com/ascend/MindSpeed-LLM.git -b 2.1.0
 cd MindSpeed-LLM
-git checkout 9f254e07e5638d233bede64f40c9b255bc8be8b7
+git checkout df21738b7234240c704c3ba232daf069eeed57b4
 cp -r mindspeed_llm ../MindSpeed-RL/
 cd ..
 
