@@ -209,6 +209,10 @@ class TensorDockClient:
         # Separate API to decouple reward_tags from put_padded_prompts_experience.
         ray.get(self.manager.set_reward_tag_mask.remote(topic, reward_tags))
 
+    def register_consumer_columns_mapping(self,topic,columns_dict:Dict[str, List[str]]):
+        ray.get(self.manager.register_consumer_columns_mapping.remote(topic,columns_dict))
+
+
     def put_experience(
         self,
         data_dict: Dict[str, Union[Tensor, List[Tensor]]],
@@ -287,6 +291,10 @@ class TensorDockClient:
         total_elapsed = time.perf_counter() - start_time
         ray.get(self.manager.accumulate_timing.remote("put", float(total_elapsed)))
 
+
+    def _get_columns(self,topic,consumer):
+        return ray.get(self.manager.get_columns.remote(topic, consumer))
+
     def get_experience(
         self,
         consumer: str,
@@ -318,6 +326,11 @@ class TensorDockClient:
             - returned_indexes: list of all global indexes fetched
         """
         start_time = time.perf_counter()
+
+        # 如果不传columns那就根据 consumer去获取
+        if experience_columns is None:
+            experience_columns = self._get_columns(topic, consumer)
+
         if topic is None:
             topic = DEFAULT_TOPIC
 
@@ -389,6 +402,8 @@ class TensorDockClient:
         ############### Debug print #####################
         ################################################
         return data_batch, all_indexes
+
+
 
     def all_consumed(self, consumer: str, topic: str = DEFAULT_TOPIC) -> bool:
         """
