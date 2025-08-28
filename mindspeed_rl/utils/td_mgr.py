@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 
 from .loggers import Loggers
 from .metrics import Metric
+from .td_client import DEFAULT_TOPIC
 from .td_data import TensorDockShard
 from .td_utils import get_seqlen_balanced_partitions
 
@@ -140,10 +141,13 @@ class TensorDockManager:
             "dispatch": 0.0,
         }
 
-    def register_consumer_columns_mapping(self,topic,columns_dict:Dict[str, List[str]]):
-        self.topics[topic].consumer_columns = columns_dict
+    def register_consumer_columns_mapping(self, columns_dict: Dict[str, List[str]], topic=DEFAULT_TOPIC) -> List[str]:
+        current_columns = self.topics[topic].consumer_columns
+        overridden_keys = [key for key in columns_dict if key in current_columns]
+        current_columns.update(columns_dict)
+        return overridden_keys
 
-    def get_columns(self,topic,consumer):
+    def get_columns(self,topic,consumer) -> List[str]:
         return self.topics[topic].consumer_columns[consumer]
 
     def set_seq_len_list(self, topic, index, prompt_lengths, response_lengths):
