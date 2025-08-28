@@ -3,16 +3,14 @@ import ray
 import threading
 import torch
 import time
-import heapq
-import queue
-from threading import Thread
 from torch import Tensor
 from typing import List, Dict, Optional
 from dataclasses import dataclass, field
 
-from common.logging import ManageLogger
-from trainer.rlxf.utils.metrics import Metric
-from trainer.rlxf.utils.td_data import TensorDockShard
+from .loggers import Loggers
+from .metrics import Metric
+from .td_data import TensorDockShard
+from .td_utils import get_seqlen_balanced_partitions
 
 
 @dataclass()
@@ -78,7 +76,7 @@ class TensorDockManager:
         - nums_td_data: Number of TD_DATA shards to create.
         - base_port: Starting port number for TD_DATA servers. If None, shards bind to a random available port.
         """
-        self.logger = ManageLogger(self.__class__.__name__).get_logger()
+        self.logger = Loggers(self.__class__.__name__).get_logger()
         self.nums_td_data = nums_td_data
         # if(self.nums_td_data>8):
         #     raise ValueError("Not support TD_DATA nums larger than 8.")
@@ -559,7 +557,7 @@ class TensorDockManager:
         self.seq_len_dict = {idx: length for idx, length in zip(usable_indexes, seq_len_list)}
 
         k_partitions = len(seq_len_list) // experience_count
-        sampled_indexes_idx = self.get_seqlen_balanced_partitions(seq_len_list, k_partitions, equal_size=True)
+        sampled_indexes_idx =  get_seqlen_balanced_partitions(seq_len_list, k_partitions, equal_size=True)
         if len(sampled_indexes_idx) > 0:
             sampled_indexes = [int(usable_indexes[i]) for i in sampled_indexes_idx[0]]
         else:
@@ -587,68 +585,7 @@ class TensorDockManager:
 
 
 
-    def get_seqlen_balanced_partitions(seqlen_list: List[int], k_partitions: int, equal_size: bool):
-        """get order of seq lengths to make partitions balanced, this is
-            used in balancing sum of seq length across dp ranks and micro batches
-        Parameters:
-            seqlen_list (List[int]):
-                seq lengths of each items
-            k_partitions (int):
-                resulting number of partitions
-            equal_size (bool):
-                if True, number of items in each partitions must be equal.
-                if False, only consider balancing the sum, each partition can have
-                variable number of items
-        Returns:
-            partitions (List[List[int]]):
-                return k_partitions list containing the index of items.
-        """
-        if k_partitions > len(seqlen_list):
-            raise ValueError(f"number of items:[{len(seqlen_list)}] < k_partitions:[{k_partitions}]")
 
-        def _check_and_sort_partitions(partitions):
-            seen_idx = set()
-            sorted_partitions = [None] * k_partitions
-            for i, partition in enumerate(partitions):
-                for idx in partition:
-                    seen_idx.add(idx)
-                sorted_partitions[i] = sorted(partition)
-            return sorted_partitions
-
-        def heapq_partition(seqlen_list: List[int], k_partitions: int, equal_size: bool):
-            equal_part_num = len(seqlen_list) // k_partitions
-
-            sorted_seqlen = sorted([(seqlen, i) for i, seqlen in enumerate(seqlen_list)], reverse=True)
-
-            # Initialize the heap: each group maintains [current sum, number of elements, group index, elements in the group]
-            groups = [[0, 0, i, []] for i in range(k_partitions)]
-            heapq.heapify(groups)
-
-            partitions = []
-            for seqlen, i in sorted_seqlen:
-                current_group = heapq.heappop(groups)
-                current_group[3].append(i)
-                current_group[0] += seqlen
-                current_group[1] += 1
-                if equal_size:
-                    if current_group[1] < equal_part_num:
-                        heapq.heappush(groups, current_group)
-                    else:
-                        partitions.append(current_group[3])
-                else:
-                    heapq.heappush(groups, current_group)
-
-            partitions.extend([group[3] for group in groups])
-
-            if equal_size:
-                for i, partition in enumerate(partitions):
-                    if len(partition) * k_partitions != len(seqlen_list):
-                        raise ValueError(
-                            f"Partition {i} has {len(partition)} items, expected {len(seqlen_list) // k_partitions}")
-            return partitions
-
-        partitions = heapq_partition(seqlen_list=seqlen_list, k_partitions=k_partitions, equal_size=equal_size)
-        return _check_and_sort_partitions(partitions)
 
     def all_consumed(self, topic: str, consumer: str) -> bool:
         """
