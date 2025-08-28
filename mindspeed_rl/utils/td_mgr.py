@@ -60,6 +60,8 @@ class TopicMeta:
         self.experience_data_status = {
             col: torch.zeros(self.max_len, dtype=torch.int32) for col in self.experience_columns
         }
+        self.consumer_columns = {}
+
         self.experience_consumer_status = {
             cons: torch.zeros(self.max_len, dtype=torch.int32) for cons in self.experience_consumers
         }
@@ -137,6 +139,15 @@ class TensorDockManager:
             "put_prompt": 0.0,
             "dispatch": 0.0,
         }
+
+    def register_consumer_columns_mapping(self, columns_dict: Dict[str, List[str]], topic) -> List[str]:
+        current_columns = self.topics[topic].consumer_columns
+        overridden_keys = [key for key in columns_dict if key in current_columns]
+        current_columns.update(columns_dict)
+        return overridden_keys
+
+    def get_columns(self,topic,consumer) -> List[str]:
+        return self.topics[topic].consumer_columns[consumer]
 
     def set_seq_len_list(self, topic, index, prompt_lengths, response_lengths):
 

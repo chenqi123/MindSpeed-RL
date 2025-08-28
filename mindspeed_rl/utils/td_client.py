@@ -209,6 +209,10 @@ class TensorDockClient:
         # Separate API to decouple reward_tags from put_padded_prompts_experience.
         ray.get(self.manager.set_reward_tag_mask.remote(topic, reward_tags))
 
+    def register_consumer_columns_mapping(self, columns_dict:Dict[str, List[str]], topic=DEFAULT_TOPIC)-> None:
+        ray.get(self.manager.register_consumer_columns_mapping.remote(columns_dict,topic))
+
+
     def put_experience(
         self,
         data_dict: Dict[str, Union[Tensor, List[Tensor]]],
@@ -318,6 +322,12 @@ class TensorDockClient:
             - returned_indexes: list of all global indexes fetched
         """
         start_time = time.perf_counter()
+
+        if experience_columns is None:
+            experience_columns = ray.get(self.manager.get_columns.remote(topic, consumer))
+            if experience_columns is None:
+                raise RuntimeError(f"The incoming column is empty or has not been registered.")
+
         if topic is None:
             topic = DEFAULT_TOPIC
 
