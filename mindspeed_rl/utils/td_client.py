@@ -326,7 +326,7 @@ class TensorDockClient:
         if experience_columns is None:
             experience_columns = ray.get(self.manager.get_columns.remote(topic, consumer))
             if experience_columns is None:
-                raise RuntimeError(f"Failed to get experience columns from {topic}")
+                raise RuntimeError(f"The incoming column is empty or has not been registered.")
 
         if topic is None:
             topic = DEFAULT_TOPIC
