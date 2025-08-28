@@ -291,8 +291,6 @@ class TensorDockClient:
         total_elapsed = time.perf_counter() - start_time
         ray.get(self.manager.accumulate_timing.remote("put", float(total_elapsed)))
 
-
-
     def get_experience(
         self,
         consumer: str,
@@ -328,7 +326,7 @@ class TensorDockClient:
         if experience_columns is None:
             experience_columns = ray.get(self.manager.get_columns.remote(topic, consumer))
             if experience_columns is None:
-                raise RuntimeError(f"cannot get experience columns from {topic}")
+                raise RuntimeError(f"Failed to get experience columns from {topic}")
 
         if topic is None:
             topic = DEFAULT_TOPIC
@@ -401,7 +399,6 @@ class TensorDockClient:
         ############### Debug print #####################
         ################################################
         return data_batch, all_indexes
-
 
     def all_consumed(self, consumer: str, topic: str = DEFAULT_TOPIC) -> bool:
         """
