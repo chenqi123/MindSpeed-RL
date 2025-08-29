@@ -251,7 +251,7 @@ class TensorDockClient:
 
         # 3. Determine TD_DATA shard(s) and group indexes
         targets: Dict[str, List[int]] = ray.get(
-            self.manager.get_targets_for_put.remote(topic, indexes)
+            self.manager.get_shard_for_indexes.remote(topic, indexes)
         )
 
         # 4. Send each shard its subset
