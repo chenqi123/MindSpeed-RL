@@ -281,7 +281,7 @@ class TensorDockManager:
         #    f"n_samples_per_prompt={n_samples_per_prompt}"
         #)
 
-    def get_targets_for_put(
+    def get_shard_for_indexes(
         self,
         topic: str,
         indexes: List[int]
@@ -291,7 +291,7 @@ class TensorDockManager:
         for a put_experience operation, and group indexes by shard endpoint.
         """
         if not indexes:
-            raise ValueError("No indexes provided for get_targets_for_put.")
+            raise ValueError("No indexes provided for get_shard_for_indexes.")
 
         # Validate topic and global range (per-topic)
         if topic not in self.topics:
@@ -351,7 +351,7 @@ class TensorDockManager:
 
             time.sleep(0.1)
 
-        return self.get_targets_for_put(topic, ready_indexes)
+        return self.get_shard_for_indexes(topic, ready_indexes)
 
     def allocate_shard_and_indexes(
         self,
