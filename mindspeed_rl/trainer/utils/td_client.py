@@ -1,6 +1,5 @@
 # td_client.py
 import logging
-
 import zmq
 import pickle
 import ray
@@ -337,26 +336,19 @@ class TensorDockClient:
         shard_map: Dict[str, List[int]] = []
 
         if indexes is not None:
-            while True:
-                ref = self.manager.allocate_shard_for_indexes.remote(
-                    topic, indexes
-                )
-                try:
-                    shard_map = ray.get(ref, timeout=30.0)
-                    break
-                except ray.exceptions.GetTimeoutError:
-                    logging.info(f"TIMEOUT: ray get by indexes,experience_columns:{experience_columns}")
+            shard_map =  ray.get(self.manager.allocate_shard_for_indexes.remote(topic,indexes))
         else:
-            while True:
-                ref = self.manager.allocate_shard_and_indexes.remote(
-                    topic, consumer, experience_columns, experience_count, get_n_samples, reward_tags
+            # 2. Allocate shards and indexes
+            shard_map = ray.get(
+                self.manager.allocate_shard_and_indexes.remote(
+                    topic,
+                    consumer,
+                    experience_columns,
+                    experience_count,
+                    get_n_samples,
+                    reward_tags
                 )
-                try:
-                    shard_map = ray.get(ref, timeout=30.0)
-                    break
-                except ray.exceptions.GetTimeoutError:
-                    # print columns name
-                    logging.info(f"TIMEOUT: ray get by columns,experience_columns:{experience_columns}")
+            )
 
         if not shard_map:
             return None, None
@@ -436,7 +428,9 @@ class TensorDockClient:
         if topic is None:
             topic = DEFAULT_TOPIC
         return ray.get(self.manager.get_metrics.remote(topic))
- 
+
+    def prefetch_request_index(self, experience_num,topic=DEFAULT_TOPIC):
+        return ray.get(self.manager.prefetch_request_index.remote(experience_num,topic))
 
     def update_metrics(self, key: str = "", value=None, cumulate: bool = False, topic: str = DEFAULT_TOPIC):
         """Update metrics for a topic."""

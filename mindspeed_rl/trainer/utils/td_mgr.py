@@ -353,15 +353,14 @@ class TensorDockManager:
 
         return self.get_targets_for_put(topic, ready_indexes)
 
-
     def allocate_shard_and_indexes(
-            self,
-            topic: str,
-            consumer: str,
-            experience_columns: List[str],
-            experience_count: int,
-            get_n_samples: bool,
-            reward_tags: str = None
+        self,
+        topic: str,
+        consumer: str,
+        experience_columns: List[str],
+        experience_count: int,
+        get_n_samples: bool,
+        reward_tags: str = None
     ) -> Optional[Dict[str, List[int]]]:
         """
         Allocate a set of global indexes for a consumer and group them by shard endpoint.
