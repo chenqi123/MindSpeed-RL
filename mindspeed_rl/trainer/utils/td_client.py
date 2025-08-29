@@ -373,31 +373,21 @@ class TensorDockClient:
                 "indexes": idxs
             }
             sock.send_multipart([b"GET", pickle.dumps(payload)])
+            reply = sock.recv_multipart()
+            if not (reply and reply[0]):
+                raise RuntimeError(f"No response received for GET from {endpoint}")
+            if reply[0].startswith(b"ERROR:"):
+                err = reply[0].decode() if reply else "No reply"
+                raise RuntimeError(f"get_experience: TD_DATA shard error from {endpoint}: {err}")
 
-            # Set timeout
-            poller = zmq.Poller()
-            poller.register(sock, zmq.POLLIN)
-            if poller.poll(5000):
-                reply = sock.recv_multipart()
-                if not (reply and reply[0]):
-                    raise RuntimeError(f"No response received for GET from {endpoint}")
-                if reply[0].startswith(b"ERROR:"):
-                    err = reply[0].decode() if reply else "No reply"
-                    raise RuntimeError(f"get_experience: TD_DATA shard error from {endpoint}: {err}")
+            response = pickle.loads(reply[0])
+            shard_experience: List[List[Tensor]] = deserialize_tensor_lists(response["experience_bytes"])
+            returned = response["indexes"]
 
-                response = pickle.loads(reply[0])
-                shard_experience: List[List[Tensor]] = deserialize_tensor_lists(response["experience_bytes"])
-                returned = response["indexes"]
-
-                # 4. Accumulate per-column lists and global indexes
-                for col, lst in zip(experience_columns, shard_experience):
-                    partial_batches[col].extend(lst)
-                all_indexes.extend(returned)
-            else:
-                # Timeout handling
-                logging.error(f"Timeout occurred while waiting for response from {endpoint}")
-                # Can choose to skip this endpoint or perform other handling
-                continue
+            # 4. Accumulate per-column lists and global indexes
+            for col, lst in zip(experience_columns, shard_experience):
+                partial_batches[col].extend(lst)
+            all_indexes.extend(returned)
 
         # 5. Optionally pad
         data_batch: Dict[str, Union[Tensor, List[Tensor]]] = partial_batches
