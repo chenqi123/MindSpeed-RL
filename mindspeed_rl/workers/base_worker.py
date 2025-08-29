@@ -239,7 +239,7 @@ class BaseWorker(BaseRayWorker, ABC):
         """
         raise NotImplementedError("This method should be implemented by subclasses")
 
-    def init_transfer_dock(self, td, sampling_transfer_dock=None):
+    def init_transfer_dock(self):
         raise NotImplementedError("This method should be implemented by subclasses")
 
     @property

@@ -4,6 +4,7 @@ import time
 from typing import Callable
 
 import ray
+from mindspeed_rl.trainer.utils.td_client import get_tensordock_client
 import torch
 
 from mindspeed_rl.config_cls.megatron_config import MegatronConfig
@@ -84,11 +85,8 @@ class RewardWorkerBase(BaseWorker):
             context_parallel_size=self.megatron_config.context_parallel_size
         )
 
-    def init_transfer_dock(self, td, mm_td=None, sampling_transfer_dock=None, mm_sampling_transfer_dock=None):
-        self.td = td
-        self.mm_td = mm_td
-        self.sampling_transfer_dock = sampling_transfer_dock
-        self.mm_sampling_transfer_dock = mm_sampling_transfer_dock
+    def init_transfer_dock(self):
+        self.td = get_tensordock_client()
 
     def compute_rm_score(self):
         experience_consumer_stage = 'reward_scores'

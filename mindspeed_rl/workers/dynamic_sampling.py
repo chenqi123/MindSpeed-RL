@@ -2,6 +2,7 @@
 import ray
 import numpy as np
 
+from mindspeed_rl.trainer.utils.td_client import get_tensordock_client
 from mindspeed_rl.utils.loggers import Loggers
 from mindspeed_rl.utils.utils import get_current_dp_range_indexes, extract_from_dict, is_multimodal
 from mindspeed_rl.utils.pad_process import remove_padding_tensor_dict_to_dict, padding_dict_to_tensor_dict
@@ -18,11 +19,8 @@ class DynamicSampling(object):
         self.global_batch_size = megatron_config.global_batch_size
         self.guarantee_order = rl_config.guarantee_order
 
-    def init_transfer_dock(self, td, mm_td=None, sampling_transfer_dock=None, mm_sampling_transfer_dock=None):
-        self.td = td
-        self.mm_td = mm_td
-        self.sampling_transfer_dock = sampling_transfer_dock
-        self.mm_sampling_transfer_dock = mm_sampling_transfer_dock
+    def init_transfer_dock(self):
+        self.td = get_tensordock_client()
 
     def dynamic_sampling(self):
         experience_consumer_stage = 'dynamic_sampling'
