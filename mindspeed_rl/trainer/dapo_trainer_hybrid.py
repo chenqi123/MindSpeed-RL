@@ -4,6 +4,8 @@ from typing import List, Union
 import time
 import ray
 
+from mindspeed_rl.trainer.utils.td_client import get_tensordock_client
+from mindspeed_rl.trainer.utils.td_mgr import TensorDockManager
 from mindspeed_rl.utils.tokenizer import BaseTokenizer
 from mindspeed_rl.workers.dynamic_sampling import DynamicSampling
 from mindspeed_rl.workers.rule_reward import RuleReward
@@ -85,7 +87,8 @@ class RayDAPOTrainer(RayBaseTrainer):
             **kwargs
         )
 
-        self.transfer_dock = None
+        self.td_mgr = None
+        self.td = None
         self.sampling_transfer_dock = None
         self.metrics = Metric()
         self.kwargs = kwargs
@@ -108,37 +111,44 @@ class RayDAPOTrainer(RayBaseTrainer):
         self.set_actor_log_prob_skip_flag()
 
     def transfer_dock_init(self):
+        
+        #TODO config读取
+        nums_td_data = 1
+        base_port = None
+
+        self.td_mgr = TensorDockManager.remote(nums_td_data, base_port)
+        ray.get(self.td_mgr.init_ready.remote())
+        self.td = get_tensordock_client()
+
         if self.should_filter:
-            # 存储动态采样过滤后的数据，用于计算损失、更新权重等
-            self.transfer_dock = GRPOTransferDock.remote(self.max_num_prompt_in_batch, self.n_samples_per_prompt,
+            self.td.add_topic(self.max_num_prompt_in_batch, self.n_samples_per_prompt,
                                                          max_age=1, GBS_train=self.max_num_prompt_in_batch,
                                                          metrics=self.metrics, addition_columns=self.addition_columns,
                                                          addition_consumers=self.addition_consumers)
-            # 存储动态采样过滤前的数据，用于生成response、计算奖励等
-            self.sampling_transfer_dock = GRPOTransferDock.remote(self.td_max_len, self.n_samples_per_prompt,
+            self.td.add_topic(self.td_max_len, self.n_samples_per_prompt,
                                                                   max_age=self.partial_rollout_max_split,
                                                                   GBS_train=self.global_batch_size,
                                                                   metrics=self.metrics,
                                                                   addition_columns=self.addition_columns,
-                                                                  addition_consumers=self.addition_consumers)
+                                                                  addition_consumers=self.addition_consumers,
+                                                                  topic="sampling")
             for sampling in self.dynamic_sampling_list:
-                sampling.init_transfer_dock.remote(self.transfer_dock,
-                                                   sampling_transfer_dock=self.sampling_transfer_dock)
+                sampling.init_transfer_dock.remote()
         else:
-            self.transfer_dock = GRPOTransferDock.remote(self.td_max_len, self.n_samples_per_prompt,
+            self.td.add_topic(self.td_max_len, self.n_samples_per_prompt,
                                                          max_age=self.partial_rollout_max_split,
                                                          GBS_train=self.global_batch_size,
                                                          metrics=self.metrics, addition_columns=self.addition_columns,
                                                          addition_consumers=self.addition_consumers)
 
-        self.actor_worker.sync_init_transfer_dock(self.transfer_dock, sampling_transfer_dock=self.sampling_transfer_dock)
+        self.actor_worker.sync_init_transfer_dock()
         if self.ref_worker:
-            self.ref_worker.sync_init_transfer_dock(self.transfer_dock, sampling_transfer_dock=self.sampling_transfer_dock)
+            self.ref_worker.sync_init_transfer_dock()
         for reward in self.reward_list:
             if hasattr(reward, 'sync_init_transfer_dock'):
-                reward.sync_init_transfer_dock(self.transfer_dock, sampling_transfer_dock=self.sampling_transfer_dock)
+                reward.sync_init_transfer_dock()
             else:
-                reward.init_transfer_dock.remote(self.transfer_dock, sampling_transfer_dock=self.sampling_transfer_dock)
+                reward.init_transfer_dock.remote()
 
     def set_actor_log_prob_skip_flag(self):
         if self.should_filter:

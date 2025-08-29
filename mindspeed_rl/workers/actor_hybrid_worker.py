@@ -10,6 +10,7 @@ import logging as logger
 
 import numpy as np
 import ray
+from mindspeed_rl.trainer.utils.td_client import get_tensordock_client
 import torch
 from transformers import AutoConfig
 
@@ -154,10 +155,8 @@ class ActorHybridWorkerBase(BaseWorker):
         self.actor_profiler = profiler_start(self.profiler_config, self.profiler_config.role)
         MsProbe.config_init(self.msprobe_config)
 
-    def init_transfer_dock(self, td, mm_td, sampling_transfer_dock=None):
-        self.td = td
-        self.mm_td = mm_td
-        self.sampling_transfer_dock = sampling_transfer_dock
+    def init_transfer_dock(self):
+        self.td = get_tensordock_client()
         self.empty_cache()
 
     def get_iteration(self):
