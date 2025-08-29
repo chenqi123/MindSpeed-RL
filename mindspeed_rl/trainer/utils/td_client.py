@@ -1,4 +1,6 @@
 # td_client.py
+import logging
+
 import zmq
 import pickle
 import ray
@@ -292,18 +294,19 @@ class TensorDockClient:
         ray.get(self.manager.accumulate_timing.remote("put", float(total_elapsed)))
 
     def get_experience(
-        self,
-        consumer: str,
-        experience_columns: List[str],
-        experience_count: int,
-        indexes: List[int] = None,
-        get_n_samples: bool = True,
-        reward_tags: str = None,
-        do_pad: bool = False,
-        pad_id: Union[int, float] = 0,
-        multiple: int = 1,
-        special_pad: Dict[str, int] = None,
-        topic: str = DEFAULT_TOPIC,
+            self,
+            consumer: str,
+            experience_columns: List[str],
+            experience_count: int,
+            indexes: List[int] = None,
+            get_n_samples: bool = True,
+            reward_tags: str = None,
+            do_pad: bool = False,
+            pad_id: Union[int, float] = 0,
+            multiple: int = 1,
+            special_pad: Dict[str, int] = None,
+            topic: str = DEFAULT_TOPIC,
+            timeout: float = 5.0  # Added parameter, sets timeout (seconds)
     ) -> Tuple[Dict[str, Union[Tensor, List[Tensor]]], List[int]]:
         """
         Retrieve experience data from the distributed Transfer Dock.
@@ -311,7 +314,7 @@ class TensorDockClient:
         Steps:
         1. Disallow explicit indexes (must be None for sampling).
         2. Ask the manager to allocate shard(s) and their indexes.
-        3. For each shard endpoint, send a GET request over ZMQ.
+        3. For each shard endpoint, send a GET request over ZMQ with timeout.
         4. Collect raw lists of 1D Tensors from all shards.
         5. Optionally pad via pad_data_dict and return with global indexes.
 
@@ -335,7 +338,7 @@ class TensorDockClient:
         shard_map: Dict[str, List[int]] = []
 
         if indexes is not None:
-            shard_map =  ray.get(self.manager.get_targets_for_put.remote(topic,indexes))
+            shard_map = ray.get(self.manager.get_targets_for_put.remote(topic, indexes))
         else:
             # 2. Allocate shards and indexes
             shard_map = ray.get(
@@ -352,7 +355,7 @@ class TensorDockClient:
         if not shard_map:
             return None, None
 
-        # 3. Send GET to each shard and collect results
+        # 3. Send GET to each shard and collect results with timeout
         partial_batches: Dict[str, List[Tensor]] = {col: [] for col in experience_columns}
         all_indexes: List[int] = []
 
@@ -364,34 +367,44 @@ class TensorDockClient:
                 "indexes": idxs
             }
             sock.send_multipart([b"GET", pickle.dumps(payload)])
-            reply = sock.recv_multipart()
-            if not (reply and reply[0]):
-                raise RuntimeError(f"No response received for GET from {endpoint}")
-            if reply[0].startswith(b"ERROR:"):
-                err = reply[0].decode() if reply else "No reply"
-                raise RuntimeError(f"get_experience: TD_DATA shard error from {endpoint}: {err}")
 
-            response = pickle.loads(reply[0])
-            shard_experience: List[List[Tensor]] = deserialize_tensor_lists(response["experience_bytes"])
-            returned = response["indexes"]
+            # Set timeout
+            poller = zmq.Poller()
+            poller.register(sock, zmq.POLLIN)
+            if poller.poll(timeout * 1000):  # Convert to milliseconds
+                reply = sock.recv_multipart()
+                if not (reply and reply[0]):
+                    raise RuntimeError(f"No response received for GET from {endpoint}")
+                if reply[0].startswith(b"ERROR:"):
+                    err = reply[0].decode() if reply else "No reply"
+                    raise RuntimeError(f"get_experience: TD_DATA shard error from {endpoint}: {err}")
 
-            # 4. Accumulate per-column lists and global indexes
-            for col, lst in zip(experience_columns, shard_experience):
-                partial_batches[col].extend(lst)
-            all_indexes.extend(returned)
+                response = pickle.loads(reply[0])
+                shard_experience: List[List[Tensor]] = deserialize_tensor_lists(response["experience_bytes"])
+                returned = response["indexes"]
+
+                # 4. Accumulate per-column lists and global indexes
+                for col, lst in zip(experience_columns, shard_experience):
+                    partial_batches[col].extend(lst)
+                all_indexes.extend(returned)
+            else:
+                # Timeout handling
+                logging.error(f"Timeout occurred while waiting for response from {endpoint}")
+                # Can choose to skip this endpoint or perform other handling
+                continue
 
         # 5. Optionally pad
         data_batch: Dict[str, Union[Tensor, List[Tensor]]] = partial_batches
         if do_pad:
             pass
-            #TODO unsupport now
-            #should return 2D-tensors for padded data
-            #data_batch = pad_data_dict(
+            # TODO unsupport now
+            # should return 2D-tensors for padded data
+            # data_batch = pad_data_dict(
             #    experience_batch=partial_batches,
             #    pad_id=pad_id,
             #    multiple=multiple,
             #    special_pad=special_pad
-            #)
+            # )
         end_time = time.perf_counter()
         elapsed = end_time - start_time
         # print(f"[TDP] get_experience finished, time taken: {elapsed:.3f} seconds, Columns: {experience_columns}")
