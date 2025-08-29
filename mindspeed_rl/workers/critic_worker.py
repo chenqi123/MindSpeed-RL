@@ -5,6 +5,7 @@ from typing import Callable
 import logging as logger
 
 import ray
+from mindspeed_rl.trainer.utils.td_client import get_tensordock_client
 import torch
 
 from mindspeed_rl.config_cls.megatron_config import MegatronConfig
@@ -114,10 +115,8 @@ class CriticWorkerBase(BaseWorker):
         self.critic_profiler = profiler_start(self.profiler_config, self.profiler_config.role)
         MsProbe.config_init(self.msprobe_config)
 
-    def init_transfer_dock(self, td, mm_td, sampling_transfer_dock=None):
-        self.td = td
-        self.mm_td = mm_td
-        self.sampling_transfer_dock = sampling_transfer_dock
+    def init_transfer_dock(self):
+        self.td = get_tensordock_client()
 
     def get_iteration(self):
         return self.args.iteration

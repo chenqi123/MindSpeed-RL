@@ -1,6 +1,7 @@
 # Copyright (c) 2025, HUAWEI CORPORATION.  All rights reserved.
 import ray
 from transformers import AutoTokenizer
+from mindspeed_rl.trainer.utils.td_client import get_tensordock_client
 import torch
 
 from mindspeed_rl.models.rule_verifier import compute_verifier_score, math_compute_score
@@ -23,10 +24,8 @@ class RuleReward(object):
         self.hf_tokenizer = AutoTokenizer.from_pretrained(megatron_config.tokenizer_name_or_path,
                                                           trust_remote_code=True)
 
-    def init_transfer_dock(self, td, mm_td=None, sampling_transfer_dock=None):
-        self.td = td
-        self.mm_td = mm_td
-        self.sampling_transfer_dock = sampling_transfer_dock
+    def init_transfer_dock(self):
+        self.td = get_tensordock_client()
 
     def compute_rm_score(self):
         experience_consumer_stage = 'rule_reward'
