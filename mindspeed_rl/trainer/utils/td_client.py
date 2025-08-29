@@ -306,7 +306,6 @@ class TensorDockClient:
             multiple: int = 1,
             special_pad: Dict[str, int] = None,
             topic: str = DEFAULT_TOPIC,
-            timeout: float = 5.0  # Added parameter, sets timeout (seconds)
     ) -> Tuple[Dict[str, Union[Tensor, List[Tensor]]], List[int]]:
         """
         Retrieve experience data from the distributed Transfer Dock.
@@ -338,19 +337,26 @@ class TensorDockClient:
         shard_map: Dict[str, List[int]] = []
 
         if indexes is not None:
-            shard_map = ray.get(self.manager.get_targets_for_put.remote(topic, indexes))
-        else:
-            # 2. Allocate shards and indexes
-            shard_map = ray.get(
-                self.manager.allocate_shard_and_indexes.remote(
-                    topic,
-                    consumer,
-                    experience_columns,
-                    experience_count,
-                    get_n_samples,
-                    reward_tags
+            while True:
+                ref = self.manager.allocate_shard_for_indexes.remote(
+                    topic, indexes
                 )
-            )
+                try:
+                    shard_map = ray.get(ref, timeout=30.0)
+                    break
+                except ray.exceptions.GetTimeoutError:
+                    logging.info(f"TIMEOUT: ray get by indexes,experience_columns:{experience_columns}")
+        else:
+            while True:
+                ref = self.manager.allocate_shard_and_indexes.remote(
+                    topic, consumer, experience_columns, experience_count, get_n_samples, reward_tags
+                )
+                try:
+                    shard_map = ray.get(ref, timeout=30.0)
+                    break
+                except ray.exceptions.GetTimeoutError:
+                    # print columns name
+                    logging.info(f"TIMEOUT: ray get by columns,experience_columns:{experience_columns}")
 
         if not shard_map:
             return None, None
@@ -371,7 +377,7 @@ class TensorDockClient:
             # Set timeout
             poller = zmq.Poller()
             poller.register(sock, zmq.POLLIN)
-            if poller.poll(timeout * 1000):  # Convert to milliseconds
+            if poller.poll(5000):
                 reply = sock.recv_multipart()
                 if not (reply and reply[0]):
                     raise RuntimeError(f"No response received for GET from {endpoint}")
