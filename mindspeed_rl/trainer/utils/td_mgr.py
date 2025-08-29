@@ -7,10 +7,11 @@ from torch import Tensor
 from typing import List, Dict, Optional
 from dataclasses import dataclass, field
 
-from .loggers import Loggers
-from .metrics import Metric
-from .td_data import TensorDockShard
-from .td_utils import get_seqlen_balanced_partitions
+from mindspeed_rl.trainer.utils.td_client import DEFAULT_TOPIC
+from mindspeed_rl.utils.loggers import Loggers
+from mindspeed_rl.utils.metrics import Metric
+from mindspeed_rl.trainer.utils.td_data import TensorDockShard
+from mindspeed_rl.trainer.utils.td_utils import get_seqlen_balanced_partitions
 
 
 @dataclass()
@@ -61,6 +62,8 @@ class TopicMeta:
             col: torch.zeros(self.max_len, dtype=torch.int32) for col in self.experience_columns
         }
         self.consumer_columns = {}
+        self.prefetch_request_index_lock = threading.Lock()
+        self.cur_index = 0
 
         self.experience_consumer_status = {
             cons: torch.zeros(self.max_len, dtype=torch.int32) for cons in self.experience_consumers
@@ -148,6 +151,22 @@ class TensorDockManager:
 
     def get_columns(self,topic,consumer) -> List[str]:
         return self.topics[topic].consumer_columns[consumer]
+
+    def prefetch_request_index(self, experience_num,topic=DEFAULT_TOPIC):
+        """
+
+        Args:
+            experience_num: experience sample nums.
+
+        Returns: request index list.
+
+        """
+        if self.topics[topic].cur_index >= self.topics[topic].max_len:
+            return None
+        with self.topics[topic].prefetch_request_index_lock:
+            request_index = list(range(self.topics[topic].cur_index, min(self.topics[topic].cur_index + experience_num, self.topics[topic].max_len)))
+            self.topics[topic].cur_index += experience_num
+        return request_index
 
     def set_seq_len_list(self, topic, index, prompt_lengths, response_lengths):
 
