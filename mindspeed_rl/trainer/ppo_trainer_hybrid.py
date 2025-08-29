@@ -103,6 +103,7 @@ class RayPPOTrainer(RayBaseTrainer):
             self.addition_columns.extend(self.dataset_additional_keys)
         self.transfer_dock_init()
 
+    # TODO  transfer_dock_init
     def transfer_dock_init(self):
         self.transfer_dock = GRPOTransferDock.remote(
             self.global_batch_size,
@@ -142,11 +143,12 @@ class RayPPOTrainer(RayBaseTrainer):
             logger.info('async start ppo training at iteration: {}/{} ...'.format(iteration, self.train_iters))
 
         while iteration < self.train_iters:
-            ray.get(self.transfer_dock.clear.remote())
-
+            #! ray.get(self.transfer_dock.clear.remote())
+            self.transfer_dock.clear()
             batch = next(data_iters)
             batch, indexes = put_prompts_experience(batch, self.n_samples_per_prompt, self.dataset_additional_keys)
-            ray.get(self.transfer_dock.put_experience.remote(data_dict=batch, indexes=indexes))
+            #! ray.get(self.transfer_dock.put_experience.remote(data_dict=batch, indexes=indexes))
+            self.transfer_dock.put_experience(data_dict=batch, indexes=indexes)
 
             with Timer(name='iteration', logger=None) as all_timer:
                 # generate sequences
@@ -198,7 +200,8 @@ class RayPPOTrainer(RayBaseTrainer):
                     self.global_batch_size * self.n_samples_per_prompt,
                     self.guarantee_order
                 )
-                metrics_result = ray.get(self.transfer_dock.get_metrics.remote())
+                #! metrics_result = ray.get(self.transfer_dock.get_metrics.remote())
+                metrics_result = self.transfer_dock.get_metrics()
 
             metrics_result = metrics_post_processing(metrics_result)
             metrics_result = metrics_sort(metrics_result, all_timer.last)
@@ -243,19 +246,30 @@ class RayPPOTrainer(RayBaseTrainer):
         if blocking:
             ray.get(compute_advantage_ref)
         end_adv_time = time.time()
-        ray.get(
-            self.transfer_dock.update_metrics.remote(
-                "timing/adv",
-                value=[round(end_adv_time, 4), round(start_adv_time, 4)],
-                cumulate=True
-            )
+        #! metrics
+        # ray.get(
+        #     self.transfer_dock.update_metrics.remote(
+        #         "timing/adv",
+        #         value=[round(end_adv_time, 4), round(start_adv_time, 4)],
+        #         cumulate=True
+        #     )
+        # )
+        # ray.get(
+        #     self.transfer_dock.update_metrics.remote(
+        #         "end_time/end_adv_time",
+        #         value=[round(end_adv_time, 4)],
+        #         cumulate=True
+        #     )
+        # )
+        self.transfer_dock.update_metrics(
+            "timing/adv",
+            value=[round(end_adv_time, 4), round(start_adv_time, 4)],
+            cumulate=True
         )
-        ray.get(
-            self.transfer_dock.update_metrics.remote(
-                "end_time/end_adv_time",
-                value=[round(end_adv_time, 4)],
-                cumulate=True
-            )
+        self.transfer_dock.update_metrics(
+            "end_time/end_adv_time",
+            value=[round(end_adv_time, 4)],
+            cumulate=True
         )
 
     def apply_kl_penalty(self, blocking=False, guarantee_order=False):
@@ -274,19 +288,29 @@ class RayPPOTrainer(RayBaseTrainer):
         if blocking:
             ray.get(apply_kl_penalty_ref)
         end_kl_time = time.time()
-        ray.get(
-            self.transfer_dock.update_metrics.remote(
-                "timing/kl",
-                value=[round(end_kl_time, 4), round(start_kl_time, 4)],
-                cumulate=True
-            )
+        # ray.get(
+        #     self.transfer_dock.update_metrics.remote(
+        #         "timing/kl",
+        #         value=[round(end_kl_time, 4), round(start_kl_time, 4)],
+        #         cumulate=True
+        #     )
+        # )
+        # ray.get(
+        #     self.transfer_dock.update_metrics.remote(
+        #         "end_time/end_kl_time",
+        #         value=[round(end_kl_time, 4)],
+        #         cumulate=True
+        #     )
+        # )
+        self.transfer_dock.update_metrics(
+            "timing/adv",
+            value=[round(end_adv_time, 4), round(start_adv_time, 4)],
+            cumulate=True
         )
-        ray.get(
-            self.transfer_dock.update_metrics.remote(
-                "end_time/end_kl_time",
-                value=[round(end_kl_time, 4)],
-                cumulate=True
-            )
+        self.transfer_dock.update_metrics(
+            "end_time/end_adv_time",
+            value=[round(end_adv_time, 4)],
+            cumulate=True
         )
 
     def save_checkpoint(self, iteration: int):
