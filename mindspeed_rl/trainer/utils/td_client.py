@@ -1,4 +1,5 @@
 # td_client.py
+import logging
 import zmq
 import pickle
 import ray
@@ -311,7 +312,7 @@ class TensorDockClient:
         Steps:
         1. Disallow explicit indexes (must be None for sampling).
         2. Ask the manager to allocate shard(s) and their indexes.
-        3. For each shard endpoint, send a GET request over ZMQ.
+        3. For each shard endpoint, send a GET request over ZMQ with timeout.
         4. Collect raw lists of 1D Tensors from all shards.
         5. Optionally pad via pad_data_dict and return with global indexes.
 
@@ -335,7 +336,7 @@ class TensorDockClient:
         shard_map: Dict[str, List[int]] = []
 
         if indexes is not None:
-            shard_map =  ray.get(self.manager.get_targets_for_put.remote(topic,indexes))
+            shard_map =  ray.get(self.manager.allocate_shard_for_indexes.remote(topic,indexes))
         else:
             # 2. Allocate shards and indexes
             shard_map = ray.get(
@@ -352,7 +353,7 @@ class TensorDockClient:
         if not shard_map:
             return None, None
 
-        # 3. Send GET to each shard and collect results
+        # 3. Send GET to each shard and collect results with timeout
         partial_batches: Dict[str, List[Tensor]] = {col: [] for col in experience_columns}
         all_indexes: List[int] = []
 
@@ -384,14 +385,14 @@ class TensorDockClient:
         data_batch: Dict[str, Union[Tensor, List[Tensor]]] = partial_batches
         if do_pad:
             pass
-            #TODO unsupport now
-            #should return 2D-tensors for padded data
-            #data_batch = pad_data_dict(
+            # TODO unsupport now
+            # should return 2D-tensors for padded data
+            # data_batch = pad_data_dict(
             #    experience_batch=partial_batches,
             #    pad_id=pad_id,
             #    multiple=multiple,
             #    special_pad=special_pad
-            #)
+            # )
         end_time = time.perf_counter()
         elapsed = end_time - start_time
         # print(f"[TDP] get_experience finished, time taken: {elapsed:.3f} seconds, Columns: {experience_columns}")
@@ -427,7 +428,9 @@ class TensorDockClient:
         if topic is None:
             topic = DEFAULT_TOPIC
         return ray.get(self.manager.get_metrics.remote(topic))
- 
+
+    def prefetch_request_index(self, experience_num,topic=DEFAULT_TOPIC):
+        return ray.get(self.manager.prefetch_request_index.remote(experience_num,topic))
 
     def update_metrics(self, key: str = "", value=None, cumulate: bool = False, topic: str = DEFAULT_TOPIC):
         """Update metrics for a topic."""

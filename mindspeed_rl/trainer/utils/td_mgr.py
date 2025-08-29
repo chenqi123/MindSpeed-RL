@@ -7,10 +7,11 @@ from torch import Tensor
 from typing import List, Dict, Optional
 from dataclasses import dataclass, field
 
-from .loggers import Loggers
-from .metrics import Metric
-from .td_data import TensorDockShard
-from .td_utils import get_seqlen_balanced_partitions
+from mindspeed_rl.trainer.utils.td_client import DEFAULT_TOPIC
+from mindspeed_rl.utils.loggers import Loggers
+from mindspeed_rl.utils.metrics import Metric
+from mindspeed_rl.trainer.utils.td_data import TensorDockShard
+from mindspeed_rl.trainer.utils.td_utils import get_seqlen_balanced_partitions
 
 
 @dataclass()
@@ -51,6 +52,7 @@ class TopicMeta:
             for i in range(self.nums_td_data)
         ]
 
+        self.timeout = 5.0
         self.shard_sample_offsets = []
         running = 0
         for i in range(self.nums_td_data):
@@ -60,6 +62,9 @@ class TopicMeta:
         self.experience_data_status = {
             col: torch.zeros(self.max_len, dtype=torch.int32) for col in self.experience_columns
         }
+        self.consumer_columns = {}
+        self.prefetch_request_index_lock = threading.Lock()
+        self.cur_index = 0
         self.consumer_columns = {}
 
         self.experience_consumer_status = {
@@ -149,6 +154,31 @@ class TensorDockManager:
     def get_columns(self,topic,consumer) -> List[str]:
         return self.topics[topic].consumer_columns[consumer]
 
+    def prefetch_request_index(self, experience_num,topic=DEFAULT_TOPIC):
+        """
+
+        Args:
+            experience_num: experience sample nums.
+
+        Returns: request index list.
+
+        """
+        if self.topics[topic].cur_index >= self.topics[topic].max_len:
+            return None
+        with self.topics[topic].prefetch_request_index_lock:
+            request_index = list(range(self.topics[topic].cur_index, min(self.topics[topic].cur_index + experience_num, self.topics[topic].max_len)))
+            self.topics[topic].cur_index += experience_num
+        return request_index
+
+    def register_consumer_columns_mapping(self, columns_dict: Dict[str, List[str]], topic) -> List[str]:
+        current_columns = self.topics[topic].consumer_columns
+        overridden_keys = [key for key in columns_dict if key in current_columns]
+        current_columns.update(columns_dict)
+        return overridden_keys
+
+    def get_columns(self,topic,consumer) -> List[str]:
+        return self.topics[topic].consumer_columns[consumer]
+
     def set_seq_len_list(self, topic, index, prompt_lengths, response_lengths):
 
         # 假设 seq_len_list 还不存在，初始化它
@@ -168,6 +198,7 @@ class TensorDockManager:
         n_samples_per_prompt: int,
         experience_columns: List[str],
         experience_consumers: List[str],
+        timeout = 5.0,
         metrics=None,
     ) -> None:
         """
@@ -292,6 +323,46 @@ class TensorDockManager:
         # Remove shards with no assigned indexes
         return {ep: idxs for ep, idxs in endpoint_map.items() if idxs}
 
+    def allocate_shard_for_indexes(self, consumer, indexes: List[int],topic=DEFAULT_TOPIC) -> Dict[str, List[int]]:
+        self.topics[topic].experience_consumer_status[consumer][indexes] = 1
+        experience_columns = self.get_columns(topic,consumer)
+        if len(indexes) == 0:
+            return [[] for _ in range(len(experience_columns))]
+
+        if max(indexes) >= self.topics[topic].max_len:
+            raise ValueError(
+                f"Get experience index {max(indexes)} exceeds the Transfer Dock range {self.topics[topic].max_len}."
+            )
+
+        start_time = time.time()
+        ready_indexes = []
+        while True:
+            current_ready = []
+            for idx in indexes:
+                all_ready = True
+                for col in experience_columns:
+                    if self.topics[topic].experience_data_status[col][idx] != 1:
+                        all_ready = False
+                        break
+                if all_ready:
+                    current_ready.append(idx)
+
+            new_ready = [idx for idx in current_ready if idx not in ready_indexes]
+            if new_ready:
+                ready_indexes.extend(new_ready)
+
+            if len(ready_indexes) == len(indexes):
+                break
+
+            elapsed_time = time.time() - start_time
+            if elapsed_time > self.topics[topic].timeout:
+                logger.info(f"TIMEOUT: data_ready has slept {elapsed_time} seconds, some indexes may not be ready")
+                break
+
+            time.sleep(0.1)
+
+        return self.get_targets_for_put(topic, ready_indexes)
+
     def allocate_shard_and_indexes(
         self,
         topic: str,
@@ -333,7 +404,6 @@ class TensorDockManager:
                 f"to be divisible by n_samples_per_prompt ({meta.n_samples_per_prompt})."
             )
 
-        # 2. Sample ready indexes
         # 2. Sample ready indexes
         try:
             self.logger.debug(
