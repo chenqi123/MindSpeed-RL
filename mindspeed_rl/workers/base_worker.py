@@ -672,7 +672,7 @@ class BaseWorker(BaseRayWorker, ABC):
                                                                                                     use_vllm) == 0:
             output = {key: value.cpu() if not isinstance(value, List) else value for key, value in output.items()}
             output = padding_dict_to_tensor_dict(output)
-            if self.td.topics["sampling"] and is_generate:
+            if self.sampling_transfer_dock and is_generate:
                 if sync:
                     self.td.put_experience(data_dict=output, indexes=index, topic="sampling")
                 else:
