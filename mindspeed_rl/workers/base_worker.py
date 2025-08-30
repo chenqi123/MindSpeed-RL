@@ -174,7 +174,7 @@ class BaseWorker(BaseRayWorker, ABC):
         if rank_flg:
             if self.td.topics["sampling"] and is_generate:
                 status = torch.tensor(
-                    int(not self.td.all_consumed(experience_consumer_stage,topic="sampling")),
+                    int(not self.td.all_consumed(experience_consumer_stage, topic="sampling")),
                     device=current_device)
             else:
                 status = torch.tensor(int(not self.td.all_consumed(experience_consumer_stage)),
@@ -452,7 +452,7 @@ class BaseWorker(BaseRayWorker, ABC):
             client = self.zmq_client if self.zmq_client is not None else None
 
         if is_multimodal():
-            mm_columns = self.td.get_columns(experience_consumer_stage,topic="multimodal")
+            mm_columns = self.td.get_columns(experience_consumer_stage, topic="multimodal")
         else:
             mm_columns = []
 
@@ -468,18 +468,18 @@ class BaseWorker(BaseRayWorker, ABC):
                 dp_world_size = self.parallel_state.get_data_parallel_world_size()
                 batch_data, index = self.td.get_experience(experience_consumer_stage, experience_columns,
                                                                      experience_count, dp_world_size, indexes=indexes,
-                                                                     get_n_samples=get_n_samples,topic=topic)  # cpu数据
+                                                                     get_n_samples=get_n_samples, topic=topic)  # cpu数据
             else:
                 batch_data, index = ray.get(
                     self.td.get_experience(experience_consumer_stage, experience_columns,
                                              experience_count, indexes=indexes,
                                              get_n_samples=get_n_samples,
-                                             use_batch_seqlen_balance=self.rl_config.use_dp_batch_balance,topic=topic))  # cpu数据
+                                             use_batch_seqlen_balance=self.rl_config.use_dp_batch_balance, topic=topic))  # cpu数据
             batch_data = remove_padding_tensor_dict_to_dict(batch_data)
             if not index:  # 判断是否取出数据，未取出数据为-1
                 index = [-1] * experience_count
             elif is_multimodal():
-                batch_mm_data = self.td.get_experience(index, get_n_samples,topic="multimodal")
+                batch_mm_data = self.td.get_experience(index, get_n_samples, topic="multimodal")
 
             if not index:
                 index = [-1] * experience_count
@@ -571,7 +571,7 @@ class BaseWorker(BaseRayWorker, ABC):
 
         pad_id = self.tokenizer.pad if self.tokenizer.pad else self.tokenizer.eod
         if is_multimodal():
-            mm_columns = self.td.get_columns(experience_consumer_stage,topic="multimodal")
+            mm_columns = self.td.get_columns(experience_consumer_stage, topic="multimodal")
         else:
             mm_columns = []
 
@@ -599,18 +599,18 @@ class BaseWorker(BaseRayWorker, ABC):
                 dp_world_size = self.parallel_state.get_data_parallel_world_size()
                 batch_data, index =self.td.get_experience(experience_consumer_stage, experience_columns,
                                                                      experience_count, dp_world_size, indexes=indexes,
-                                                                     get_n_samples=get_n_samples,topic=topic)  # cpu数据
+                                                                     get_n_samples=get_n_samples, topic=topic)  # cpu数据
             else:
                 batch_data, index = ray.get(
                     self.td.get_experience(experience_consumer_stage, experience_columns,
                                              experience_count, indexes=indexes,
                                              get_n_samples=get_n_samples,
-                                             use_batch_seqlen_balance=self.rl_config.use_dp_batch_balance,topic=topic))  # cpu数据
+                                             use_batch_seqlen_balance=self.rl_config.use_dp_batch_balance, topic=topic))  # cpu数据
             batch_data = remove_padding_tensor_dict_to_dict(batch_data)
             if not index:  # 判断是否取出数据，未取出数据为-1
                 index = [-1] * experience_count
             elif is_multimodal():
-                batch_mm_data = self.td.get_experience(mm_columns, index, get_n_samples,topic="multimodal")
+                batch_mm_data = self.td.get_experience(mm_columns, index, get_n_samples, topic="multimodal")
 
             index = torch.tensor(index + ([-1] * (experience_count - len(index)))).cuda()
         else:
@@ -670,7 +670,7 @@ class BaseWorker(BaseRayWorker, ABC):
             output = padding_dict_to_tensor_dict(output)
             if self.td.topics["sampling"] and is_generate:
                 if sync:
-                    self.td.put_experience(data_dict=output, indexes=index,topic="sampling")
+                    self.td.put_experience(data_dict=output, indexes=index, topic="sampling")
                 else:
                     # TODO: async put_experience
                     self.sampling_transfer_dock.put_experience.remote(data_dict=output, indexes=index)
@@ -696,7 +696,7 @@ class BaseWorker(BaseRayWorker, ABC):
         if is_pipeline_last_stage(self.parallel_state, use_vllm) and get_tensor_model_parallel_rank(self.parallel_state,
                                                                                                     use_vllm) == 0:
             output = {key: value.cpu() if not isinstance(value, List) else value for key, value in output.items()}
-            self.td.put_experience(batch=output, indexes=index,topic="multimodal")
+            self.td.put_experience(batch=output, indexes=index, topic="multimodal")
 
 
     def get_dp_range_indexes(self, experience_count, use_vllm=False, assign_batch_size=None):
