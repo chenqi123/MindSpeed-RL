@@ -292,7 +292,10 @@ class TensorDockClient:
         # NOTE: this removes schemas entirely; add_topic must be called again afterwards.
         ray.get(self.manager.reset_all.remote())
         self.logger.info("TD_Client: Fully reset TensorDock to post-__init__ state (ALL topics dropped).")
-    
+
+    def get_columns(self,consumer, topic: str = DEFAULT_TOPIC) -> List[str]:
+        return ray.get(self.manager.get_columns.remote(topic, consumer))
+
     def get_metrics(self, topic: str = DEFAULT_TOPIC):
         """Fetch metrics object for a topic."""
         if topic is None:
