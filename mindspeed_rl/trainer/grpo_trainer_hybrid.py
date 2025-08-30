@@ -8,7 +8,9 @@ import torch
 from codetiming import Timer
 from torch.utils.data import DataLoader
 
+from mindspeed_rl.trainer.utils.td_mgr import TensorDockManager
 from mindspeed_rl.trainer.utils.transfer_dock import put_prompts_experience
+from mindspeed_rl.trainer.utils.td_client import get_tensordock_client
 from mindspeed_rl.utils.tokenizer import BaseTokenizer
 from mindspeed_rl.workers.rule_reward import RuleReward
 from mindspeed_rl.trainer.base import RayBaseTrainer
@@ -107,30 +109,37 @@ class RayGRPOTrainer(RayBaseTrainer):
         self.set_actor_log_prob_skip_flag()
 
     def transfer_dock_init(self):
-        self.transfer_dock = GRPOTransferDock.remote(
-            prompts_num=self.td_max_len,  # max sample num
-            n_samples_per_prompt=self.n_samples_per_prompt,
-            metrics=self.metrics,
-            max_age=self.partial_rollout_max_split,
-            GBS_train=self.global_batch_size,  # GBS_train
-            addition_columns=self.dataset_additional_keys
-        )
+        self.td_mgr = TensorDockManager.remote()
+        ray.get(self.td_mgr.init_ready.remote())
+        self.td = get_tensordock_client()
+        # use default topic
+        self.td.add_topic(self.td_max_len, self.n_samples_per_prompt,
+                          max_age=self.partial_rollout_max_split,
+                          GBS_train=self.global_batch_size,
+                          metrics=self.metrics,
+                          addition_columns=self.addition_columns,
+                          addition_consumers=self.addition_consumers,
+                          )
         if is_multimodal():
-            self.mm_transfer_dock = MMGRPOTransferDock.remote(
-                self.global_batch_size, 
-                self.n_samples_per_prompt,
-                self.reuse_image_embeds
-            )
+            # TODO:self.reuse_image_embeds,
+            # topic: multimodal
+            self.td.add_topic(self.td_max_len, self.n_samples_per_prompt,
+                              max_age=self.partial_rollout_max_split,
+                              GBS_train=self.global_batch_size,
+                              metrics=self.metrics,
+                              addition_columns=self.addition_columns,
+                              addition_consumers=self.addition_consumers,
+                              topic="multimodal")
 
-        self.actor_worker.sync_init_transfer_dock(self.transfer_dock, self.mm_transfer_dock)
-        self.ref_worker.sync_init_transfer_dock(self.transfer_dock, self.mm_transfer_dock)
+        self.actor_worker.sync_init_transfer_dock()
+        self.ref_worker.sync_init_transfer_dock()
         if self.colocate_actor_and_vit:
-            self.vit_worker.sync_init_transfer_dock(self.transfer_dock, self.mm_transfer_dock)
+            self.vit_worker.sync_init_transfer_dock()
         for reward in self.reward_list:
             if hasattr(reward, 'sync_init_transfer_dock'):
-                reward.sync_init_transfer_dock(self.transfer_dock, self.mm_transfer_dock)
+                reward.sync_init_transfer_dock()
             else:
-                reward.init_transfer_dock.remote(self.transfer_dock, self.mm_transfer_dock)
+                reward.init_transfer_dock.remote()
 
     def set_actor_log_prob_skip_flag(self):
         global_batch_size = self.actor_worker.megatron_config.global_batch_size
@@ -145,7 +154,7 @@ class RayGRPOTrainer(RayBaseTrainer):
         The utils loop of GRPO
         """
         logger = Loggers('grpo_trainer_hybrid')
-        metrics = Metric()
+        metrics = self.td.get_metrics()
 
         iteration = self.actor_worker.get_iteration()
 
@@ -174,8 +183,8 @@ class RayGRPOTrainer(RayBaseTrainer):
                     batch_dict, indexes = put_prompts_experience(batch, self.n_samples_per_prompt, self.dataset_additional_keys)
                     ray.get(self.transfer_dock.put_experience.remote(data_dict=batch_dict, indexes=indexes, is_prompt=True))
                 if is_multimodal():
-                    ray.get(self.mm_transfer_dock.clear.remote())
-                    ray.get(self.mm_transfer_dock.put_experience.remote(batch, indexes=[i for i in range(len(batch['prompts']) * self.n_samples_per_prompt)]))
+                    self.td.clear_topic()
+                    self.td.clear_topic("multimodal")
 
                 if self.reuse_image_embeds:
                     if self.colocate_actor_and_vit:
@@ -220,7 +229,7 @@ class RayGRPOTrainer(RayBaseTrainer):
                                                               self.tokenizer,
                                                               self.global_batch_size * self.n_samples_per_prompt,
                                                               self.guarantee_order)
-                metrics_result = ray.get(self.transfer_dock.get_metrics.remote())
+                metrics_result = self.td.get_metrics()
 
             metrics_result = metrics_post_processing(metrics_result)
             metrics_result = metrics_sort(metrics_result, all_timer.last)
@@ -268,19 +277,15 @@ class RayGRPOTrainer(RayBaseTrainer):
         if blocking:
             ray.get(compute_advantage_ref)
         end_adv_time = time.time()
-        ray.get(
-            self.transfer_dock.update_metrics.remote(
-                "timing/adv",
-                value=[round(end_adv_time, 4), round(start_adv_time, 4)],
-                cumulate=True
-            )
+        self.td.update_metrics(
+            "timing/adv",
+            value=[round(end_adv_time, 4), round(start_adv_time, 4)],
+            cumulate=True
         )
-        ray.get(
-            self.transfer_dock.update_metrics.remote(
-                "end_time/end_adv_time",
-                value=[round(end_adv_time, 4)],
-                cumulate=True
-            )
+        self.td.update_metrics(
+            "end_time/end_adv_time",
+            value=[round(end_adv_time, 4)],
+            cumulate=True
         )
 
     def save_checkpoint(self, iteration: int):
