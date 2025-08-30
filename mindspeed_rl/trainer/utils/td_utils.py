@@ -1,8 +1,10 @@
+import copy
 import struct
 import heapq
 from typing import Dict, List, Optional, Tuple, Union
 
 import numpy as np
+from mindspeed_rl.utils.pad_process import padding_dict_to_tensor_dict
 import torch
 from torch.nn.utils.rnn import pad_sequence
 import torch.nn.functional as F
@@ -464,3 +466,48 @@ def heapq_partition(seqlen_list: List[int], k_partitions: int, equal_size: bool)
             if len(partition) * k_partitions != len(seqlen_list):
                 raise ValueError(f"Partition {i} has {len(partition)} items, expected {len(seqlen_list) // k_partitions}")
     return partitions
+
+def prepare_prompts_experience(
+        batch: Dict[str, torch.Tensor], n_samples_per_prompt, dataset_additional_keys: List[str] = None, indexes=None, add_another_batch=False,
+):
+    """Prepare prompts experiences to put into TD.
+
+    Args:
+        batch: Batch datas from original dataloader.
+        n_samples_per_prompt: n_samples_per_prompt
+        dataset_additional_keys: The additional experience types from the dataset.
+        indexes: Batch datas indexes.
+    Returns: TensorDict
+
+    """
+
+    prompts = batch["prompts"]
+    prompt_length = []
+    for prompt in prompts:
+        for _ in range(n_samples_per_prompt):
+            prompt_length.append(torch.tensor([len(prompt)]))
+
+    prompts_data = prompts
+    prompts = []
+    for prompt in prompts_data:
+        for _ in range(n_samples_per_prompt):
+            prompts.append(copy.deepcopy(prompt))
+
+    add_vals = {}
+    for add_keys in dataset_additional_keys:
+        if add_keys in batch.keys():
+            values = []
+            for value in batch[add_keys]:
+                for _ in range(n_samples_per_prompt):
+                    values.append(value)
+            add_vals[add_keys] = values
+    prompt_nums = len(prompt_length)
+    if add_another_batch:
+        indexes = [prompt_nums + i for i in range(prompt_nums)]
+    elif indexes is None:
+        indexes = [i for i in range(len(prompt_length))]
+
+    data_dict = dict(
+        {"prompt_length": prompt_length, "prompts": prompts}, **add_vals
+    )
+    return padding_dict_to_tensor_dict(data_dict), indexes
