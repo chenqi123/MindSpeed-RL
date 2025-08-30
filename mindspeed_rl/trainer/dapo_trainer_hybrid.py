@@ -161,7 +161,7 @@ class RayDAPOTrainer(RayBaseTrainer):
 
     def put_experience_data(self, batch, data_num, add_another_batch):
         if self.should_filter:
-            self.td.clear(consumer='dynamic_sampling',topic="sampling")
+            self.td.clear_topic(consumer='dynamic_sampling',topic="sampling")
             index_list = self.td.prefetch_request_index(data_num, topic="sampling")
             if index_list:
                 # put_prompts_experience要特别适配
@@ -288,7 +288,7 @@ class RayDAPOTrainer(RayBaseTrainer):
             if iteration % self.save_interval == 0 or iteration == self.train_iters:
                 self.save_checkpoint(iteration)
 
-            self.td.clear()
+            self.td.clear_topic()
             if self.should_filter:
                 logger.info(f"dapo fit clear")
                 # 刷新current train prompt num, 和filter_groups_train_batch_size比较
