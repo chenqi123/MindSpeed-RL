@@ -154,6 +154,7 @@ class RayGRPOTrainer(RayBaseTrainer):
         The utils loop of GRPO
         """
         logger = Loggers('grpo_trainer_hybrid')
+        metrics = Metric()
         metrics = self.td.get_metrics()
 
         iteration = self.actor_worker.get_iteration()
@@ -164,9 +165,10 @@ class RayGRPOTrainer(RayBaseTrainer):
             logger.info('async start grpo training at iteration: {}/{} ...'.format(iteration, self.train_iters))
         if self.enable_partial_rollout:
             first_batch = next(data_iters)
-            batch, indexes = put_prompts_experience(first_batch, self.n_samples_per_prompt,
-                                                    self.dataset_additional_keys)
-            ray.get(self.transfer_dock.put_experience.remote(data_dict=batch, indexes=indexes, is_prompt=True))
+            batch, indexes = self.td.put_prompts_experience(first_batch, self.n_samples_per_prompt,
+                                                            self.dataset_additional_keys,
+                                                            add_another_batch=True)
+            self.td.put_experience(data_dict=batch, indexes=indexes, is_prompt=True)
             logger.info(f'training start, put first batch')
 
         while iteration < self.train_iters:
@@ -175,16 +177,17 @@ class RayGRPOTrainer(RayBaseTrainer):
                 batch = next(data_iters)
                 if self.enable_partial_rollout:
                     if not last_iter:  # and batch is not None: # None?
-                        batch, indexes = put_prompts_experience(batch, self.n_samples_per_prompt,
+                        batch, indexes = self.td.put_prompts_experience(batch, self.n_samples_per_prompt,
                                                                 self.dataset_additional_keys,
                                                                 add_another_batch=True)
                         ray.get(self.transfer_dock.put_experience.remote(data_dict=batch, indexes=indexes, is_prompt=True))
                 else:
-                    batch_dict, indexes = put_prompts_experience(batch, self.n_samples_per_prompt, self.dataset_additional_keys)
-                    ray.get(self.transfer_dock.put_experience.remote(data_dict=batch_dict, indexes=indexes, is_prompt=True))
+                    batch, indexes = self.td.put_prompts_experience(batch, self.n_samples_per_prompt,
+                                                                    self.dataset_additional_keys)
+                    self.td.put_experience(data_dict=batch, indexes=indexes, is_prompt=True)
                 if is_multimodal():
                     self.td.clear_topic()
-                    self.td.clear_topic("multimodal")
+                    self.td.clear_topic(topic="multimodal")
 
                 if self.reuse_image_embeds:
                     if self.colocate_actor_and_vit:
@@ -247,7 +250,7 @@ class RayGRPOTrainer(RayBaseTrainer):
             metrics.update("vllm_tps", vllm_tps)
             iteration += 1
             logger.info(metrics.metric, iteration, self.train_iters)
-            ray.get(self.transfer_dock.clear.remote())
+            self.td.clear_topic()
             if self.tensorboard is not None:
                 for k, v in metrics.metric.items():
                     self.tensorboard.add_scalar(f"train/{k}", v, iteration)
