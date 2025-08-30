@@ -34,7 +34,6 @@ class TopicMeta:
     experience_data_status: Dict[str, Tensor] = field(init=False)
     experience_consumer_status: Dict[str, Tensor] = field(init=False)
     consumer_sampling_lock: Dict[str, threading.Lock] = field(init=False)
-    reward_tag_mask: Tensor = field(init=False)
 
     def __post_init__(self):
         self.max_len = self.prompts_num * self.n_samples_per_prompt
@@ -73,7 +72,6 @@ class TopicMeta:
         self.consumer_sampling_lock = {
             key: threading.Lock() for key in self.experience_consumers
         }
-        self.reward_tag_mask = torch.zeros(self.max_len, dtype=torch.int32)
 
 @ray.remote(max_concurrency=100, num_cpus=10, name="TensorDockManager")
 class TensorDockManager:
@@ -92,10 +90,6 @@ class TensorDockManager:
 
         self.data_actors = []        # Ray actor handles for TD_DATA shards
         self.data_endpoints = []     # ZMQ endpoints (addresses) for each shard
-
-        self.check_event = threading.Event()  # 用于通知检查结果
-        self.check_result = None  # 用于存储检查结果
-        self.running = True  # 控制后台检查线程的运行状
 
         self.batch_seqlen_balance_mapper = {
             "ref_log_prob": ["prompt_length", "response_length"],
@@ -141,7 +135,6 @@ class TensorDockManager:
         self._timings: Dict[str, float] = {
             "put": 0.0,
             "get": 0.0,
-            "put_prompt": 0.0,
             "dispatch": 0.0,
         }
 
@@ -262,8 +255,6 @@ class TensorDockManager:
         meta.experience_consumer_status = {
             cons: torch.zeros(meta.max_len, dtype=torch.int32) for cons in meta.experience_consumers
         }
-        # Reset reward tag mask.
-        meta.reward_tag_mask = torch.zeros(meta.max_len, dtype=torch.int32)
 
         if meta.metrics is not None:
             meta.metrics.reset()
@@ -356,7 +347,7 @@ class TensorDockManager:
 
             elapsed_time = time.time() - start_time
             if elapsed_time > self.topics[topic].timeout:
-                logger.info(f"TIMEOUT: data_ready has slept {elapsed_time} seconds, some indexes may not be ready")
+                self.logger.info(f"TIMEOUT: data_ready has slept {elapsed_time} seconds, some indexes may not be ready")
                 break
 
             time.sleep(0.1)
@@ -370,7 +361,6 @@ class TensorDockManager:
         experience_columns: List[str],
         experience_count: int,
         get_n_samples: bool,
-        reward_tags: str = None
     ) -> Optional[Dict[str, List[int]]]:
         """
         Allocate a set of global indexes for a consumer and group them by shard endpoint.
@@ -405,26 +395,19 @@ class TensorDockManager:
             )
 
         # 2. Sample ready indexes
-        try:
-            self.logger.debug(
-                f"consumer:{consumer},experience_count:{experience_count},experience_columns:{experience_columns},reward_tag:{reward_tags} ")
-            if get_n_samples:
-                chosen = self._sample_ready_index_n_samples(
-                    consumer,
-                    experience_count,
-                    experience_columns,
-                    reward_tags=reward_tags
-                )
-            else:
-                chosen = self._sample_ready_index(
-                    consumer,
-                    experience_count,
-                    experience_columns,
-                    reward_tags=reward_tags
-                )
-        except Exception as e:
-            self.logger.error(f"Error during sampling: {str(e)}", exc_info=True)
-            chosen = None
+        if get_n_samples:
+            chosen = self._sample_ready_index_n_samples(
+                consumer,
+                experience_count,
+                experience_columns,
+            )
+        else:
+            chosen = self._sample_ready_index(
+                consumer,
+                experience_count,
+                experience_columns,
+            )
+
 
         if not chosen:
             # No data available
@@ -449,22 +432,10 @@ class TensorDockManager:
             consumer: str,
             experience_count: int,
             experience_columns: List[str],
-            use_batch_seqlen_balance: bool = False,
             target_seq_len: int = None,
-            reward_tags: str=None,
+            use_batch_seqlen_balance: bool = False,
     ) -> Optional[List[int]]:
-        # reward_tags is 'reward': mask is 1
-        # reward_tags is 'neural_checker': mask is 2
-        # TODO check data_status需要锁吗？
         meta = self.topics[topic]
-
-        if isinstance(reward_tags, str):
-            if reward_tags == 'reward':
-                reward_tags = 1
-            elif reward_tags == 'neural_checker':
-                reward_tags = 2
-            else:
-                raise ValueError(f"Unknown reward_tags '{reward_tags}'")
 
         with meta.consumer_sampling_lock[consumer]:
             not_consumed_indexes = meta.experience_consumer_status[consumer] == 0
@@ -474,17 +445,10 @@ class TensorDockManager:
                 ), dim=0,
             )
 
-            if reward_tags is not None:
-                tag_mask = (meta.reward_tag_mask == reward_tags)
-                data_ready_indexes &= tag_mask
-
             usable_indexes = (not_consumed_indexes & data_ready_indexes).nonzero(as_tuple=True)[0]
 
             if len(usable_indexes) < experience_count:
-                if reward_tags is None:
-                    return None
-                else:
-                    experience_count = len(usable_indexes)
+                return None
 
             if consumer in self.batch_seqlen_balance_mapper and use_batch_seqlen_balance and len(
                     usable_indexes) % experience_count == 0:
@@ -498,14 +462,6 @@ class TensorDockManager:
                     topic,experience_columns, usable_indexes, experience_count, target_seq_len
                 )
 
-            # if experience_count > 0:
-            #     sampled_indexes = self.random_sampler(
-            #         usable_indexes, experience_count
-            #     )
-            #     meta.experience_consumer_status[consumer][sampled_indexes] = 1
-            # else:
-            #     sampled_indexes = None
-
         return sampled_indexes
     
     def _sample_ready_index_n_samples(
@@ -516,18 +472,9 @@ class TensorDockManager:
             experience_columns: List[str],
             target_seq_len: int = None,
             use_batch_seqlen_balance: bool = False,
-            reward_tags: str=None,
     ) -> Optional[List[int]]:
-        # reward_tags is 'reward': mask is 1
-        # reward_tags is 'neural_checker': mask is 2
+
         meta = self.topics[topic]
-        if isinstance(reward_tags, str):
-            if reward_tags == 'reward':
-                reward_tags = 1
-            elif reward_tags == 'neural_checker':
-                reward_tags = 2
-            else:
-                raise ValueError(f"Unknown reward_tags '{reward_tags}'")
 
         experience_count_n_samples = experience_count // meta.n_samples_per_prompt
         with meta.consumer_sampling_lock[consumer]:
@@ -552,28 +499,10 @@ class TensorDockManager:
                 torch.stack([experience_data_status_n_samples[col] == 1 for col in experience_columns]),
                 dim=0
             )
-    
-                
-            if reward_tags is not None:
-                mask_mat = meta.reward_tag_mask.reshape(meta.prompts_num, meta.n_samples_per_prompt)
-                prompt_tags = mask_mat[:, 0]
-                data_ready_indexes &= (prompt_tags == reward_tags)
  
             usable_indexes = (not_consumed_indexes & data_ready_indexes).nonzero(as_tuple=True)[0]
             if len(usable_indexes) < experience_count_n_samples:
-                if reward_tags is None:
-                    return None
-                else:
-                    ####### important notice, if we have reward models and reward tags, for each tag, the sample number is smaller than experience_count ######
-                    experience_count_n_samples = len(usable_indexes)
-
-            # if experience_count_n_samples > 0:
-            #     sampled_indexes_n_sample = self.random_sampler(
-            #         usable_indexes,
-            #         experience_count_n_samples,
-            #     )
-            # else:
-            #     sampled_indexes_n_sample = []
+                return None
 
             if consumer in self.batch_seqlen_balance_mapper and use_batch_seqlen_balance and len(
                     usable_indexes) % experience_count_n_samples == 0:
@@ -605,13 +534,6 @@ class TensorDockManager:
                 return None
             meta.experience_consumer_status[consumer][sampled_indexes] = 1
             
-        return sampled_indexes
-
-    def random_sampler(self, usable_indexes, experience_count):
-        weights = torch.ones(len(usable_indexes))
-        sampled_indexes_idx = torch.multinomial(weights, experience_count, replacement=False).tolist()
-        sampled_indexes = [int(usable_indexes[i]) for i in sampled_indexes_idx]
-
         return sampled_indexes
 
     def batch_seqlen_balance_sampler(
@@ -664,10 +586,6 @@ class TensorDockManager:
 
         return sampled_indexes
 
-
-
-
-
     def all_consumed(self, topic: str, consumer: str) -> bool:
         """
         Check if the given consumer has consumed all data in the Transfer Dock.
@@ -680,92 +598,6 @@ class TensorDockManager:
             raise ValueError(f"Consumer '{consumer}' not recognized.")
         # Sum of consumer status for all indices equals total length indicates all consumed
         return int(meta.experience_consumer_status[consumer].sum().item()) == meta.max_len
-
-    def start_background_check(self, topic: str, column: str, timeout: Optional[float]):
-        """
-        启动一个后台线程，定期检查 all_updated 条件。
-        """
-
-        def check_loop():
-            start_time = time.time()
-            while self.running:
-                if timeout is not None and (time.time() - start_time) > timeout:
-                    self.check_result = False
-                    self.check_event.set()
-                    return
-
-                # 检查条件
-                if self.all_updated_check(topic, column):
-                    self.check_result = True
-                    self.check_event.set()
-                    return
-
-                # 短暂停顿，避免高 CPU 使用
-                time.sleep(0.1)
-
-        check_thread = threading.Thread(target=check_loop)
-        check_thread.start()
-
-    def all_updated_check(self, topic: str, column: str) -> bool:
-        """
-        检查 all_updated 条件（独立的方法，便于测试和复用）。
-        """
-        if topic not in self.topics:
-            raise ValueError(f"Unknown topic '{topic}'")
-        meta = self.topics[topic]
-        if column not in meta.experience_columns:
-            raise ValueError(f"Column '{column}' not recognized.")
-        return int(meta.experience_data_status[column].sum().item()) == meta.max_len
-
-    def all_updated_blocked(self, topic: str, column: str, timeout: Optional[float] = None) -> bool:
-        """
-        Check if all data in the specified column has been updated (filled).
-        This method blocks until the condition is met or the timeout is reached.
-
-        Args:
-            topic (str): The topic to check.
-            column (str): The column to check.
-            timeout (float, optional): Maximum time to wait in seconds.
-                                      If None, wait indefinitely. Default: None.
-
-        Returns:
-            bool: True if all entries in the column are updated before timeout.
-                  False if timeout is reached before condition is met.
-
-        Raises:
-            ValueError: If topic or column is invalid.
-        """
-        if topic not in self.topics:
-            raise ValueError(f"Unknown topic '{topic}'")
-        meta = self.topics[topic]
-        if column not in meta.experience_columns:
-            raise ValueError(f"Column '{column}' not recognized.")
-
-        # 清除之前的检查结果
-        self.check_event.clear()
-        self.check_result = None
-
-        # 启动后台检查线程
-        self.start_background_check(topic, column, timeout)
-
-        try:
-            # 阻塞等待检查结果
-            self.check_event.wait(timeout=timeout)
-            return self.check_result if self.check_result is not None else False
-        except KeyboardInterrupt:
-            # 处理用户中断
-            self.running = False
-            return False
-        finally:
-            # 确保后台线程停止
-            self.running = False
-
-    # def stop_background_check(self):
-    #     """
-    #     停止后台检查线程。
-    #     """
-    #     self.running = False
-    #     self.check_event.set()  # 唤醒可能阻塞的线程
 
     def all_updated(self, topic: str, column: str) -> bool:
         """
@@ -846,18 +678,6 @@ class TensorDockManager:
                 # Set status to 1 for all given indexes in this column
                 meta.experience_data_status[col][indexes] = 1  # advanced indexing on torch tensor
         # Note: We do not alter consumer statuses here. Consumers will be marked upon get_experience.
-        
-    def set_reward_tag_mask(self, topic: str, prompt_reward_tags: Tensor) -> None:
-        """
-        Obtain the list of reward tags corresponding to each prompt and expand (replicate) it for each sample.
-        """
-        if topic not in self.topics:
-            raise ValueError(f"Unknown topic '{topic}'")
-        meta = self.topics[topic]
-        tag_tensor = torch.tensor(prompt_reward_tags, dtype=torch.int32)
-        if tag_tensor.numel() != meta.prompts_num:
-            raise ValueError("Length of prompt_reward_tags must equal prompts_num")
-        meta.reward_tag_mask = tag_tensor.repeat_interleave(meta.n_samples_per_prompt,dim=0) 
     
     def get_metrics(self, topic: str):
         if topic not in self.topics:
