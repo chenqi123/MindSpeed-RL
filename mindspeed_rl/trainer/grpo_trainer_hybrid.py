@@ -155,7 +155,6 @@ class RayGRPOTrainer(RayBaseTrainer):
         """
         logger = Loggers('grpo_trainer_hybrid')
         metrics = Metric()
-        metrics = self.td.get_metrics()
 
         iteration = self.actor_worker.get_iteration()
 
