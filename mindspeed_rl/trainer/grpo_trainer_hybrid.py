@@ -185,8 +185,9 @@ class RayGRPOTrainer(RayBaseTrainer):
                                                                     self.dataset_additional_keys)
                     self.td.put_experience(data_dict=batch, indexes=indexes, is_prompt=True)
                 if is_multimodal():
-                    self.td.clear_topic()
                     self.td.clear_topic(topic="multimodal")
+                    self.td.put_experience(batch, indexes=[i for i in range(
+                        len(batch['prompts']) * self.n_samples_per_prompt)],topic="multimodal")
 
                 if self.reuse_image_embeds:
                     if self.colocate_actor_and_vit:
