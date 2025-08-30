@@ -6,6 +6,7 @@ import ray
 
 from mindspeed_rl.trainer.utils.td_client import get_tensordock_client
 from mindspeed_rl.trainer.utils.td_mgr import TensorDockManager
+from mindspeed_rl.trainer.utils.td_utils import prepare_prompts_experience
 from mindspeed_rl.utils.tokenizer import BaseTokenizer
 from mindspeed_rl.workers.dynamic_sampling import DynamicSampling
 from mindspeed_rl.workers.rule_reward import RuleReward
@@ -164,12 +165,11 @@ class RayDAPOTrainer(RayBaseTrainer):
             self.td.clear_topic(consumer='dynamic_sampling',topic="sampling")
             index_list = self.td.prefetch_request_index(data_num, topic="sampling")
             if index_list:
-                # put_prompts_experience要特别适配
-                batch, indexes = self.td.put_prompts_experience(batch, self.n_samples_per_prompt, self.dataset_additional_keys,
+                batch, indexes = prepare_prompts_experience(batch, self.n_samples_per_prompt, self.dataset_additional_keys,
                                                         indexes=index_list, add_another_batch=add_another_batch)
                 self.td.put_experience(data_dict=batch, indexes=indexes, is_prompt=True, topic="sampling")
         else:
-            batch, indexes = self.td.put_prompts_experience(batch, self.n_samples_per_prompt, self.dataset_additional_keys,
+            batch, indexes = prepare_prompts_experience(batch, self.n_samples_per_prompt, self.dataset_additional_keys,
                                                     add_another_batch=add_another_batch)
             self.td.put_experience(data_dict=batch, indexes=indexes, is_prompt=True)
 
