@@ -1,4 +1,5 @@
 # td_client.py
+import copy
 import logging
 import zmq
 import pickle
@@ -7,6 +8,7 @@ import time
 import threading
 from typing import Dict, List, Union, Optional, Tuple
 
+from mindspeed_rl.utils.pad_process import padding_dict_to_tensor_dict
 import torch
 from torch import Tensor
 from torch.nn.utils.rnn import pad_sequence
@@ -105,62 +107,90 @@ class TensorDockClient:
             f"n_samples_per_prompt={n_samples_per_prompt}"
         )
 
-    def put_padded_prompts_experience(
+    def put_prompts_experience( 
         self,
         batch: Dict[str, Union[Tensor, List[Tensor]]],
         dataset_additional_keys: List[str] = None,
-        pad_id: int = None,
         topic: str = DEFAULT_TOPIC,
+        indexes=None,
+        add_another_batch=False,
         ):
         """
-        Distribute padded prompts data to TD_DATA shards.
+        Put data into specified columns and rows, then pad to TensorDict.
 
         Args:
             topic: Name of the topic to which this data belongs.
-            batch: A dict of padded tensors, must include 'prompts'.
-            dataset_additional_keys: Other column names excepts 'prompts' and 'prompts_length' to stored in td.
-            pad_id: The padding token ID used in 'prompts'.
+            batch: A dict of **unpadded** sequences, must include 'prompts'.
+            dataset_additional_keys: Other column names excepts 'prompts' and 'prompts_length' to store in td.
+            pad_id: Deprecated here (input is unpadded), kept for backward-compat.
+            indexes: Batch datas indexes.
 
-        Procedure:
-        1. Compute true lengths of each prompt by removing padding via get_no_pad_length.
-        2. Build a data_dict of 'prompts' and 'prompt_length', and any additional keys.
-        3. Call unpad_data_dict to truncate padded sequences back to their original lengths.
-        4. Convert the unpadded data_dict to experience_columns and experience entries.
+
+        1. Compute true lengths of each unpadded prompt.
+        2. Build a return data_dict (replicated by n_samples_per_prompt) and pad to TensorDict.
+        3. Build a distribution data_dict (NOT replicated) for shard-slicing to keep old behavior.
+        4. Convert the distribution data_dict to experience entries.
         5. Fetch shard endpoints and counts, then split the experience list into slices per shard.
-        6. Send each shard its corresponding slice over ZMQ using PUT_PROMPT messages.
+        6. Send each shard its corresponding slice over ZMQ using PUT_PROMPT messages (if distribute=True).
         """
-        #TODO 现在实现跟GRPOTrainer过于耦合,传入的是右pad的prompts
-        #TODO 添加参数指定是否要unpad
         if topic is None:
             topic = DEFAULT_TOPIC
         start_time = time.perf_counter()
-        # 1. Compute unpadded prompt lengths
-        prompts_tensor = batch["prompts"]
-        prompt_lengths = get_no_pad_length(prompts_tensor, pad_id)
-        
-        # 2. Assemble initial data_dict with padded tensors and lengths
-        data_dict: Dict[str, List[Tensor]] = {
-            "prompts": list(prompts_tensor),
-            "prompt_length": prompt_lengths,
+
+        n_samples_per_prompt = ray.get(self.manager.get_n_samples_per_prompt.remote(topic))
+
+        # 1) Compute prompt lengths from unpadded inputs
+        prompts_data = batch["prompts"]
+        # lengths per original prompt (unreplicated)
+        _orig_prompt_lengths = [torch.tensor([len(p)]) for p in prompts_data]
+        # replicated lengths for return TensorDict
+        prompt_length = [l for l in _orig_prompt_lengths for _ in range(n_samples_per_prompt)]
+
+
+        # 2) Replicate prompts according to n_samples_per_prompt
+        prompts = []
+        for prompt in prompts_data:
+            for _ in range(n_samples_per_prompt):
+                prompts.append(copy.deepcopy(prompt))
+
+        # 3) Replicate additional keys if present
+        add_vals = {}
+        if dataset_additional_keys:
+            for add_key in dataset_additional_keys:
+                if add_key in batch:
+                    vals = []
+                    for v in batch[add_key]:
+                        for _ in range(n_samples_per_prompt):
+                            vals.append(v)
+                    add_vals[add_key] = vals
+
+        # 4) Build data_dict -> pad to TensorDict
+        data_dict = {"prompt_length": prompt_length, "prompts": prompts, **add_vals}
+        return_dict = padding_dict_to_tensor_dict(data_dict)
+
+        # 5) Index handling aligned with original behavior
+        prompt_nums = len(prompt_length)
+        if add_another_batch:
+            # shift indexes to append right after current tensor length
+            indexes = [prompt_nums + i for i in range(prompt_nums)]
+        elif indexes is None:
+            indexes = [i for i in range(prompt_nums)]
+
+        dist_dict: Dict[str, List[Tensor]] = {
+            "prompts": list(prompts_data),
+            "prompt_length": _orig_prompt_lengths,
         }
+
         if dataset_additional_keys:
             for key in dataset_additional_keys:
                 if key in batch:
-                    data_dict[key] = list(batch[key])
-                    
-        # 3. Unpad all prompts in data_dict according to prompt_length
-        data_dict = unpad_data_dict(
-            data_dict,
-            unpad_pairs=[("prompts", "prompt_length", "right_pad")],
-        )
-        
-        # 5. Retrieve shard endpoints and prompt counts
-        experience_columns, experience = trans_data_dict_to_experience(data_dict)
+                    dist_dict[key] = list(batch[key])
+
+        experience_columns, experience = trans_data_dict_to_experience(dist_dict)
 
         # 6. Partition experience entries and send to shards
-        # TODO 这里虽然分配的逻辑跟MGR相同，但是逻辑应该只存在其中一边，以便实现解耦
         endpoints = ray.get(self.manager.get_all_endpoints.remote())
-        n_samples_per_prompt = ray.get(self.manager.get_n_samples_per_prompt.remote(topic))
+        # n_samples_per_prompt already resolved above
         sample_counts = ray.get(self.manager.get_shard_sample_counts.remote(topic))
         prompt_counts = [cnt // n_samples_per_prompt for cnt in sample_counts]
 
@@ -177,7 +207,7 @@ class TensorDockClient:
 
             sock = self._get_socket(endpoints[i])
 
-            sub_experience_bytes=serialize_tensor_lists(sub_experience)
+            sub_experience_bytes = serialize_tensor_lists(sub_experience)
             payload = {
                 "topic": topic,
                 "experience_columns": experience_columns,
@@ -195,11 +225,12 @@ class TensorDockClient:
                 err = reply[0].decode() if reply else "No reply"
                 raise RuntimeError(f"Failed to put prompts to shard {i}: {err}")
             self.logger.debug(f"TD_Client: Shard {i} ACK received from {endpoints[i]}")
-        
+
         end_time = time.perf_counter()
         elapsed = end_time - start_time
         # print(f"[TDP] put_prompts finished, time taken: {elapsed:.3f} seconds")
         ray.get(self.manager.accumulate_timing.remote("put_prompt", float(elapsed)))
+        return return_dict, indexes
 
     def set_reward_tag_mask(self, reward_tags: Tensor, topic: str = DEFAULT_TOPIC) -> None:
         """
