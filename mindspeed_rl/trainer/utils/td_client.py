@@ -1,5 +1,4 @@
 # td_client.py
-import copy
 import logging
 import zmq
 import pickle
@@ -8,7 +7,7 @@ import time
 import threading
 from typing import Dict, List, Union, Optional, Tuple
 
-from mindspeed_rl.utils.pad_process import padding_dict_to_tensor_dict
+from mindspeed_rl.utils.pad_process import padding_dict_to_tensor_dict, remove_padding_tensor_dict_to_dict
 import torch
 from torch import Tensor
 from torch.nn.utils.rnn import pad_sequence
@@ -124,7 +123,7 @@ class TensorDockClient:
         self,
         data_dict: Dict[str, Union[Tensor, List[Tensor]]],
         indexes: List[int],
-        unpad_pairs: List[Tuple[str, str, str]] = None,
+        unpad: bool = True,
         topic: str = DEFAULT_TOPIC,
     ) -> None:
         """
@@ -135,22 +134,16 @@ class TensorDockClient:
                 - a padded Tensor of shape (batch_size, ...), or
                 - a List of Tensors for each example.
             indexes: Global indexes for each example, [0, prompt_num*n_samples_per_prompt).
-            unpad_pairs: List of (field_name, length_field_name, pad_side) tuples for unpadding.
-            **field_name** and **length_field_name** are the column names in `data_dict`
-            that hold the padded tensor and its true (unpadded) length, respectively.
-            **pad_side** is "left_pad" or "right_pad".
         """
         start_time = time.perf_counter()
-        # TODO 检查存入数据是否在cpu上
         if topic is None:
             topic = DEFAULT_TOPIC
         if not indexes:
             raise ValueError("No indexes provided for put_experience")
-        ############### Debug print #####################
-       ###################################################
-        # 1. Unpad if pairs are provided
-        if unpad_pairs:
-            data_dict = unpad_data_dict(data_dict, unpad_pairs=unpad_pairs)
+        
+        # 1. Remove padding
+        if(unpad):
+            data_dict = remove_padding_tensor_dict_to_dict(data_dict)
 
         # 2. Transform into column names and per-example tensors
         columns, experience_list = trans_data_dict_to_experience(data_dict)
@@ -205,11 +198,7 @@ class TensorDockClient:
         experience_count: int,
         indexes: List[int] = None,
         get_n_samples: bool = True,
-        reward_tags: str = None,
-        do_pad: bool = False,
-        pad_id: Union[int, float] = 0,
-        multiple: int = 1,
-        special_pad: Dict[str, int] = None,
+        pad: bool = True,
         topic: str = DEFAULT_TOPIC,
     ) -> Tuple[Dict[str, Union[Tensor, List[Tensor]]], List[int]]:
         """
@@ -229,14 +218,10 @@ class TensorDockClient:
             - returned_indexes: list of all global indexes fetched
         """
         start_time = time.perf_counter()
-
-        if experience_columns is None:
-            experience_columns = ray.get(self.manager.get_columns.remote(topic, consumer))
-            if experience_columns is None:
-                raise RuntimeError(f"The incoming column is empty or has not been registered.")
-
         if topic is None:
             topic = DEFAULT_TOPIC
+        if experience_columns is None:
+            raise RuntimeError(f"The incoming column is empty.")
 
         # 1. Disallow explicit indexes
         shard_map: Dict[str, List[int]] = []
@@ -287,24 +272,13 @@ class TensorDockClient:
                 partial_batches[col].extend(lst)
             all_indexes.extend(returned)
 
-        # 5. Optionally pad
-        data_batch: Dict[str, Union[Tensor, List[Tensor]]] = partial_batches
-        if do_pad:
-            pass
-            # TODO unsupport now
-            # should return 2D-tensors for padded data
-            # data_batch = pad_data_dict(
-            #    experience_batch=partial_batches,
-            #    pad_id=pad_id,
-            #    multiple=multiple,
-            #    special_pad=special_pad
-            # )
+        data_batch = partial_batches
+        if(pad):
+            data_batch = padding_dict_to_tensor_dict(data_batch)
         end_time = time.perf_counter()
         elapsed = end_time - start_time
         # print(f"[TDP] get_experience finished, time taken: {elapsed:.3f} seconds, Columns: {experience_columns}")
         ray.get(self.manager.accumulate_timing.remote("get", float(elapsed)))
-        ############### Debug print #####################
-        ################################################
         return data_batch, all_indexes
 
     def all_consumed(self, consumer: str, topic: str = DEFAULT_TOPIC) -> bool:
