@@ -4,12 +4,12 @@ import time
 from typing import List, Union, Dict
 import time
 import ray
+from mindspeed_rl.trainer.utils.td_utils import prepare_prompts_experience
 import torch
 from codetiming import Timer
 from torch.utils.data import DataLoader
 
 from mindspeed_rl.trainer.utils.td_mgr import TensorDockManager
-from mindspeed_rl.trainer.utils.transfer_dock import put_prompts_experience
 from mindspeed_rl.trainer.utils.td_client import get_tensordock_client
 from mindspeed_rl.utils.tokenizer import BaseTokenizer
 from mindspeed_rl.workers.rule_reward import RuleReward
@@ -164,7 +164,7 @@ class RayGRPOTrainer(RayBaseTrainer):
             logger.info('async start grpo training at iteration: {}/{} ...'.format(iteration, self.train_iters))
         if self.enable_partial_rollout:
             first_batch = next(data_iters)
-            batch, indexes = self.td.put_prompts_experience(first_batch, self.n_samples_per_prompt,
+            batch, indexes = prepare_prompts_experience(first_batch, self.n_samples_per_prompt,
                                                             self.dataset_additional_keys,
                                                             add_another_batch=True)
             self.td.put_experience(data_dict=batch, indexes=indexes, is_prompt=True)
@@ -176,12 +176,12 @@ class RayGRPOTrainer(RayBaseTrainer):
                 batch = next(data_iters)
                 if self.enable_partial_rollout:
                     if not last_iter:  # and batch is not None: # None?
-                        batch, indexes = self.td.put_prompts_experience(batch, self.n_samples_per_prompt,
+                        batch, indexes = prepare_prompts_experience(batch, self.n_samples_per_prompt,
                                                                 self.dataset_additional_keys,
                                                                 add_another_batch=True)
                         ray.get(self.transfer_dock.put_experience.remote(data_dict=batch, indexes=indexes, is_prompt=True))
                 else:
-                    batch, indexes = self.td.put_prompts_experience(batch, self.n_samples_per_prompt,
+                    batch, indexes = prepare_prompts_experience(batch, self.n_samples_per_prompt,
                                                                     self.dataset_additional_keys)
                     self.td.put_experience(data_dict=batch, indexes=indexes, is_prompt=True)
                 if is_multimodal():
