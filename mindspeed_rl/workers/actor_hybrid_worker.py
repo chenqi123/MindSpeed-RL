@@ -303,6 +303,7 @@ class ActorHybridWorkerBase(BaseWorker):
     def get_partial_rollout_stop_signal(self):
         if not self.enable_partial_rollout:
             return False
+        # TODO: need paritial_rollout -> td.get_updete_ready
         td = self.sampling_transfer_dock if self.sampling_transfer_dock else self.td
         return ray.get(
             td.get_update_ready.remote(require_max_age_all_finished=self.rl_config.require_max_age_all_finished))
@@ -324,6 +325,7 @@ class ActorHybridWorkerBase(BaseWorker):
 
         if self.enable_partial_rollout and (self.rl_config.async_engine or self.iteration == self.megatron_config.train_iters - 1):
             td = self.sampling_transfer_dock if self.sampling_transfer_dock else self.td
+            # TODO: need method -> get_incomplete_response_num in td
             incomplete_resp_num = ray.get(td.get_incomplete_response_num.remote())
             experience_count = int(np.ceil(incomplete_resp_num / self.generate_config.data_parallel_size))
         else:
