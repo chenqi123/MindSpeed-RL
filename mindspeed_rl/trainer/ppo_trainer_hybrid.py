@@ -12,13 +12,12 @@ from mindspeed_rl.trainer.utils.transfer_dock import put_prompts_experience
 from mindspeed_rl.utils.tokenizer import BaseTokenizer
 from mindspeed_rl.workers.rule_reward import RuleReward
 from mindspeed_rl.trainer.base import RayBaseTrainer
-from mindspeed_rl.trainer.utils.transfer_dock import GRPOTransferDock, put_prompts_experience
+from mindspeed_rl.trainer.utils.transfer_dock import td_client, td_data, td_mgr, td_utils
 from mindspeed_rl.trainer.utils.compute_utils import compute_advantage, compute_ppo_data_metrics, apply_kl_penalty
 from mindspeed_rl.workers.scheduler.launcher import RayActorGroup
 from mindspeed_rl.utils.loggers import Loggers
 from mindspeed_rl.utils.metrics import Metric
 from mindspeed_rl.utils.utils import metrics_post_processing, compute_tps, metrics_sort
-
 
 class RayPPOTrainer(RayBaseTrainer):
     """
@@ -92,7 +91,9 @@ class RayPPOTrainer(RayBaseTrainer):
             use_kl_in_reward=use_kl_in_reward,
             **kwargs
         )
-
+        self.td_mgr = None
+        self.td = None
+        self.td_max_len = self.global_batch_size
         self.transfer_dock = None
         self.metrics = Metric()
         self.kwargs = kwargs
@@ -103,23 +104,28 @@ class RayPPOTrainer(RayBaseTrainer):
             self.addition_columns.extend(self.dataset_additional_keys)
         self.transfer_dock_init()
 
-    # TODO  transfer_dock_init
     def transfer_dock_init(self):
-        self.transfer_dock = GRPOTransferDock.remote(
-            self.global_batch_size,
-            self.n_samples_per_prompt,
-            self.metrics,
-            addition_columns=self.addition_columns,
-            addition_consumers=self.addition_consumers
-        )
-        self.actor_worker.sync_init_transfer_dock(self.transfer_dock)
-        self.ref_worker.sync_init_transfer_dock(self.transfer_dock)
-        self.critic_worker.sync_init_transfer_dock(self.transfer_dock)
+        
+        #TODO config读取
+        nums_td_data = 1
+        base_port = None
+
+        self.td_mgr = TensorDockManager.remote(nums_td_data, base_port)
+        ray.get(self.td_mgr.init_ready.remote())
+        self.td = get_tensordock_client()
+
+        self.td.add_topic(self.td_max_len, self.n_samples_per_prompt, GBS_train=self.global_batch_size, metrics=self.metrics, addition_columns=self.addition_columns, addition_consumers=self.addition_consumers)
+
+        self.actor_worker.sync_init_transfer_dock()
+        self.ref_worker.sync_init_transfer_dock()
+        self.critic_worker.sync_init_transfer_dock()
+
         for reward in self.reward_list:
             if hasattr(reward, 'sync_init_transfer_dock'):
-                reward.sync_init_transfer_dock(self.transfer_dock)
+                reward.sync_init_transfer_dock()
             else:
-                reward.init_transfer_dock.remote(self.transfer_dock)
+                reward.init_transfer_dock.remote()
+
 
     def set_actor_log_prob_skip_flag(self):
         global_batch_size = self.actor_worker.megatron_config.global_batch_size
@@ -143,12 +149,10 @@ class RayPPOTrainer(RayBaseTrainer):
             logger.info('async start ppo training at iteration: {}/{} ...'.format(iteration, self.train_iters))
 
         while iteration < self.train_iters:
-            #! ray.get(self.transfer_dock.clear.remote())
-            self.transfer_dock.clear()
+            self.td.clear_topic()
             batch = next(data_iters)
             batch, indexes = put_prompts_experience(batch, self.n_samples_per_prompt, self.dataset_additional_keys)
-            #! ray.get(self.transfer_dock.put_experience.remote(data_dict=batch, indexes=indexes))
-            self.transfer_dock.put_experience(data_dict=batch, indexes=indexes)
+            self.td.put_experience(data_dict=batch, indexes=indexes)
 
             with Timer(name='iteration', logger=None) as all_timer:
                 # generate sequences
@@ -194,14 +198,13 @@ class RayPPOTrainer(RayBaseTrainer):
 
                 # collect metrics
                 ppo_data_metrics = compute_ppo_data_metrics(
-                    self.transfer_dock,
+                    self.td,
                     self.global_batch_size * self.n_samples_per_prompt,
                     self.tokenizer,
                     self.global_batch_size * self.n_samples_per_prompt,
                     self.guarantee_order
                 )
-                #! metrics_result = ray.get(self.transfer_dock.get_metrics.remote())
-                metrics_result = self.transfer_dock.get_metrics()
+                metrics_result = self.td.get_metrics()
 
             metrics_result = metrics_post_processing(metrics_result)
             metrics_result = metrics_sort(metrics_result, all_timer.last)
@@ -232,7 +235,7 @@ class RayPPOTrainer(RayBaseTrainer):
 
         start_adv_time = time.time()
         compute_advantage_ref = compute_advantage.options(num_cpus=self.num_cpus_for_local_task).remote(
-            self.transfer_dock,
+            self.td,
             self.gamma,
             self.lam,
             adv_estimator=self.adv_estimator,
@@ -246,27 +249,13 @@ class RayPPOTrainer(RayBaseTrainer):
         if blocking:
             ray.get(compute_advantage_ref)
         end_adv_time = time.time()
-        #! metrics
-        # ray.get(
-        #     self.transfer_dock.update_metrics.remote(
-        #         "timing/adv",
-        #         value=[round(end_adv_time, 4), round(start_adv_time, 4)],
-        #         cumulate=True
-        #     )
-        # )
-        # ray.get(
-        #     self.transfer_dock.update_metrics.remote(
-        #         "end_time/end_adv_time",
-        #         value=[round(end_adv_time, 4)],
-        #         cumulate=True
-        #     )
-        # )
-        self.transfer_dock.update_metrics(
+        
+        self.td.update_metrics(
             "timing/adv",
             value=[round(end_adv_time, 4), round(start_adv_time, 4)],
             cumulate=True
         )
-        self.transfer_dock.update_metrics(
+        self.td.update_metrics(
             "end_time/end_adv_time",
             value=[round(end_adv_time, 4)],
             cumulate=True
@@ -274,10 +263,9 @@ class RayPPOTrainer(RayBaseTrainer):
 
     def apply_kl_penalty(self, blocking=False, guarantee_order=False):
         experience_count = self.kwargs["kl_dispatch_size"]
-
         start_kl_time = time.time()
         apply_kl_penalty_ref = apply_kl_penalty.options(num_cpus=self.num_cpus_for_local_task).remote(
-            td=self.transfer_dock,
+            td=self.td,
             experience_count=experience_count,
             global_batch_size=self.global_batch_size * self.n_samples_per_prompt,
             guarantee_order=guarantee_order,
@@ -288,26 +276,12 @@ class RayPPOTrainer(RayBaseTrainer):
         if blocking:
             ray.get(apply_kl_penalty_ref)
         end_kl_time = time.time()
-        # ray.get(
-        #     self.transfer_dock.update_metrics.remote(
-        #         "timing/kl",
-        #         value=[round(end_kl_time, 4), round(start_kl_time, 4)],
-        #         cumulate=True
-        #     )
-        # )
-        # ray.get(
-        #     self.transfer_dock.update_metrics.remote(
-        #         "end_time/end_kl_time",
-        #         value=[round(end_kl_time, 4)],
-        #         cumulate=True
-        #     )
-        # )
-        self.transfer_dock.update_metrics(
+        self.td.update_metrics(
             "timing/adv",
             value=[round(end_adv_time, 4), round(start_adv_time, 4)],
             cumulate=True
         )
-        self.transfer_dock.update_metrics(
+        self.td.update_metrics(
             "end_time/end_adv_time",
             value=[round(end_adv_time, 4)],
             cumulate=True
