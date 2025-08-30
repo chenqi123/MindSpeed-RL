@@ -106,15 +106,6 @@ class TensorDockClient:
             f"n_samples_per_prompt={n_samples_per_prompt}"
         )
 
-    def set_reward_tag_mask(self, reward_tags: Tensor, topic: str = DEFAULT_TOPIC) -> None:
-        """
-        Set the reward tag mask on the manager for the given topic.
-        """
-        if topic is None:
-            topic = DEFAULT_TOPIC
-        # Separate API to decouple reward_tags from put_padded_prompts_experience.
-        ray.get(self.manager.set_reward_tag_mask.remote(topic, reward_tags))
-
     def register_consumer_columns_mapping(self, columns_dict:Dict[str, List[str]], topic=DEFAULT_TOPIC)-> None:
         ray.get(self.manager.register_consumer_columns_mapping.remote(columns_dict,topic))
 
@@ -237,7 +228,6 @@ class TensorDockClient:
                     experience_columns,
                     experience_count,
                     get_n_samples,
-                    reward_tags
                 )
             )
 
