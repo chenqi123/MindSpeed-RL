@@ -146,18 +146,6 @@ class TensorDockShard:
                         self.router.send_multipart([identity, b"ACK"])
                     except Exception as e:
                         self.router.send_multipart([identity, f"ERROR: {e}".encode()])
-            elif command == "PUT_PROMPT":
-                # Expected frames: [identity, "PUT_PROMPT", <pickle_data>]
-                if len(msg) < 3:
-                    self.router.send_multipart([identity, b"ERROR: Missing payload for PUT_PROMPT"])
-                else:
-                    # payload now contains 'experience_columns' and 'experience'
-                    payload = pickle.loads(msg[2])
-                    try:
-                        self._handle_put_prompts(payload["topic"], payload["experience_columns"],deserialize_tensor_lists(payload["experience_bytes"]), payload["n_samples_per_prompt"])
-                        self.router.send_multipart([identity, b"ACK"])
-                    except Exception as e:
-                        self.router.send_multipart([identity, f"ERROR: {e}".encode()])
             else:
                 self.router.send_multipart([identity, b"ERROR: Unknown command"])
         # End of loop
@@ -258,41 +246,6 @@ class TensorDockShard:
 
         # 3. Return raw lists plus indexes
         return experience, indexes
-
-    def _handle_put_prompts( 
-        self,
-        topic: str,
-        experience_columns: List[str],
-        experience: List[List[Tensor]],
-        n_samples_per_prompt: int
-    ) -> None:
-        """
-        Handle incoming prompt data by replicating each example and storing it.
-        """
-        from datetime import datetime
-        # TODO:分片不能被整除的情况，分片不被连续访问的情况
-        # 1. Replicate each example N times
-        replicated_experience = []
-        for col in experience:
-            col_repl = []
-            for t in col:
-                for _ in range(n_samples_per_prompt):
-                    col_repl.append(t.clone())
-            replicated_experience.append(col_repl)
-
-        # 2. Compute global indexes for initial load
-        tbl = self.tables[topic] if topic in self.tables else None
-        if tbl is None:
-            raise ValueError(f"Unknown topic '{topic}'")
-        indexes = list(range(tbl.global_offset, tbl.global_offset + tbl.max_len))
-
-        # 3. Delegate to the core insertion logic
-        self._handle_put(
-            topic,
-            experience_columns,
-            replicated_experience,
-            indexes
-        )
 
     def reset_all(self):
         """Drop ALL topics/tables in this shard, equivalent to post-__init__ with no topics."""

@@ -34,7 +34,6 @@ class TopicMeta:
     experience_data_status: Dict[str, Tensor] = field(init=False)
     experience_consumer_status: Dict[str, Tensor] = field(init=False)
     consumer_sampling_lock: Dict[str, threading.Lock] = field(init=False)
-    reward_tag_mask: Tensor = field(init=False)
 
     def __post_init__(self):
         self.max_len = self.prompts_num * self.n_samples_per_prompt
@@ -72,7 +71,6 @@ class TopicMeta:
         self.consumer_sampling_lock = {
             key: threading.Lock() for key in self.experience_consumers
         }
-        self.reward_tag_mask = torch.zeros(self.max_len, dtype=torch.int32)
 
 @ray.remote(max_concurrency=100, num_cpus=10, name="TensorDockManager")
 class TensorDockManager:
@@ -91,10 +89,6 @@ class TensorDockManager:
 
         self.data_actors = []        # Ray actor handles for TD_DATA shards
         self.data_endpoints = []     # ZMQ endpoints (addresses) for each shard
-
-        self.check_event = threading.Event()  # 用于通知检查结果
-        self.check_result = None  # 用于存储检查结果
-        self.running = True  # 控制后台检查线程的运行状
 
         self.batch_seqlen_balance_mapper = {
             "ref_log_prob": ["prompt_length", "response_length"],
@@ -140,7 +134,6 @@ class TensorDockManager:
         self._timings: Dict[str, float] = {
             "put": 0.0,
             "get": 0.0,
-            "put_prompt": 0.0,
             "dispatch": 0.0,
         }
 
@@ -252,8 +245,6 @@ class TensorDockManager:
         meta.experience_consumer_status = {
             cons: torch.zeros(meta.max_len, dtype=torch.int32) for cons in meta.experience_consumers
         }
-        # Reset reward tag mask.
-        meta.reward_tag_mask = torch.zeros(meta.max_len, dtype=torch.int32)
 
         if meta.metrics is not None:
             meta.metrics.reset()
@@ -585,10 +576,6 @@ class TensorDockManager:
 
         return sampled_indexes
 
-
-
-
-
     def all_consumed(self, topic: str, consumer: str) -> bool:
         """
         Check if the given consumer has consumed all data in the Transfer Dock.
@@ -601,92 +588,6 @@ class TensorDockManager:
             raise ValueError(f"Consumer '{consumer}' not recognized.")
         # Sum of consumer status for all indices equals total length indicates all consumed
         return int(meta.experience_consumer_status[consumer].sum().item()) == meta.max_len
-
-    def start_background_check(self, topic: str, column: str, timeout: Optional[float]):
-        """
-        启动一个后台线程，定期检查 all_updated 条件。
-        """
-
-        def check_loop():
-            start_time = time.time()
-            while self.running:
-                if timeout is not None and (time.time() - start_time) > timeout:
-                    self.check_result = False
-                    self.check_event.set()
-                    return
-
-                # 检查条件
-                if self.all_updated_check(topic, column):
-                    self.check_result = True
-                    self.check_event.set()
-                    return
-
-                # 短暂停顿，避免高 CPU 使用
-                time.sleep(0.1)
-
-        check_thread = threading.Thread(target=check_loop)
-        check_thread.start()
-
-    def all_updated_check(self, topic: str, column: str) -> bool:
-        """
-        检查 all_updated 条件（独立的方法，便于测试和复用）。
-        """
-        if topic not in self.topics:
-            raise ValueError(f"Unknown topic '{topic}'")
-        meta = self.topics[topic]
-        if column not in meta.experience_columns:
-            raise ValueError(f"Column '{column}' not recognized.")
-        return int(meta.experience_data_status[column].sum().item()) == meta.max_len
-
-    def all_updated_blocked(self, topic: str, column: str, timeout: Optional[float] = None) -> bool:
-        """
-        Check if all data in the specified column has been updated (filled).
-        This method blocks until the condition is met or the timeout is reached.
-
-        Args:
-            topic (str): The topic to check.
-            column (str): The column to check.
-            timeout (float, optional): Maximum time to wait in seconds.
-                                      If None, wait indefinitely. Default: None.
-
-        Returns:
-            bool: True if all entries in the column are updated before timeout.
-                  False if timeout is reached before condition is met.
-
-        Raises:
-            ValueError: If topic or column is invalid.
-        """
-        if topic not in self.topics:
-            raise ValueError(f"Unknown topic '{topic}'")
-        meta = self.topics[topic]
-        if column not in meta.experience_columns:
-            raise ValueError(f"Column '{column}' not recognized.")
-
-        # 清除之前的检查结果
-        self.check_event.clear()
-        self.check_result = None
-
-        # 启动后台检查线程
-        self.start_background_check(topic, column, timeout)
-
-        try:
-            # 阻塞等待检查结果
-            self.check_event.wait(timeout=timeout)
-            return self.check_result if self.check_result is not None else False
-        except KeyboardInterrupt:
-            # 处理用户中断
-            self.running = False
-            return False
-        finally:
-            # 确保后台线程停止
-            self.running = False
-
-    # def stop_background_check(self):
-    #     """
-    #     停止后台检查线程。
-    #     """
-    #     self.running = False
-    #     self.check_event.set()  # 唤醒可能阻塞的线程
 
     def all_updated(self, topic: str, column: str) -> bool:
         """
@@ -767,18 +668,6 @@ class TensorDockManager:
                 # Set status to 1 for all given indexes in this column
                 meta.experience_data_status[col][indexes] = 1  # advanced indexing on torch tensor
         # Note: We do not alter consumer statuses here. Consumers will be marked upon get_experience.
-        
-    def set_reward_tag_mask(self, topic: str, prompt_reward_tags: Tensor) -> None:
-        """
-        Obtain the list of reward tags corresponding to each prompt and expand (replicate) it for each sample.
-        """
-        if topic not in self.topics:
-            raise ValueError(f"Unknown topic '{topic}'")
-        meta = self.topics[topic]
-        tag_tensor = torch.tensor(prompt_reward_tags, dtype=torch.int32)
-        if tag_tensor.numel() != meta.prompts_num:
-            raise ValueError("Length of prompt_reward_tags must equal prompts_num")
-        meta.reward_tag_mask = tag_tensor.repeat_interleave(meta.n_samples_per_prompt,dim=0) 
     
     def get_metrics(self, topic: str):
         if topic not in self.topics:
