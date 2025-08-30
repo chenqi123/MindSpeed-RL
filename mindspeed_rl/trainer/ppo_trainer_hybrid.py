@@ -94,7 +94,6 @@ class RayPPOTrainer(RayBaseTrainer):
         )
         self.td_mgr = None
         self.td = None
-        self.td_max_len = self.global_batch_size
         self.transfer_dock = None
         self.metrics = Metric()
         self.kwargs = kwargs
@@ -115,7 +114,7 @@ class RayPPOTrainer(RayBaseTrainer):
         ray.get(self.td_mgr.init_ready.remote())
         self.td = get_tensordock_client()
 
-        self.td.add_topic(self.td_max_len, self.n_samples_per_prompt, GBS_train=self.global_batch_size, metrics=self.metrics, addition_columns=self.addition_columns, addition_consumers=self.addition_consumers)
+        self.td.add_topic(prompts_num=self.global_batch_size, self.n_samples_per_prompt, metrics=self.metrics, addition_columns=self.addition_columns, addition_consumers=self.addition_consumers)
 
         self.actor_worker.sync_init_transfer_dock()
         self.ref_worker.sync_init_transfer_dock()
