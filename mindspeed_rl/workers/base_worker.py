@@ -2,7 +2,6 @@
 
 import os
 from abc import ABC
-from pydoc_data.topics import topics
 from typing import Any, Callable, List
 import socket
 from dataclasses import dataclass
@@ -453,10 +452,7 @@ class BaseWorker(BaseRayWorker, ABC):
             client = self.zmq_client if self.zmq_client is not None else None
 
         if is_multimodal():
-            if self.sampling_transfer_dock and is_generate:
-                mm_columns = ray.get(self.mm_sampling_transfer_dock.get_columns.remote(experience_consumer_stage))
-            else:
-                mm_columns = ray.get(self.mm_td.get_columns.remote(experience_consumer_stage))
+            mm_columns = self.td.get_columns(experience_consumer_stage,topic="multimodal")
         else:
             mm_columns = []
 
@@ -614,7 +610,7 @@ class BaseWorker(BaseRayWorker, ABC):
             if not index:  # 判断是否取出数据，未取出数据为-1
                 index = [-1] * experience_count
             elif is_multimodal():
-                batch_mm_data = self.td.get_experience(mm_columns, index, get_n_samples)
+                batch_mm_data = self.td.get_experience(mm_columns, index, get_n_samples,topic="multimodal")
 
             index = torch.tensor(index + ([-1] * (experience_count - len(index)))).cuda()
         else:
