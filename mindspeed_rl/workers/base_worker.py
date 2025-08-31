@@ -147,7 +147,6 @@ class BaseWorker(BaseRayWorker, ABC):
         self.model_type = None
         self.model = None
         self.td = None
-        self.mm_td = None
         self.args = None
         self.zmq_server = None
         self.zmq_client = None
@@ -452,7 +451,7 @@ class BaseWorker(BaseRayWorker, ABC):
             client = self.zmq_client if self.zmq_client is not None else None
 
         if is_multimodal():
-            mm_columns = ray.get(self.mm_td.get_columns.remote(experience_consumer_stage))
+            mm_columns = self.td.get_columns(experience_consumer_stage, topic="multimodal")
         else:
             mm_columns = []
 
@@ -480,7 +479,7 @@ class BaseWorker(BaseRayWorker, ABC):
             if not index:  # 判断是否取出数据，未取出数据为-1
                 index = [-1] * experience_count
             elif is_multimodal():
-                batch_mm_data = ray.get(self.mm_td.get_experience.remote(mm_columns, index, get_n_samples))
+                batch_mm_data = self.td.get_experience(index, get_n_samples, topic="multimodal")
 
             if not index:
                 index = [-1] * experience_count
@@ -572,7 +571,7 @@ class BaseWorker(BaseRayWorker, ABC):
 
         pad_id = self.tokenizer.pad if self.tokenizer.pad else self.tokenizer.eod
         if is_multimodal():
-            mm_columns = ray.get(self.mm_td.get_columns.remote(experience_consumer_stage))
+            mm_columns = self.td.get_columns(experience_consumer_stage, topic="multimodal")
         else:
             mm_columns = []
 
@@ -612,7 +611,7 @@ class BaseWorker(BaseRayWorker, ABC):
             if not index:  # 判断是否取出数据，未取出数据为-1
                 index = [-1] * experience_count
             elif is_multimodal():
-                batch_mm_data = ray.get(self.mm_td.get_experience.remote(mm_columns, index, get_n_samples))
+                batch_mm_data = self.td.get_experience(mm_columns, index, get_n_samples, topic="multimodal")
 
             index = torch.tensor(index + ([-1] * (experience_count - len(index)))).cuda()
         else:
@@ -686,7 +685,7 @@ class BaseWorker(BaseRayWorker, ABC):
         if is_pipeline_last_stage(self.parallel_state, use_vllm) and get_tensor_model_parallel_rank(self.parallel_state,
                                                                                                     use_vllm) == 0:
             output = {key: value.cpu() if not isinstance(value, List) else value for key, value in output.items()}
-            ray.get(self.mm_td.put_experience.remote(batch=output, indexes=index))
+            self.td.put_experience(batch=output, indexes=index, topic="multimodal")
 
 
     def get_dp_range_indexes(self, experience_count, use_vllm=False, assign_batch_size=None):
