@@ -303,9 +303,8 @@ class ActorHybridWorkerBase(BaseWorker):
     def get_partial_rollout_stop_signal(self):
         if not self.enable_partial_rollout:
             return False
-        td = self.sampling_transfer_dock if self.sampling_transfer_dock else self.td
-        return ray.get(
-            td.get_update_ready.remote(require_max_age_all_finished=self.rl_config.require_max_age_all_finished))
+        topic = "sampling" if self.td.is_running_dapo() else None
+        return self.td.get_update_ready(require_max_age_all_finished=self.rl_config.require_max_age_all_finished, topic=topic)
 
     @mstx_timer_decorator
     def generate_sequences(self):
@@ -323,8 +322,8 @@ class ActorHybridWorkerBase(BaseWorker):
             experience_columns.extend(['responses', 'response_length', 'age'])
 
         if self.enable_partial_rollout and (self.rl_config.async_engine or self.iteration == self.megatron_config.train_iters - 1):
-            td = self.sampling_transfer_dock if self.sampling_transfer_dock else self.td
-            incomplete_resp_num = ray.get(td.get_incomplete_response_num.remote())
+            topic = "sampling" if self.td.is_running_dapo() else None
+            incomplete_resp_num = self.td.get_incomplete_response_num.remote(topic=topic)
             experience_count = int(np.ceil(incomplete_resp_num / self.generate_config.data_parallel_size))
         else:
             experience_count = self.rl_config.actor_rollout_dispatch_size

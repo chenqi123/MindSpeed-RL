@@ -7,7 +7,6 @@ from torch import Tensor
 from typing import List, Dict, Optional
 from dataclasses import dataclass, field
 
-from mindspeed_rl.trainer.utils.td_client import DEFAULT_TOPIC
 from mindspeed_rl.utils.loggers import Loggers
 from mindspeed_rl.utils.metrics import Metric
 from mindspeed_rl.trainer.utils.td_data import TensorDockShard
@@ -24,6 +23,7 @@ class TopicMeta:
     metrics: Metric
     experience_columns: List[str]
     experience_consumers: List[str]
+    timeout: float
 
     max_len: int = field(init=False)
     prompts_per_shard: int = field(init=False)
@@ -51,7 +51,6 @@ class TopicMeta:
             for i in range(self.nums_td_data)
         ]
 
-        self.timeout = 5.0
         self.shard_sample_offsets = []
         running = 0
         for i in range(self.nums_td_data):
@@ -138,16 +137,19 @@ class TensorDockManager:
             "dispatch": 0.0,
         }
 
+    def is_running_dapo(self):
+        return "sampling" in self.topics
+
     def register_consumer_columns_mapping(self, columns_dict: Dict[str, List[str]], topic) -> List[str]:
         current_columns = self.topics[topic].consumer_columns
         overridden_keys = [key for key in columns_dict if key in current_columns]
         current_columns.update(columns_dict)
         return overridden_keys
 
-    def get_columns(self,topic,consumer) -> List[str]:
+    def get_columns(self, topic, consumer) -> List[str]:
         return self.topics[topic].consumer_columns[consumer]
 
-    def prefetch_request_index(self, experience_num,topic=DEFAULT_TOPIC):
+    def prefetch_request_index(self, experience_num, topic):
         """
 
         Args:
@@ -162,27 +164,6 @@ class TensorDockManager:
             request_index = list(range(self.topics[topic].cur_index, min(self.topics[topic].cur_index + experience_num, self.topics[topic].max_len)))
             self.topics[topic].cur_index += experience_num
         return request_index
-
-    def register_consumer_columns_mapping(self, columns_dict: Dict[str, List[str]], topic) -> List[str]:
-        current_columns = self.topics[topic].consumer_columns
-        overridden_keys = [key for key in columns_dict if key in current_columns]
-        current_columns.update(columns_dict)
-        return overridden_keys
-
-    def get_columns(self,topic,consumer) -> List[str]:
-        return self.topics[topic].consumer_columns[consumer]
-
-    def set_seq_len_list(self, topic, index, prompt_lengths, response_lengths):
-
-        # 假设 seq_len_list 还不存在，初始化它
-        if not hasattr(self, 'seq_len_list'):
-            max_len = self.topics[topic].max_len
-            self.topics[topic].seq_len_list = [0] * max_len  # 初始化为 0
-
-        # 更新 seq_len_list
-        for i, idx in enumerate(index):
-            if idx <self.topics[topic].max_len:
-                self.topics[topic].seq_len_list[idx] = prompt_lengths[i] + response_lengths[i]
         
     def add_topic(
         self,
@@ -199,7 +180,6 @@ class TensorDockManager:
         - Pure schema setup; no data is inserted here.
         - Will raise if the topic already exists.
         """
-        #TODO:不同topic有不同的nums_td_data
         if topic in self.topics:
             raise ValueError(f"Topic '{topic}' already exists")
         meta = TopicMeta(
@@ -209,6 +189,7 @@ class TensorDockManager:
             metrics=metrics,
             experience_columns=experience_columns,
             experience_consumers=experience_consumers,
+            timeout=timeout,
         )
         self.topics[topic] = meta
         for i, actor in enumerate(self.data_actors):
@@ -220,10 +201,6 @@ class TensorDockManager:
                 global_offset=global_offset,
                 experience_columns=meta.experience_columns,
             ))
-        #self.logger.info(
-        #    f"TD_MGR: Added topic '{topic}' across {self.nums_td_data} shards "
-        #    f"(per_shard_max_len={per_shard_max_len})"
-        #)
 
     def delete_topic(self, topic: str) -> None:
         """
@@ -236,7 +213,6 @@ class TensorDockManager:
             ray.get(actor.remove_experience_table.remote(topic))
         # Remove metadata
         del self.topics[topic]
-        #self.logger.info(f"TD_MGR: Deleted topic '{topic}'")
 
     def clear_topic(self, topic: str):
         """
@@ -258,7 +234,6 @@ class TensorDockManager:
 
         if meta.metrics is not None:
             meta.metrics.reset()
-        #self.logger.info(f"TD_MGR: Topic '{topic}' has been cleared.")
 
     def resize_topic(self, topic: str, prompts_num: int, n_samples_per_prompt: int) -> None:
         """
@@ -277,11 +252,6 @@ class TensorDockManager:
         # Add new topic with updated sizes
         self.add_topic(topic, prompts_num, n_samples_per_prompt,
                        experience_columns, experience_consumers, metrics)
-        #self.logger.info(
-        #    f"TD_MGR: Resized topic '{topic}' to prompts_num={prompts_num}, "
-        #    f"n_samples_per_prompt={n_samples_per_prompt}"
-        #)
-
     def get_shard_for_indexes(
         self,
         topic: str,
@@ -314,7 +284,7 @@ class TensorDockManager:
         # Remove shards with no assigned indexes
         return {ep: idxs for ep, idxs in endpoint_map.items() if idxs}
 
-    def allocate_shard_for_indexes(self, consumer, indexes: List[int],topic=DEFAULT_TOPIC) -> Dict[str, List[int]]:
+    def allocate_shard_for_indexes(self, consumer, indexes: List[int], topic) -> Dict[str, List[int]]:
         self.topics[topic].experience_consumer_status[consumer][indexes] = 1
         experience_columns = self.get_columns(topic,consumer)
         if len(indexes) == 0:
@@ -361,6 +331,7 @@ class TensorDockManager:
         experience_columns: List[str],
         experience_count: int,
         get_n_samples: bool,
+        use_batch_seqlen_balance: bool,
     ) -> Optional[Dict[str, List[int]]]:
         """
         Allocate a set of global indexes for a consumer and group them by shard endpoint.
@@ -397,24 +368,26 @@ class TensorDockManager:
         # 2. Sample ready indexes
         if get_n_samples:
             chosen = self._sample_ready_index_n_samples(
+                topic,
                 consumer,
                 experience_count,
                 experience_columns,
+                use_batch_seqlen_balance,
             )
         else:
             chosen = self._sample_ready_index(
+                topic,
                 consumer,
                 experience_count,
                 experience_columns,
+                use_batch_seqlen_balance,
             )
-
 
         if not chosen:
             # No data available
             return None
 
         # 3. Group by shard
-        # TODO 只适用行均分
         allocation: Dict[str, List[int]] = {ep: [] for ep in self.data_endpoints}
         for idx in chosen:
             shard_id = self._find_shard_id(meta, idx)
@@ -426,14 +399,15 @@ class TensorDockManager:
         # 4. Prune empty entries
         return {ep: idxs for ep, idxs in allocation.items() if idxs}
     
+    
+
     def _sample_ready_index(
             self,
             topic,
             consumer: str,
             experience_count: int,
             experience_columns: List[str],
-            target_seq_len: int = None,
-            use_batch_seqlen_balance: bool = False,
+            use_batch_seqlen_balance: bool,
     ) -> Optional[List[int]]:
         meta = self.topics[topic]
 
@@ -447,20 +421,21 @@ class TensorDockManager:
 
             usable_indexes = (not_consumed_indexes & data_ready_indexes).nonzero(as_tuple=True)[0]
 
-            if len(usable_indexes) < experience_count:
+            if len(usable_indexes) < experience_count or experience_count <= 0:
                 return None
 
             if consumer in self.batch_seqlen_balance_mapper and use_batch_seqlen_balance and len(
                     usable_indexes) % experience_count == 0:
                 sampled_indexes = self.batch_seqlen_balance_sampler(
-                    topic,consumer, usable_indexes, experience_count, get_n_samples=False
+                    topic, consumer, usable_indexes, experience_count, get_n_samples=False
                 )
                 if not sampled_indexes:
                     return None
             else:
                 sampled_indexes = self.batch_balencing_sampler(
-                    topic,experience_columns, usable_indexes, experience_count, target_seq_len
+                    topic, experience_columns, usable_indexes, experience_count
                 )
+            meta.experience_consumer_status[consumer][sampled_indexes] = 1
 
         return sampled_indexes
     
@@ -470,10 +445,8 @@ class TensorDockManager:
             consumer: str,
             experience_count: int,
             experience_columns: List[str],
-            target_seq_len: int = None,
-            use_batch_seqlen_balance: bool = False,
+            use_batch_seqlen_balance: bool,
     ) -> Optional[List[int]]:
-
         meta = self.topics[topic]
 
         experience_count_n_samples = experience_count // meta.n_samples_per_prompt
@@ -507,16 +480,16 @@ class TensorDockManager:
             if consumer in self.batch_seqlen_balance_mapper and use_batch_seqlen_balance and len(
                     usable_indexes) % experience_count_n_samples == 0:
                 sampled_indexes_n_sample = self.batch_seqlen_balance_sampler(
-                    consumer, usable_indexes, experience_count_n_samples, get_n_samples=True
+                    topic, consumer, usable_indexes, experience_count_n_samples, get_n_samples=True
                 )
                 if not sampled_indexes_n_sample:
                     return None
             else:
                 sampled_indexes_n_sample = self.batch_balencing_sampler(
+                    topic,
                     experience_columns,
                     usable_indexes,
                     experience_count_n_samples,
-                    target_seq_len,
                 )
 
             sampled_indexes = []
@@ -534,56 +507,6 @@ class TensorDockManager:
                 return None
             meta.experience_consumer_status[consumer][sampled_indexes] = 1
             
-        return sampled_indexes
-
-    def batch_seqlen_balance_sampler(
-            self, topic,consumer, usable_indexes, experience_count, get_n_samples=False
-    ):
-        if len(usable_indexes) == experience_count:
-            sampled_indexes = [int(usable_indexes[i]) for i in range(experience_count)]
-            return sampled_indexes
-
-        if get_n_samples:
-            seq_len_list = [
-                sum([
-                    self.topics[topic].seq_len_list[idx * self.topics[topic].n_samples_per_prompt + addition]
-                    for addition in range(self.topics[topic].n_samples_per_prompt)
-                ])
-                for idx in usable_indexes
-            ]
-        else:
-            seq_len_list = [
-                self.topics[topic].seq_len_list[idx]
-                for idx in usable_indexes
-            ]
-
-        self.seq_len_dict = {idx: length for idx, length in zip(usable_indexes, seq_len_list)}
-
-        k_partitions = len(seq_len_list) // experience_count
-        sampled_indexes_idx =  get_seqlen_balanced_partitions(seq_len_list, k_partitions, equal_size=True)
-        if len(sampled_indexes_idx) > 0:
-            sampled_indexes = [int(usable_indexes[i]) for i in sampled_indexes_idx[0]]
-        else:
-            sampled_indexes = None
-        return sampled_indexes
-
-    def batch_balencing_sampler(
-        self,topic, experience_columns, usable_indexes, experience_count, target_seq_len=None
-    ):
-        if target_seq_len is None:
-            weights = torch.ones(len(usable_indexes))
-        else:
-            seq_len = torch.tensor(
-                [
-                    sum([self.topics[topic].seq_len_list[key][idx] for key in experience_columns])
-                    for idx in usable_indexes
-                ]
-            )
-            weights = torch.sigmoid(1 / (torch.abs(seq_len - target_seq_len) + 0.001), dim=0)
-
-        sampled_indexes_idx = torch.multinomial(weights, experience_count, replacement=False).tolist()
-        sampled_indexes = [int(usable_indexes[i]) for i in sampled_indexes_idx]
-
         return sampled_indexes
 
     def all_consumed(self, topic: str, consumer: str) -> bool:
@@ -753,3 +676,143 @@ class TensorDockManager:
     def get_max_len(self, topic: str) -> int:
         meta = self.topics[topic]
         return meta.max_len
+
+    def _fetch_column_values(self, topic: str, column: str, global_indexes: List[int]):
+        """
+        Fetch column values for arbitrary global indexes across shards via Ray.
+        """
+        if not global_indexes:
+            return []
+        meta = self.topics[topic]
+        # group by shard id while keeping original positions
+        shard_groups = {}  # sid -> list[(pos, gi)]
+        for pos, gi in enumerate(global_indexes):
+            sid = self._find_shard_id(meta, gi)
+            if sid is None:
+                raise RuntimeError(f"Global index {gi} does not belong to any shard.")
+            if sid not in shard_groups:
+                shard_groups[sid] = []
+            shard_groups[sid].append((pos, gi))
+
+        # fire RPCs
+        pending = {}
+        for sid, pairs in shard_groups.items():
+            idxs = [gi for _, gi in pairs]
+            pending[sid] = self.data_actors[sid].get_values.remote(topic, column, idxs)
+
+        per_shard_results = {sid: ray.get(obj) for sid, obj in pending.items()}
+
+        # stitch back to original order
+        out = [None] * len(global_indexes)
+        for sid, pairs in shard_groups.items():
+            vals = per_shard_results[sid]
+            for local_i, (pos, _) in enumerate(pairs):
+                out[pos] = vals[local_i]
+        return out
+
+    def batch_seqlen_balance_sampler(
+        self, topic, consumer, usable_indexes, experience_count, get_n_samples=False
+    ):
+        """
+        Same behavior as legacy sampler, except values come from RPC.
+        We first prefetch all needed values into a local experience_data dict:
+            experience_data[col][global_index] -> Tensor
+        Then reuse the legacy summation logic.
+        """
+        meta = self.topics[topic]
+
+        if len(usable_indexes) == experience_count:
+            sampled_indexes = [int(usable_indexes[i].item()) for i in range(experience_count)]
+            return sampled_indexes
+
+        seq_len_columns = self.batch_seqlen_balance_mapper.get(consumer)
+
+        # 1) Collect all global indexes we will need
+        needed_indexes = []
+        if get_n_samples:
+            # prompt-level indexes; expand to sample-level
+            nsp = meta.n_samples_per_prompt
+            for idx in usable_indexes:
+                base = int(idx.item()) * nsp
+                for addition in range(nsp):
+                    needed_indexes.append(base + addition)
+        else:
+            # sample-level indexes
+            for idx in usable_indexes:
+                needed_indexes.append(int(idx.item()))
+
+        # 2) Prefetch via RPC into local experience_data
+        #    experience_data[col][gi] = Tensor
+        experience_data = {}
+        for key in seq_len_columns:
+            experience_data[key] = {}
+            # fetch in the same order as needed_indexes to preserve alignment
+            vals = self._fetch_column_values(topic, key, needed_indexes)
+            # stitch into a dict keyed by global index
+            for i in range(len(needed_indexes)):
+                gi = needed_indexes[i]
+                experience_data[key][gi] = vals[i]
+
+        # 3) Build seq_len_list
+        if get_n_samples:
+            seq_len_list = []
+            nsp = meta.n_samples_per_prompt
+            for idx in usable_indexes:
+                idx_val = int(idx.item())
+                total_len = 0
+                for addition in range(nsp):
+                    for key in seq_len_columns:
+                        total_len += experience_data[key][idx_val * nsp + addition].item()
+                seq_len_list.append(total_len)
+        else:
+            seq_len_list = []
+            for idx in usable_indexes:
+                idx_val = int(idx.item())
+                total_len = 0
+                for key in seq_len_columns:
+                    total_len += experience_data[key][idx_val].item()
+                seq_len_list.append(total_len)
+
+        k_partitions = len(seq_len_list) // experience_count
+        sampled_indexes_idx = get_seqlen_balanced_partitions(seq_len_list, k_partitions, equal_size=True)
+        if len(sampled_indexes_idx) > 0:
+            sampled_indexes = [int(usable_indexes[i].item()) for i in sampled_indexes_idx[0]]
+        else:
+            sampled_indexes = None
+        return sampled_indexes
+
+
+    def batch_balencing_sampler(
+        self, topic, experience_columns, usable_indexes, experience_count, target_seq_len=None
+    ):
+        if target_seq_len is None:
+            weights = torch.ones(len(usable_indexes))
+        else:
+            meta = self.topics[topic]
+
+            # 1) Collect all needed global indexes (sample-level)
+            needed_indexes = [int(idx.item()) for idx in usable_indexes]
+
+            # 2) Prefetch via RPC into a local experience_data dict:
+            #    experience_data[col][gi] -> Tensor
+            experience_data = {}
+            for key in experience_columns:
+                experience_data[key] = {}
+                vals = self._fetch_column_values(topic, key, needed_indexes)
+                for i in range(len(needed_indexes)):
+                    gi = needed_indexes[i]
+                    experience_data[key][gi] = vals[i]
+
+            seq_len = torch.tensor(
+                [
+                    sum([experience_data[key][gi].numel() for key in experience_columns])
+                    for gi in needed_indexes
+                ]
+            )
+            weights = torch.sigmoid(1 / (torch.abs(seq_len - target_seq_len) + 0.001))
+
+        sampled_indexes_idx = torch.multinomial(weights, experience_count, replacement=False).tolist()
+        sampled_indexes = [int(usable_indexes[i].item()) for i in sampled_indexes_idx]
+        
+        return sampled_indexes
+        

@@ -35,6 +35,7 @@ class TensorDockClient:
         # ZeroMQ sockets are not thread-safe; each thread must use its own sockets.
         self._local = threading.local()
         self.logger = ManageLogger(self.__class__.__name__).get_logger()
+        self._dapo_running: Optional[bool] = None
 
     def _get_socket(self, endpoint: str) -> zmq.Socket:
         """Get or create a Dealer socket connected to the given endpoint."""
@@ -48,6 +49,12 @@ class TensorDockClient:
         sock.connect(endpoint)
         tl_sockets[endpoint] = sock
         return sock
+
+    def is_running_dapo(self) -> bool:
+        if self._dapo_running is not None:
+            return self._dapo_running
+        self._dapo_running = ray.get(self.manager.is_running_dapo.remote())
+        return self._dapo_running
 
     def add_topic(
         self,
@@ -190,6 +197,7 @@ class TensorDockClient:
         indexes: List[int] = None,
         get_n_samples: bool = True,
         pad: bool = True,
+        use_batch_seqlen_balance: bool = False,
         topic: str = DEFAULT_TOPIC,
     ) -> Tuple[Dict[str, Union[Tensor, List[Tensor]]], List[int]]:
         """
@@ -228,6 +236,7 @@ class TensorDockClient:
                     experience_columns,
                     experience_count,
                     get_n_samples,
+                    use_batch_seqlen_balance,
                 )
             )
 
@@ -299,8 +308,8 @@ class TensorDockClient:
             topic = DEFAULT_TOPIC
         return ray.get(self.manager.get_metrics.remote(topic))
 
-    def prefetch_request_index(self, experience_num,topic=DEFAULT_TOPIC):
-        return ray.get(self.manager.prefetch_request_index.remote(experience_num,topic))
+    def prefetch_request_index(self, experience_num, topic=DEFAULT_TOPIC):
+        return ray.get(self.manager.prefetch_request_index.remote(experience_num, topic))
 
     def update_metrics(self, key: str = "", value=None, cumulate: bool = False, topic: str = DEFAULT_TOPIC):
         """Update metrics for a topic."""

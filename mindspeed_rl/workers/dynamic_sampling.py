@@ -30,16 +30,15 @@ class DynamicSampling(object):
         assign_batch_size = self.global_batch_size * self.n_samples_per_prompt
         sorted_indexes = get_current_dp_range_indexes(experience_count=experience_count,
                                                       assign_batch_size=assign_batch_size) if self.guarantee_order else None
-        while not ray.get(self.sampling_transfer_dock.all_consumed.remote(experience_consumer_stage)):
-            batch_data, index = ray.get(
-                self.sampling_transfer_dock.get_experience.remote(
+        while not self.td.all_consumed(experience_consumer_stage, topic="sampling"):
+            batch_data, index = self.td.get_experience(
                     experience_consumer_stage,
                     experience_columns,
                     experience_count,
                     indexes=sorted_indexes.pop(0) if self.guarantee_order else None,
-                    get_n_samples=True
+                    get_n_samples=True,
+                    topic="sampling"
                 )
-            )
             batch_data = remove_padding_tensor_dict_to_dict(batch_data)
             if batch_data and index:
                 # filter by metric values
