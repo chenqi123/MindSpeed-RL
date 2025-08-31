@@ -89,9 +89,6 @@ class RayDAPOTrainer(RayBaseTrainer):
 
         self.td_mgr = None
         self.td = None
-        self.sampling_transfer_dock = None
-        self.mm_transfer_dock = None
-        self.mm_sampling_transfer_dock = None
         self.metrics = Metric()
         self.kwargs = kwargs
         self.should_filter = self.kwargs['filter_groups_enable']
