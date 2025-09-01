@@ -30,8 +30,8 @@ class DynamicSampling(object):
         assign_batch_size = self.global_batch_size * self.n_samples_per_prompt
         sorted_indexes = get_current_dp_range_indexes(experience_count=experience_count,
                                                       assign_batch_size=assign_batch_size) if self.guarantee_order else None
-        while not self.td.all_consumed(experience_consumer_stage, topic="sampling"):
-            batch_data, index = self.td.get_experience(
+        while not self.sampling_transfer_dock.all_consumed(experience_consumer_stage):
+            batch_data, index = self.sampling_transfer_dock.get_experience(
                     experience_consumer_stage,
                     experience_columns,
                     experience_count,
@@ -52,15 +52,10 @@ class DynamicSampling(object):
                     logger.info(f"dynamic_sampling: kept_idx_list is empty")
                     continue
 
-                index_list = ray.get(self.td.prefetch_request_index.remote(len(kept_idx_list)))
+                index_list = self.td.prefetch_request_index(len(kept_idx_list))
                 if index_list:
                     kept_idx_list = kept_idx_list[:len(index_list)]
                     experience_data = extract_from_dict(batch_data, kept_idx_list)
                     experience_data = padding_dict_to_tensor_dict(experience_data)
-                    ray.get(self.td.put_experience.remote(experience_data, index_list))
-                    if is_multimodal():
-                        mm_columns = ray.get(self.mm_sampling_transfer_dock.get_columns.remote(experience_consumer_stage))
-                        batch_mm_data = ray.get(self.mm_sampling_transfer_dock.get_experience_dict.remote(mm_columns, kept_idx_list, False))
-                        mm_index_list = [i // self.n_samples_per_prompt for i in index_list]
-                        ray.get(self.mm_td.put_experience.remote(batch_mm_data, mm_index_list))
+                    self.td.put_experience(experience_data, index_list)
 

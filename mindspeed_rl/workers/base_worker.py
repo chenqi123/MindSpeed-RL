@@ -475,7 +475,7 @@ class BaseWorker(BaseRayWorker, ABC):
                 batch_data, index = self.td.get_experience(experience_consumer_stage, experience_columns,
                                              experience_count, indexes=indexes,
                                              get_n_samples=get_n_samples,
-                                             use_batch_seqlen_balance=self.rl_config.use_dp_batch_balance, topic=topic)  # cpu数据
+                                             use_batch_seqlen_balance=self.rl_config.use_dp_batch_balance)  # cpu数据
             batch_data = remove_padding_tensor_dict_to_dict(batch_data)
             if not index:  # 判断是否取出数据，未取出数据为-1
                 index = [-1] * experience_count
@@ -607,7 +607,7 @@ class BaseWorker(BaseRayWorker, ABC):
                 batch_data, index = self.td.get_experience(experience_consumer_stage, experience_columns,
                                              experience_count, indexes=indexes,
                                              get_n_samples=get_n_samples,
-                                             use_batch_seqlen_balance=self.rl_config.use_dp_batch_balance, topic=topic)  # cpu数据
+                                             use_batch_seqlen_balance=self.rl_config.use_dp_batch_balance)  # cpu数据
             batch_data = remove_padding_tensor_dict_to_dict(batch_data)
             if not index:  # 判断是否取出数据，未取出数据为-1
                 index = [-1] * experience_count
@@ -670,16 +670,16 @@ class BaseWorker(BaseRayWorker, ABC):
                                                                                                     use_vllm) == 0:
             output = {key: value.cpu() if not isinstance(value, List) else value for key, value in output.items()}
             output = padding_dict_to_tensor_dict(output)
-            if self.td.is_running_dapo() and is_generate:
-                #if sync:
-                #    ray.get(self.sampling_transfer_dock.put_experience.remote(data_dict=output, indexes=index))
-                #else:
-                self.td.put_experience.remote(data_dict=output, indexes=index, topic="sampling")
+            if self.sampling_transfer_dock and is_generate:
+                if sync:
+                    self.td.put_experience(data_dict=output, indexes=index, topic="sampling")
+                else:
+                    self.sampling_transfer_dock.put_experience(data_dict=output, indexes=index)
             else:
-                #if sync:
-                #    ray.get(self.td.put_experience.remote(data_dict=output, indexes=index))
-                #else:
-                self.td.put_experience.remote(data_dict=output, indexes=index)
+                if sync:
+                   self.td.put_experience(data_dict=output, indexes=index)
+                else:
+                    self.td.put_experience(data_dict=output, indexes=index)
 
     @mstx_timer_decorator
     def collect_transfer_dock_mm_data(self, output, index, use_vllm=False):
