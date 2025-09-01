@@ -38,8 +38,8 @@ class RuleReward(object):
         pad_token_id = self.tokenizer.pad if self.tokenizer.pad else self.tokenizer.eod
         topic = "sampling" if self.td.is_running_dapo() else None
 
-        while not cur_td.all_consumed(experience_consumer_stage):
-            batch_data, index = cur_td.get_experience(
+        while not self.td.all_consumed(experience_consumer_stage, topic=topic):
+            batch_data, index = self.td.get_experience(
                     experience_consumer_stage,
                     experience_columns,
                     experience_count,
