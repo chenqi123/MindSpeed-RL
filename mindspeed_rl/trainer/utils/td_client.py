@@ -7,15 +7,15 @@ import time
 import threading
 from typing import Dict, List, Union, Optional, Tuple
 
-from mindspeed_rl.utils.pad_process import padding_dict_to_tensor_dict, remove_padding_tensor_dict_to_dict
 import torch
 from torch import Tensor
 from torch.nn.utils.rnn import pad_sequence
 from torch.nn import functional as F
-from common.logging import ManageLogger
 
-from trainer.rlxf.utils.metrics import Metric
-from trainer.rlxf.utils.td_utils import deserialize_tensor_lists, pad_data_dict, trans_data_dict_to_experience, unpad_data_dict, serialize_tensor_lists, get_no_pad_length
+from mindspeed_rl.utils.loggers import Loggers
+from mindspeed_rl.utils.metrics import Metric
+from mindspeed_rl.trainer.utils.td_utils import deserialize_tensor_lists, pad_data_dict, trans_data_dict_to_experience, unpad_data_dict, serialize_tensor_lists, get_no_pad_length
+from mindspeed_rl.utils.pad_process import padding_dict_to_tensor_dict, remove_padding_tensor_dict_to_dict
 
 
 
@@ -34,7 +34,7 @@ class TensorDockClient:
         # Per-thread storage for ZMQ sockets to ensure thread-safety.
         # ZeroMQ sockets are not thread-safe; each thread must use its own sockets.
         self._local = threading.local()
-        self.logger = ManageLogger(self.__class__.__name__).get_logger()
+        self.logger = Loggers(self.__class__.__name__)
         self._dapo_running: Optional[bool] = None
 
     def _get_socket(self, endpoint: str) -> zmq.Socket:

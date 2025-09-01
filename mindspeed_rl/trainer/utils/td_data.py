@@ -7,7 +7,7 @@ from typing import List, Dict, Any, Optional, Tuple
 from torch import Tensor
 from ray.util import get_node_ip_address
 
-from common.logging import ManageLogger
+from mindspeed_rl.utils.loggers import Loggers
 from dataclasses import dataclass, field
 
 from trainer.rlxf.utils.td_utils import deserialize_tensor_lists, serialize_tensor_lists
@@ -31,7 +31,7 @@ class TensorDockShard:
         - shard_id: ID of this shard (for logging).
         - port: TCP port to bind the ZMQ Router server on.
         """
-        self.logger = ManageLogger(self.__class__.__name__).get_logger()
+        self.logger = Loggers(self.__class__.__name__)
 
         self.shard_id = shard_id
         self.tables: Dict[str, ExperienceTable] = {}

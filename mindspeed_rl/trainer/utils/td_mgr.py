@@ -80,7 +80,7 @@ class TensorDockManager:
         - nums_td_data: Number of TD_DATA shards to create.
         - base_port: Starting port number for TD_DATA servers. If None, shards bind to a random available port.
         """
-        self.logger = Loggers(self.__class__.__name__).get_logger()
+        self.logger = Loggers(self.__class__.__name__)
         self.nums_td_data = nums_td_data
         # if(self.nums_td_data>8):
         #     raise ValueError("Not support TD_DATA nums larger than 8.")
