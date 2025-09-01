@@ -670,16 +670,16 @@ class BaseWorker(BaseRayWorker, ABC):
                                                                                                     use_vllm) == 0:
             output = {key: value.cpu() if not isinstance(value, List) else value for key, value in output.items()}
             output = padding_dict_to_tensor_dict(output)
-            if self.sampling_transfer_dock and is_generate:
-                if sync:
-                    self.td.put_experience(data_dict=output, indexes=index, topic="sampling")
-                else:
-                    self.sampling_transfer_dock.put_experience(data_dict=output, indexes=index)
+            if self.td.is_running_dapo() and is_generate:
+                #if sync:
+                #    ray.get(self.sampling_transfer_dock.put_experience.remote(data_dict=output, indexes=index))
+                #else:
+                self.td.put_experience(data_dict=output, indexes=index, topic="sampling")
             else:
-                if sync:
-                   self.td.put_experience(data_dict=output, indexes=index)
-                else:
-                    self.td.put_experience(data_dict=output, indexes=index)
+                #if sync:
+                #    ray.get(self.td.put_experience.remote(data_dict=output, indexes=index))
+                #else:
+                self.td.put_experience(data_dict=output, indexes=index)
 
     @mstx_timer_decorator
     def collect_transfer_dock_mm_data(self, output, index, use_vllm=False):
