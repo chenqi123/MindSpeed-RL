@@ -38,7 +38,7 @@ class RuleReward(object):
         pad_token_id = self.tokenizer.pad if self.tokenizer.pad else self.tokenizer.eod
         topic = "sampling" if self.td.is_running_dapo() else None
 
-        while not self.td.all_consumed.remote(experience_consumer_stage, topic=topic):
+        while not self.td.all_consumed(experience_consumer_stage, topic=topic):
             batch_data, index = self.td.get_experience(
                     experience_consumer_stage,
                     experience_columns,
@@ -83,8 +83,8 @@ class RuleReward(object):
                     output = padding_dict_to_tensor_dict(output)
                     self.td.put_experience(data_dict=output, indexes=index, topic=topic)
                 else:
-                    mm_columns = ray.get(self.mm_td.get_columns.remote(experience_consumer_stage))
-                    batch_mm_data = ray.get(self.mm_td.get_experience.remote(mm_columns, index))
+                    mm_columns = self.td.get_columns(experience_consumer_stage)
+                    batch_mm_data = self.td.get_experience(mm_columns, index)
                     batch_data.update(batch_mm_data)
 
                     reward_tensor = torch.zeros((batch_data['responses'].size(0), 1), dtype=torch.float32)

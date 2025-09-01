@@ -52,10 +52,10 @@ class DynamicSampling(object):
                     logger.info(f"dynamic_sampling: kept_idx_list is empty")
                     continue
 
-                index_list = ray.get(self.td.prefetch_request_index.remote(len(kept_idx_list)))
+                index_list = self.td.prefetch_request_index(len(kept_idx_list))
                 if index_list:
                     kept_idx_list = kept_idx_list[:len(index_list)]
                     experience_data = extract_from_dict(batch_data, kept_idx_list)
                     experience_data = padding_dict_to_tensor_dict(experience_data)
-                    ray.get(self.td.put_experience.remote(experience_data, index_list))
+                    self.td.put_experience(experience_data, index_list)
 
