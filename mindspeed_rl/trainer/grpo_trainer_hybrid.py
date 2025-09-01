@@ -219,7 +219,7 @@ class RayGRPOTrainer(RayBaseTrainer):
                         batch, indexes = prepare_prompts_experience(batch, self.n_samples_per_prompt,
                                                                 self.dataset_additional_keys,
                                                                 add_another_batch=True)
-                        ray.get(self.transfer_dock.put_experience.remote(data_dict=batch, indexes=indexes, is_prompt=True))
+                        self.td.put_experience(data_dict=batch, indexes=indexes, is_prompt=True)
                 else:
                     batch, indexes = prepare_prompts_experience(batch, self.n_samples_per_prompt,
                                                                     self.dataset_additional_keys)
@@ -268,11 +268,12 @@ class RayGRPOTrainer(RayBaseTrainer):
                 self.actor_worker.update(self.kl_ctrl, self.skip_actor_log_prob)
 
                 # collect metrics
-                grpo_data_metrics = compute_grpo_data_metrics(self.transfer_dock,
+                grpo_data_metrics = compute_grpo_data_metrics(self.td,
                                                               self.global_batch_size * self.n_samples_per_prompt,
                                                               self.tokenizer,
                                                               self.global_batch_size * self.n_samples_per_prompt,
                                                               self.guarantee_order)
+                breakpoint()
                 metrics_result = self.td.get_metrics()
 
             metrics_result = metrics_post_processing(metrics_result)
