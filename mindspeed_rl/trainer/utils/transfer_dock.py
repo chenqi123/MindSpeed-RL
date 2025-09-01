@@ -379,7 +379,7 @@ class GRPOTransferDock(TransferDock):
         consumer: str,
         experience_columns: List[str],
         experience_count: int = None,
-        dp_size: int = 1, #用于
+        dp_size: int = 1,
         indexes: List[int] = None,
         get_n_samples: bool = True,
         use_batch_seqlen_balance: bool = False
@@ -458,7 +458,7 @@ class GRPOTransferDock(TransferDock):
             experience_columns.append('age')
             age_list = [torch.tensor([i]) for i in self.age[indexes]]
             experience.append(age_list)
-            ## 标记response已经不新了
+            ## 状态量都在取sample时刷新
             self.experience_data_status["responses"][indexes] = 0
             self.experience_data_status["response_length"][indexes] = 0
             sample_num = len(indexes)
@@ -480,6 +480,7 @@ class GRPOTransferDock(TransferDock):
         self,
         data_dict: Dict[str, Union[Tensor, List[Tensor]]],
         indexes: List[int] = None,
+        is_prompt: bool = False
     ):
         """Put data into specified columns and rows.
 
@@ -497,11 +498,9 @@ class GRPOTransferDock(TransferDock):
             )
         data_dict = remove_padding_tensor_dict_to_dict(data_dict)
 
-        # PR：用法警告
         if self.enable_partial_rollout and self.GBS_train == 0:
             raise ValueError("GBS for update must be provided when enabling partial rollout")
 
-        # PR：用法警告
         if self.enable_partial_rollout and 'responses' in data_dict.keys():
             if 'rollout_completed' not in data_dict.keys():
                 raise ValueError(
@@ -510,7 +509,6 @@ class GRPOTransferDock(TransferDock):
 
         experience_columns, experience = trans_input_to_experience(data_dict)
 
-        # PR：更新是否已完成
         if "responses" in experience_columns: # 确定是rollout阶段
             if self.enable_partial_rollout:  # 确定partial rollout功能开启
                 rollout_completed_col_id = experience_columns.index('rollout_completed')
@@ -522,10 +520,15 @@ class GRPOTransferDock(TransferDock):
                             self.rollout_completed[idx] = 1
 
         self._put(experience_columns, experience, indexes)
-
-        # PR：取消已消费，标记partial_rollout可以继续消费
+        # _get之后会刷新角色消费状态，所以需要再更新一下
         if ("responses" in experience_columns) and self.enable_partial_rollout:
             self.experience_consumer_status['actor_rollout'][indexes] = copy.deepcopy(self.rollout_completed[indexes])
+        if self.enable_partial_rollout and is_prompt:
+            self.experience_data_status['responses'][indexes] = 1
+            self.experience_data_status['response_length'][indexes] = 1
+            for i in indexes:
+                self.experience_data['responses'][i] = torch.tensor([-1], dtype=torch.int32)
+                self.experience_data['response_length'][i] = torch.tensor([0], dtype=torch.int32)
 
     def _sample_ready_index(
         self,
