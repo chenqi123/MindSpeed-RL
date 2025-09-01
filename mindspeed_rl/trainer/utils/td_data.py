@@ -3,14 +3,13 @@ import ray
 import zmq
 import pickle
 import threading
+from dataclasses import dataclass, field
 from typing import List, Dict, Any, Optional, Tuple
 from torch import Tensor
 from ray.util import get_node_ip_address
 
 from mindspeed_rl.utils.loggers import Loggers
-from dataclasses import dataclass, field
-
-from trainer.rlxf.utils.td_utils import deserialize_tensor_lists, serialize_tensor_lists
+from mindspeed_rl.trainer.utils.td_utils import deserialize_tensor_lists, serialize_tensor_lists
 
 @dataclass()
 class ExperienceTable:
@@ -266,7 +265,6 @@ class TensorDockShard:
     def get_values(self, topic: str, column: str, global_indexes: List[int]) -> List[Tensor]:
         """
         Return stored values for the given column at the specified global indexes.
-        No validation, rely on upper layer correctness.
         """
         tbl = self.tables[topic]
         lo = tbl.global_offset
