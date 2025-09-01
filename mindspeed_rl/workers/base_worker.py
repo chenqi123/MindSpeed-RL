@@ -472,11 +472,10 @@ class BaseWorker(BaseRayWorker, ABC):
                                                                      experience_count, dp_world_size, indexes=indexes,
                                                                      get_n_samples=get_n_samples)  # cpu数据
             else:
-                batch_data, index = ray.get(
-                    self.td.get_experience(experience_consumer_stage, experience_columns,
+                batch_data, index = self.td.get_experience(experience_consumer_stage, experience_columns,
                                              experience_count, indexes=indexes,
                                              get_n_samples=get_n_samples,
-                                             use_batch_seqlen_balance=self.rl_config.use_dp_batch_balance))  # cpu数据
+                                             use_batch_seqlen_balance=self.rl_config.use_dp_batch_balance)  # cpu数据
             batch_data = remove_padding_tensor_dict_to_dict(batch_data)
             if not index:  # 判断是否取出数据，未取出数据为-1
                 index = [-1] * experience_count
@@ -605,11 +604,10 @@ class BaseWorker(BaseRayWorker, ABC):
                                                                      experience_count, dp_world_size, indexes=indexes,
                                                                      get_n_samples=get_n_samples)  # cpu数据
             else:
-                batch_data, index = ray.get(
-                    self.td.get_experience(experience_consumer_stage, experience_columns,
+                batch_data, index = self.td.get_experience(experience_consumer_stage, experience_columns,
                                              experience_count, indexes=indexes,
                                              get_n_samples=get_n_samples,
-                                             use_batch_seqlen_balance=self.rl_config.use_dp_batch_balance))  # cpu数据
+                                             use_batch_seqlen_balance=self.rl_config.use_dp_batch_balance)  # cpu数据
             batch_data = remove_padding_tensor_dict_to_dict(batch_data)
             if not index:  # 判断是否取出数据，未取出数据为-1
                 index = [-1] * experience_count
@@ -676,12 +674,12 @@ class BaseWorker(BaseRayWorker, ABC):
                 if sync:
                     self.td.put_experience(data_dict=output, indexes=index, topic="sampling")
                 else:
-                    self.sampling_transfer_dock.put_experience.remote(data_dict=output, indexes=index)
+                    self.sampling_transfer_dock.put_experience(data_dict=output, indexes=index)
             else:
                 if sync:
                    self.td.put_experience(data_dict=output, indexes=index)
                 else:
-                    self.td.put_experience.remote(data_dict=output, indexes=index)
+                    self.td.put_experience(data_dict=output, indexes=index)
 
     @mstx_timer_decorator
     def collect_transfer_dock_mm_data(self, output, index, use_vllm=False):

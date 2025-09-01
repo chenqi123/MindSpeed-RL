@@ -169,20 +169,16 @@ class CriticWorkerBase(BaseWorker):
                     MsProbe.save_data({"values": values})
 
                 end_time = time.time()
-                ray.get(
-                    self.td.update_metrics.remote(
-                        "timing/critic_model",
-                        value=[round(end_time, 4), round(start_time, 4)],
-                        cumulate=True
-                    )
+                self.td.update_metrics(
+                    "timing/critic_model",
+                    value=[round(end_time, 4), round(start_time, 4)],
+                    cumulate=True
                 )
-                ray.get(
-                self.td.update_metrics.remote(
+                self.td.update_metrics(
                     "end_time/critic_model",
                     value=[round(end_time, 4)],
                     cumulate=True
                 )
-            )
 
         profiler_step(critic_compute_values_profiler)
         MsProbe.debugger_stop('critic_compute_values')
@@ -205,7 +201,7 @@ class CriticWorkerBase(BaseWorker):
         learning_rate = None
         for param_group in self.optimizer.param_groups:
             learning_rate = param_group['lr']
-        ray.get(self.td.update_metrics.remote(key='critic/lr', value=learning_rate))
+        self.td.update_metrics(key='critic/lr', value=learning_rate)
         sorted_indexes = self.get_dp_range_indexes(
             experience_count,
             use_vllm=False
@@ -239,15 +235,13 @@ class CriticWorkerBase(BaseWorker):
                 self.num_floating_point_operations_so_far += num_floating_point_operations(self.args,
                                                                                            self.megatron_config.global_batch_size)
                 if self.parallel_state.is_pipeline_last_stage(ignore_virtual=True) and self.parallel_state.get_tensor_model_parallel_rank() == 0 and self.parallel_state.get_context_parallel_rank() == 0:
-                    ray.get(self.td.update_metrics.remote(value=metrics, cumulate=True))
-                    ray.get(
-                        self.td.update_metrics.remote(
-                            "timing/update_critic",
-                            value=[round(time.time(), 4), round(start_time, 4)],
-                            cumulate=True
-                        )
+                    self.td.update_metrics(value=metrics, cumulate=True)
+                    self.td.update_metrics(
+                        "timing/update_critic",
+                        value=[round(time.time(), 4), round(start_time, 4)],
+                        cumulate=True
                     )
-                    
+
         self.critic_offloader.offload_optimizer()
         self.critic_offloader.offload_grad()
         self.critic_offloader.offload_param()

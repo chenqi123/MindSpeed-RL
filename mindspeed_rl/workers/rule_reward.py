@@ -38,16 +38,14 @@ class RuleReward(object):
         pad_token_id = self.tokenizer.pad if self.tokenizer.pad else self.tokenizer.eod
         cur_td = self.sampling_transfer_dock if self.sampling_transfer_dock else self.td
 
-        while not ray.get(cur_td.all_consumed.remote(experience_consumer_stage)):
-            batch_data, index = ray.get(
-                cur_td.get_experience.remote(
+        while not cur_td.all_consumed(experience_consumer_stage):
+            batch_data, index = cur_td.get_experience(
                     experience_consumer_stage,
                     experience_columns,
                     experience_count,
                     indexes=sorted_indexes.pop(0) if self.rl_config.guarantee_order else None,
                     get_n_samples=True
-                )
-            )  # cpu数据
+                )# cpu数据
             batch_data = remove_padding_tensor_dict_to_dict(batch_data)
             if batch_data and index:
                 batch_data = pad_experience(batch_data, pad_token_id) # multiple, tp_size
@@ -72,7 +70,7 @@ class RuleReward(object):
                     )
 
                     for key, value in metrics.items():
-                        ray.get(self.td.update_metrics.remote(key, value=value, cumulate=True))
+                        self.td.update_metrics(key, value=value, cumulate=True)
 
                     output = {"rm_scores": rm_scores}
                     if self.rl_config.filter_groups_enable:
@@ -82,10 +80,10 @@ class RuleReward(object):
                         output["metric_for_dapo"] = metric
                     logger.info("finish compute scores")
                     output = padding_dict_to_tensor_dict(output)
-                    cur_td.put_experience.remote(data_dict=output, indexes=index)
+                    cur_td.put_experience(data_dict=output, indexes=index)
                 else:
-                    mm_columns = ray.get(self.mm_td.get_columns.remote(experience_consumer_stage))
-                    batch_mm_data = ray.get(self.mm_td.get_experience.remote(mm_columns, index))
+                    mm_columns = self.td.get_columns(experience_consumer_stage)
+                    batch_mm_data = self.td.get_experience(mm_columns, index)
                     batch_data.update(batch_mm_data)
 
                     reward_tensor = torch.zeros((batch_data['responses'].size(0), 1), dtype=torch.float32)
@@ -108,4 +106,4 @@ class RuleReward(object):
                     reward_tensor = reward_tensor_normalized.reshape(original_shape)
                     output = {"rm_scores": rm_scores, "token_level_rewards": reward_tensor}
                     output = padding_dict_to_tensor_dict(output)
-                    self.td.put_experience.remote(data_dict=output, indexes=index)
+                    self.td.put_experience(data_dict=output, indexes=index)
