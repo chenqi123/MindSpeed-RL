@@ -30,8 +30,8 @@ class DynamicSampling(object):
         assign_batch_size = self.global_batch_size * self.n_samples_per_prompt
         sorted_indexes = get_current_dp_range_indexes(experience_count=experience_count,
                                                       assign_batch_size=assign_batch_size) if self.guarantee_order else None
-        while not self.sampling_transfer_dock.all_consumed(experience_consumer_stage):
-            batch_data, index = self.sampling_transfer_dock.get_experience(
+        while not self.td.all_consumed(experience_consumer_stage, topic="sampling"):
+            batch_data, index = self.td.get_experience(
                     experience_consumer_stage,
                     experience_columns,
                     experience_count,
