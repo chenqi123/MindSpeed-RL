@@ -231,7 +231,7 @@ class ActorHybridWorkerBase(BaseWorker):
         learning_rate = None
         for param_group in self.optimizer.param_groups:
             learning_rate = param_group['lr']
-        ray.get(self.td.update_metrics.remote(key='actor/lr', value=learning_rate))
+        self.td.update_metrics(key='actor/lr', value=learning_rate)
         sorted_indexes = self.get_dp_range_indexes(
             experience_count,
             use_vllm=False
@@ -266,13 +266,11 @@ class ActorHybridWorkerBase(BaseWorker):
                 self.num_floating_point_operations_so_far += num_floating_point_operations(self.args,
                                                                                            self.megatron_config.global_batch_size)
                 if self.parallel_state.is_pipeline_last_stage(ignore_virtual=True) and self.parallel_state.get_tensor_model_parallel_rank() == 0 and self.parallel_state.get_context_parallel_rank() == 0:
-                    ray.get(self.td.update_metrics.remote(value=metrics, cumulate=True))
-                    ray.get(
-                        self.td.update_metrics.remote(
-                            "timing/update",
-                            value=[round(time.time(), 4), round(start_time, 4)],
-                            cumulate=True
-                        )
+                    self.td.update_metrics(value=metrics, cumulate=True))
+                    self.td.update_metrics(
+                        "timing/update",
+                        value=[round(time.time(), 4), round(start_time, 4)],
+                        cumulate=True
                     )
 
         self.iteration += 1
@@ -283,12 +281,10 @@ class ActorHybridWorkerBase(BaseWorker):
         start_sharding_exit_train = time.time()
         self.sharding_manager.exit_train_mode()
         sharding_train_interval += (time.time() - start_sharding_exit_train)
-        ray.get(
-            self.td.update_metrics.remote(
-                "timing/resharding_to_train",
-                value=[sharding_train_interval],
-                cumulate=True
-            )
+        self.td.update_metrics(
+            "timing/resharding_to_train",
+            value=[sharding_train_interval],
+            cumulate=True
         )
         profiler_step(self.actor_profiler)
         logger.info("finish actor update")
@@ -362,13 +358,13 @@ class ActorHybridWorkerBase(BaseWorker):
             if self.enable_partial_rollout:
                 torch.distributed.barrier()
         end_time = time.time()
-        ray.get(
-                self.td.update_metrics.remote(
-                    "timing/rollout",
-                    value=[round(end_time, 4), round(start_time, 4)],
-                    cumulate=True
-                )
+
+        self.td.update_metrics(
+            "timing/rollout",
+            value=[round(end_time, 4), round(start_time, 4)],
+            cumulate=True
         )
+
 
         profiler_step(actor_generate_profiler)
         MsProbe.debugger_stop('actor_generate_sequences')
@@ -379,13 +375,10 @@ class ActorHybridWorkerBase(BaseWorker):
             self.sharding_manager.exit_infer_mode()
             torch.cuda.empty_cache()
             sharding_infer_interval += (time.time() - start_sharding_exit_infer)
-
-            ray.get(
-                self.td.update_metrics.remote(
-                    "timing/resharding_to_infer",
-                    value=[sharding_infer_interval],
-                    cumulate=True
-                )
+            self.td.update_metrics(
+                "timing/resharding_to_infer",
+                value=[sharding_infer_interval],
+                cumulate=True
             )
         logger.info("finish generate_sequences")
 
@@ -598,19 +591,15 @@ class ActorHybridWorkerBase(BaseWorker):
                     output = {'old_log_prob': log_probs}
                     self.collect_transfer_dock_data(output, index)
                 end_time = time.time()
-                ray.get(
-                        self.td.update_metrics.remote(
-                            "timing/old_log_p",
-                            value=[round(end_time, 4), round(start_time, 4)],
-                            cumulate=True
-                        )
+                self.td.update_metrics(
+                    "timing/old_log_p",
+                    value=[round(end_time, 4), round(start_time, 4)],
+                    cumulate=True
                 )
-                ray.get(
-                        self.td.update_metrics.remote(
-                            "end_time/old_log_p",
-                            value=[round(end_time, 4)],
-                            cumulate=True
-                        )
+                self.td.update_metrics(
+                    "end_time/old_log_p",
+                    value=[round(end_time, 4)],
+                    cumulate=True
                 )
         self.sharding_manager.exit_forward_mode()
         torch.cuda.empty_cache()

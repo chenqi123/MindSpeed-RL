@@ -71,7 +71,7 @@ class RuleReward(object):
                     )
 
                     for key, value in metrics.items():
-                        ray.get(self.td.update_metrics.remote(key, value=value, cumulate=True))
+                        self.td.update_metrics(key, value=value, cumulate=True)
 
                     output = {"rm_scores": rm_scores}
                     if self.rl_config.filter_groups_enable:
@@ -81,7 +81,7 @@ class RuleReward(object):
                         output["metric_for_dapo"] = metric
                     logger.info("finish compute scores")
                     output = padding_dict_to_tensor_dict(output)
-                    self.td.put_experience.remote(data_dict=output, indexes=index, topic=topic)
+                    self.td.put_experience(data_dict=output, indexes=index, topic=topic)
                 else:
                     mm_columns = ray.get(self.mm_td.get_columns.remote(experience_consumer_stage))
                     batch_mm_data = ray.get(self.mm_td.get_experience.remote(mm_columns, index))
@@ -107,4 +107,4 @@ class RuleReward(object):
                     reward_tensor = reward_tensor_normalized.reshape(original_shape)
                     output = {"rm_scores": rm_scores, "token_level_rewards": reward_tensor}
                     output = padding_dict_to_tensor_dict(output)
-                    self.td.put_experience.remote(data_dict=output, indexes=index)
+                    self.td.put_experience(data_dict=output, indexes=index)
