@@ -172,8 +172,8 @@ class TensorDockManager:
         n_samples_per_prompt: int,
         experience_columns: List[str],
         experience_consumers: List[str],
-        timeout = 5.0,
-        metrics=None,
+        timeout: float,
+        metrics: Metric,
     ) -> None:
         """
         Register a topic and create storage tables on all shards.

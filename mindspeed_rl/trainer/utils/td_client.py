@@ -62,7 +62,8 @@ class TensorDockClient:
         n_samples_per_prompt: int,
         experience_columns: List[str],
         experience_consumers: List[str],
-        metrics: Metric,
+        timeout: float = 5.0,
+        metrics: Metric = None,
         topic: str = DEFAULT_TOPIC,
     ) -> None:
         """
@@ -75,7 +76,7 @@ class TensorDockClient:
         if not topic:
             raise ValueError("Topic must be non-empty")
         ray.get(self.manager.add_topic.remote(
-            topic, prompts_num, n_samples_per_prompt, experience_columns, experience_consumers, metrics
+            topic, prompts_num, n_samples_per_prompt, experience_columns, experience_consumers, timeout=timeout, metrics=metrics
         ))
         self.logger.info(
             f"TD_Client: Created topic '{topic}' with prompts_num={prompts_num}, "
