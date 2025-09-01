@@ -159,7 +159,6 @@ class VitWorkerBase(BaseWorker):
                 "end_time/vit",
                 value=[round(vit_end_time, 4)]
             )
-
         if self.rl_config.colocate_actor_and_vit:
             start_offload_time = time.time()
             self.vit_manager.offload_param()

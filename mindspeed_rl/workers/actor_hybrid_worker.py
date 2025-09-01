@@ -256,8 +256,8 @@ class ActorHybridWorkerBase(BaseWorker):
                     self.td.update_metrics(value=metrics, cumulate=True)
                     self.td.update_metrics(
                         "timing/update",
-                        value = [round(time.time(), 4), round(start_time, 4)],
-                        cumulate = True
+                        value=[round(time.time(), 4), round(start_time, 4)],
+                        cumulate=True
                     )
 
         self.iteration += 1
@@ -345,6 +345,7 @@ class ActorHybridWorkerBase(BaseWorker):
             if self.enable_partial_rollout:
                 torch.distributed.barrier()
         end_time = time.time()
+
         self.td.update_metrics(
             "timing/rollout",
             value=[round(end_time, 4), round(start_time, 4)],
