@@ -673,12 +673,12 @@ class BaseWorker(BaseRayWorker, ABC):
                 #if sync:
                 #    ray.get(self.sampling_transfer_dock.put_experience.remote(data_dict=output, indexes=index))
                 #else:
-                self.td.put_experience.remote(data_dict=output, indexes=index, topic="sampling")
+                self.td.put_experience(data_dict=output, indexes=index, topic="sampling")
             else:
                 #if sync:
                 #    ray.get(self.td.put_experience.remote(data_dict=output, indexes=index))
                 #else:
-                self.td.put_experience.remote(data_dict=output, indexes=index)
+                self.td.put_experience(data_dict=output, indexes=index)
 
     @mstx_timer_decorator
     def collect_transfer_dock_mm_data(self, output, index, use_vllm=False):
