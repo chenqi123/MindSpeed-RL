@@ -256,8 +256,8 @@ class ActorHybridWorkerBase(BaseWorker):
                     self.td.update_metrics(value=metrics, cumulate=True)
                     self.td.update_metrics(
                         "timing/update",
-                        value=[round(time.time(), 4), round(start_time, 4)],
-                        cumulate=True
+                        value = [round(time.time(), 4), round(start_time, 4)],
+                        cumulate = True
                     )
 
         self.iteration += 1
@@ -286,9 +286,8 @@ class ActorHybridWorkerBase(BaseWorker):
     def get_partial_rollout_stop_signal(self):
         if not self.enable_partial_rollout:
             return False
-        # TODO: need paritial_rollout -> td.get_updete_ready
-        td = self.sampling_transfer_dock if self.sampling_transfer_dock else self.td
-        return td.get_update_ready(require_max_age_all_finished=self.rl_config.require_max_age_all_finished)
+        topic = "sampling" if self.td.is_running_dapo() else None
+        return self.td.get_update_ready(require_max_age_all_finished=self.rl_config.require_max_age_all_finished, topic=topic)
 
     @mstx_timer_decorator
     def generate_sequences(self):
@@ -306,9 +305,8 @@ class ActorHybridWorkerBase(BaseWorker):
             experience_columns.extend(['responses', 'response_length', 'age'])
 
         if self.enable_partial_rollout and (self.rl_config.async_engine or self.iteration == self.megatron_config.train_iters - 1):
-            td = self.sampling_transfer_dock if self.sampling_transfer_dock else self.td
-            # TODO: need method -> get_incomplete_response_num in td
-            incomplete_resp_num = td.get_incomplete_response_num()
+            topic = "sampling" if self.td.is_running_dapo() else None
+            incomplete_resp_num = self.td.get_incomplete_response_num.remote(topic=topic)
             experience_count = int(np.ceil(incomplete_resp_num / self.generate_config.data_parallel_size))
         else:
             experience_count = self.rl_config.actor_rollout_dispatch_size
