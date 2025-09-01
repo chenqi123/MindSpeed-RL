@@ -31,7 +31,7 @@ class TensorDockShard:
         - shard_id: ID of this shard (for logging).
         - port: TCP port to bind the ZMQ Router server on.
         """
-        self.logger = Loggers(self.__class__.__name__).get_logger()
+        self.logger = Loggers(self.__class__.__name__)
 
         self.shard_id = shard_id
         self.tables: Dict[str, ExperienceTable] = {}

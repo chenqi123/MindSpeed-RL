@@ -34,7 +34,7 @@ class TensorDockClient:
         # Per-thread storage for ZMQ sockets to ensure thread-safety.
         # ZeroMQ sockets are not thread-safe; each thread must use its own sockets.
         self._local = threading.local()
-        self.logger = Loggers(self.__class__.__name__).get_logger()
+        self.logger = Loggers(self.__class__.__name__)
         self._dapo_running: Optional[bool] = None
 
     def _get_socket(self, endpoint: str) -> zmq.Socket:
