@@ -111,7 +111,7 @@ class RayDAPOTrainer(RayBaseTrainer):
 
     def transfer_dock_init(self):
         
-        #TODO config读取
+        #TODO get *nums_td_data* and *base_port* from the config file
         nums_td_data = 1
         base_port = None
 
