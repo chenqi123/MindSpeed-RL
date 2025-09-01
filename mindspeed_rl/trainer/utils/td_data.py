@@ -109,7 +109,6 @@ class TensorDockShard:
                 continue
             identity, command = msg[0], msg[1].decode()
             # Handle commands
-            # TODO ZMQ Router/Dealer 模式下“空分隔帧”缺失
             if command == "GET":
                 # Expected frames: [identity, "GET", <pickle_data>]
                 if len(msg) < 3:
@@ -160,7 +159,6 @@ class TensorDockShard:
         """
         Core insertion of experience data into this shard at the specified global indexes.
         """
-        #TODO 验证put和get一起并行是安全的
         # 1. Validate indexes provided
         if topic not in self.tables:
             raise ValueError(f"Unknown topic '{topic}'")
@@ -263,3 +261,17 @@ class TensorDockShard:
         if self._server_thread.is_alive():
             self._server_thread.join(timeout=1)
         self.logger.info(f"TD_DATA[{self.shard_id}]: Shutdown complete.")
+
+
+    def get_values(self, topic: str, column: str, global_indexes: List[int]) -> List[Tensor]:
+        """
+        Return stored values for the given column at the specified global indexes.
+        No validation, rely on upper layer correctness.
+        """
+        tbl = self.tables[topic]
+        lo = tbl.global_offset
+        values = []
+        for gi in global_indexes:
+            li = gi - lo
+            values.append(tbl.data[column][li])
+        return values

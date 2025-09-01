@@ -36,16 +36,17 @@ class RuleReward(object):
                                                       assign_batch_size=assign_batch_size) if self.rl_config.guarantee_order else None
 
         pad_token_id = self.tokenizer.pad if self.tokenizer.pad else self.tokenizer.eod
-        cur_td = self.sampling_transfer_dock if self.sampling_transfer_dock else self.td
+        topic = "sampling" if self.td.is_running_dapo() else None
 
-        while not cur_td.all_consumed(experience_consumer_stage):
-            batch_data, index = cur_td.get_experience(
+        while not self.td.all_consumed.remote(experience_consumer_stage, topic=topic):
+            batch_data, index = self.td.get_experience(
                     experience_consumer_stage,
                     experience_columns,
                     experience_count,
                     indexes=sorted_indexes.pop(0) if self.rl_config.guarantee_order else None,
-                    get_n_samples=True
-                )# cpu数据
+                    get_n_samples=True,
+                    topic=topic,
+            )  # cpu数据
             batch_data = remove_padding_tensor_dict_to_dict(batch_data)
             if batch_data and index:
                 batch_data = pad_experience(batch_data, pad_token_id) # multiple, tp_size
@@ -80,7 +81,7 @@ class RuleReward(object):
                         output["metric_for_dapo"] = metric
                     logger.info("finish compute scores")
                     output = padding_dict_to_tensor_dict(output)
-                    cur_td.put_experience(data_dict=output, indexes=index)
+                    self.td.put_experience(data_dict=output, indexes=index, topic=topic)
                 else:
                     mm_columns = self.td.get_columns(experience_consumer_stage)
                     batch_mm_data = self.td.get_experience(mm_columns, index)

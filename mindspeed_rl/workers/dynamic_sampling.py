@@ -36,7 +36,8 @@ class DynamicSampling(object):
                     experience_columns,
                     experience_count,
                     indexes=sorted_indexes.pop(0) if self.guarantee_order else None,
-                    get_n_samples=True
+                    get_n_samples=True,
+                    topic="sampling"
                 )
             batch_data = remove_padding_tensor_dict_to_dict(batch_data)
             if batch_data and index:

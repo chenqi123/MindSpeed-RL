@@ -15,7 +15,6 @@ from mindspeed_rl.utils.tokenizer import BaseTokenizer
 from mindspeed_rl.workers.rule_reward import RuleReward
 from mindspeed_rl.trainer.base import RayBaseTrainer
 from mindspeed_rl.config_cls.mindstudio_config import ProfilerConfig
-from mindspeed_rl.trainer.utils import GRPOTransferDock, MMGRPOTransferDock
 from mindspeed_rl.trainer.utils.compute_utils import compute_advantage, compute_grpo_data_metrics
 from mindspeed_rl.workers.scheduler.launcher import RayActorGroup
 from mindspeed_rl.utils.loggers import Loggers
@@ -109,10 +108,51 @@ class RayGRPOTrainer(RayBaseTrainer):
         self.set_actor_log_prob_skip_flag()
 
     def transfer_dock_init(self):
-        self.td_mgr = TensorDockManager.remote()
+        #TODO config读取
+        nums_td_data = 1
+        base_port = None
+        self.td_mgr = TensorDockManager.remote(nums_td_data, base_port)
         ray.get(self.td_mgr.init_ready.remote())
+
         self.td = get_tensordock_client()
-        # use default topic
+
+        experience_columns = [
+            "prompts",
+            "prompt_length",
+            "responses",
+            "response_length",
+            "attention_mask",
+            "labels",
+            "input_ids",
+            "input_ids_length",
+            "actor_rollout",
+            "rm_scores",
+            "token_level_rewards",
+            "old_log_prob",
+            "ref_log_prob",
+            "advantages",
+            "returns"
+        ]
+        experience_consumers = [
+            "trainer",
+            "actor_rollout",
+            "actor_image_embeds",
+            "actor_log_prob",
+            "ref_log_prob",
+            "actor_train",
+            "compute_advantage",
+            "rule_reward",
+            "reward_scores",
+            "grpo_metrics"
+        ]
+        self.td.add_topic(prompts_num = self.td_max_len,
+                          n_samples_per_prompt = self.n_samples_per_prompt,
+                          experience_columns = experience_columns,
+                          experience_consumers = experience_consumers,
+                          metrics = self.metrics,
+                          # topic = DEFAULT_TOPIC
+                          )
+        '''
         self.td.add_topic(self.td_max_len, self.n_samples_per_prompt,
                           max_age=self.partial_rollout_max_split,
                           GBS_train=self.global_batch_size,
@@ -120,6 +160,7 @@ class RayGRPOTrainer(RayBaseTrainer):
                           addition_columns=self.addition_columns,
                           addition_consumers=self.addition_consumers,
                           )
+        
         if is_multimodal():
             # TODO:self.reuse_image_embeds,
             # topic: multimodal
@@ -130,6 +171,7 @@ class RayGRPOTrainer(RayBaseTrainer):
                               addition_columns=self.addition_columns,
                               addition_consumers=self.addition_consumers,
                               topic="multimodal")
+        '''
 
         self.actor_worker.sync_init_transfer_dock()
         self.ref_worker.sync_init_transfer_dock()
@@ -183,7 +225,8 @@ class RayGRPOTrainer(RayBaseTrainer):
                 else:
                     batch, indexes = prepare_prompts_experience(batch, self.n_samples_per_prompt,
                                                                     self.dataset_additional_keys)
-                    self.td.put_experience(data_dict=batch, indexes=indexes, is_prompt=True)
+                    self.td.put_experience(data_dict=batch, indexes=indexes)                                                
+                    # self.td.put_experience(data_dict=batch, indexes=indexes, is_prompt=True)
                 if is_multimodal():
                     self.td.clear_topic(topic="multimodal")
                     self.td.put_experience(batch, indexes=[i for i in range(

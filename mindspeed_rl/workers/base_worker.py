@@ -172,10 +172,9 @@ class BaseWorker(BaseRayWorker, ABC):
             rank_flg = (get_tensor_model_parallel_rank(self.parallel_state, use_vllm) == 0 and
                         get_pipeline_model_parallel_rank(self.parallel_state, use_vllm) == 0)
         if rank_flg:
-            if self.sampling_transfer_dock and is_generate:
-                status = torch.tensor(
-                    int(not self.td.all_consumed(experience_consumer_stage, topic="sampling")),
-                    device=current_device)
+            if self.td.is_running_dapo() and is_generate:
+                status = torch.tensor(int(not self.td.all_consumed(experience_consumer_stage, topic="sampling")),
+                                      device=current_device)
             else:
                 status = torch.tensor(int(not self.td.all_consumed(experience_consumer_stage)),
                                       device=current_device)
@@ -460,22 +459,22 @@ class BaseWorker(BaseRayWorker, ABC):
         batch_data_length = {}
         batch_mm_data = {}
         if server_flag:
-            if self.sampling_transfer_dock and is_generate:
-                td = self.sampling_transfer_dock
+            if self.td.is_running_dapo() and is_generate:
+                topic = "sampling"
             else:
-                td = self.td
+                topic = None
 
             if enable_partial_rollout:
                 # 获取单条数据，不满足的位置补重复样本
                 dp_world_size = self.parallel_state.get_data_parallel_world_size()
                 batch_data, index = self.td.get_experience(experience_consumer_stage, experience_columns,
                                                                      experience_count, dp_world_size, indexes=indexes,
-                                                                     get_n_samples=get_n_samples)  # cpu数据
+                                                                     get_n_samples=get_n_samples, topic=topic)  # cpu数据
             else:
                 batch_data, index = self.td.get_experience(experience_consumer_stage, experience_columns,
                                              experience_count, indexes=indexes,
                                              get_n_samples=get_n_samples,
-                                             use_batch_seqlen_balance=self.rl_config.use_dp_batch_balance)  # cpu数据
+                                             use_batch_seqlen_balance=self.rl_config.use_dp_batch_balance, topic=topic)  # cpu数据
             batch_data = remove_padding_tensor_dict_to_dict(batch_data)
             if not index:  # 判断是否取出数据，未取出数据为-1
                 index = [-1] * experience_count
@@ -592,22 +591,22 @@ class BaseWorker(BaseRayWorker, ABC):
                         get_pipeline_model_parallel_rank(self.parallel_state, use_vllm) == 0)
 
         if rank_flg:
-            if self.sampling_transfer_dock and is_generate:
-                td = self.sampling_transfer_dock
+            if self.td.is_running_dapo() and is_generate:
+                topic = "sampling"
             else:
-                td = self.td
+                topic = None
 
             if enable_partial_rollout:
                 # 获取单条数据，不满足的位置补重复样本
                 dp_world_size = self.parallel_state.get_data_parallel_world_size()
                 batch_data, index = self.td.get_experience(experience_consumer_stage, experience_columns,
                                                                      experience_count, dp_world_size, indexes=indexes,
-                                                                     get_n_samples=get_n_samples)  # cpu数据
+                                                                     get_n_samples=get_n_samples, topic=topic)  # cpu数据
             else:
                 batch_data, index = self.td.get_experience(experience_consumer_stage, experience_columns,
                                              experience_count, indexes=indexes,
                                              get_n_samples=get_n_samples,
-                                             use_batch_seqlen_balance=self.rl_config.use_dp_batch_balance)  # cpu数据
+                                             use_batch_seqlen_balance=self.rl_config.use_dp_batch_balance, topic=topic)  # cpu数据
             batch_data = remove_padding_tensor_dict_to_dict(batch_data)
             if not index:  # 判断是否取出数据，未取出数据为-1
                 index = [-1] * experience_count
@@ -670,16 +669,16 @@ class BaseWorker(BaseRayWorker, ABC):
                                                                                                     use_vllm) == 0:
             output = {key: value.cpu() if not isinstance(value, List) else value for key, value in output.items()}
             output = padding_dict_to_tensor_dict(output)
-            if self.sampling_transfer_dock and is_generate:
-                if sync:
-                    self.td.put_experience(data_dict=output, indexes=index, topic="sampling")
-                else:
-                    self.sampling_transfer_dock.put_experience(data_dict=output, indexes=index)
+            if self.td.is_running_dapo() and is_generate:
+                #if sync:
+                #    ray.get(self.sampling_transfer_dock.put_experience.remote(data_dict=output, indexes=index))
+                #else:
+                self.td.put_experience.remote(data_dict=output, indexes=index, topic="sampling")
             else:
-                if sync:
-                   self.td.put_experience(data_dict=output, indexes=index)
-                else:
-                    self.td.put_experience(data_dict=output, indexes=index)
+                #if sync:
+                #    ray.get(self.td.put_experience.remote(data_dict=output, indexes=index))
+                #else:
+                self.td.put_experience.remote(data_dict=output, indexes=index)
 
     @mstx_timer_decorator
     def collect_transfer_dock_mm_data(self, output, index, use_vllm=False):
