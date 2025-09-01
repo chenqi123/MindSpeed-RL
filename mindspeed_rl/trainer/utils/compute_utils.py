@@ -29,6 +29,7 @@ from mindspeed_rl.trainer.utils.transfer_dock import pad_experience
 from mindspeed_rl.utils.utils import mstx_timer_decorator
 from mindspeed_rl.utils.loggers import Loggers
 from mindspeed_rl.utils.compute import compute_kl_penalty
+from mindspeed_rl.trainer.utils.td_client import get_tensordock_client
 
 
 class AdaptiveKLController:
@@ -193,7 +194,7 @@ def compute_group_norm_advantage_return(
 
 @ray.remote
 @mstx_timer_decorator
-def compute_advantage(td, gamma, lam, adv_estimator, experience_count, tokenizer, global_batch_size, guarantee_order, n_sample_per_prompt, use_kl_in_reward=False):
+def compute_advantage(gamma, lam, adv_estimator, experience_count, tokenizer, global_batch_size, guarantee_order, n_sample_per_prompt, use_kl_in_reward=False):
     """
     Compute the advantage function based on different adv_estimator
 
@@ -210,6 +211,7 @@ def compute_advantage(td, gamma, lam, adv_estimator, experience_count, tokenizer
     Returns:
         None
     """
+    td = get_tensordock_client()
     experience_consumer_stage = "compute_advantage"
     if adv_estimator == "gae":
         experience_columns = ["values", "responses", "token_level_rewards", "response_length"]

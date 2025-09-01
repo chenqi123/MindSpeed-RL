@@ -308,7 +308,6 @@ class RayGRPOTrainer(RayBaseTrainer):
 
         start_adv_time = time.time()
         compute_advantage_ref = compute_advantage.options(num_cpus=self.num_cpus_for_local_task).remote(
-            self.td,
             self.gamma,
             self.lam,
             adv_estimator=self.adv_estimator,
