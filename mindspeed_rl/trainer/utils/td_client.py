@@ -9,17 +9,15 @@ from typing import Dict, List, Union, Optional, Tuple
 
 import torch
 from torch import Tensor
-from torch.nn.utils.rnn import pad_sequence
-from torch.nn import functional as F
 
 from mindspeed_rl.utils.loggers import Loggers
 from mindspeed_rl.utils.metrics import Metric
-from mindspeed_rl.trainer.utils.td_utils import deserialize_tensor_lists, pad_data_dict, trans_data_dict_to_experience, unpad_data_dict, serialize_tensor_lists, get_no_pad_length
+from mindspeed_rl.trainer.utils.td_utils import deserialize_tensor_lists, trans_data_dict_to_experience, serialize_tensor_lists
 from mindspeed_rl.utils.pad_process import padding_dict_to_tensor_dict, remove_padding_tensor_dict_to_dict
 
 
 
-DEFAULT_TOPIC = "Trainer"
+DEFAULT_TOPIC = "default_topic"
 
 class TensorDockClient:
     def __init__(self, manager_handle):
@@ -62,7 +60,8 @@ class TensorDockClient:
         n_samples_per_prompt: int,
         experience_columns: List[str],
         experience_consumers: List[str],
-        metrics: Metric,
+        timeout: float = 5.0,
+        metrics: Metric = None,
         topic: str = DEFAULT_TOPIC,
     ) -> None:
         """
@@ -75,7 +74,7 @@ class TensorDockClient:
         if not topic:
             raise ValueError("Topic must be non-empty")
         ray.get(self.manager.add_topic.remote(
-            topic, prompts_num, n_samples_per_prompt, experience_columns, experience_consumers, metrics
+            topic, prompts_num, n_samples_per_prompt, experience_columns, experience_consumers, timeout=timeout, metrics=metrics
         ))
         self.logger.info(
             f"TD_Client: Created topic '{topic}' with prompts_num={prompts_num}, "
@@ -83,6 +82,7 @@ class TensorDockClient:
             f"experience_columns={experience_columns}, "
             f"experience_consumers={experience_consumers}"
         )
+
     def delete_topic(self, topic: str = DEFAULT_TOPIC) -> None:
         """
         Delete the specified topic, including tables on the manager and all shards.
@@ -115,7 +115,6 @@ class TensorDockClient:
 
     def register_consumer_columns_mapping(self, columns_dict:Dict[str, List[str]], topic=DEFAULT_TOPIC)-> None:
         ray.get(self.manager.register_consumer_columns_mapping.remote(columns_dict,topic))
-
 
     def put_experience(
         self,
@@ -208,12 +207,12 @@ class TensorDockClient:
         2. Ask the manager to allocate shard(s) and their indexes.
         3. For each shard endpoint, send a GET request over ZMQ with timeout.
         4. Collect raw lists of 1D Tensors from all shards.
-        5. Optionally pad via pad_data_dict and return with global indexes.
+        5. Optionally pad and return with global indexes.
 
         Returns:
             - data_batch: dict mapping column names to either
-                * a padded 2D Tensor (if do_pad=True), or
-                * a list of 1D Tensors (if do_pad=False)
+                * a padded 2D Tensor (if pad=True), or
+                * a list of 1D Tensors (if pad=False)
             - returned_indexes: list of all global indexes fetched
         """
         start_time = time.perf_counter()
@@ -222,13 +221,18 @@ class TensorDockClient:
         if experience_columns is None:
             raise RuntimeError(f"The incoming column is empty.")
 
-        # 1. Disallow explicit indexes
+        # 2. Allocate shards and indexes
         shard_map: Dict[str, List[int]] = []
-
         if indexes is not None:
-            shard_map =  ray.get(self.manager.allocate_shard_for_indexes.remote(topic,indexes))
+            shard_map =  ray.get(
+                self.manager.allocate_shard_for_indexes.remote(
+                    topic,
+                    consumer,
+                    experience_columns,
+                    indexes,
+                )
+            )
         else:
-            # 2. Allocate shards and indexes
             shard_map = ray.get(
                 self.manager.allocate_shard_and_indexes.remote(
                     topic,
@@ -239,7 +243,6 @@ class TensorDockClient:
                     use_batch_seqlen_balance,
                 )
             )
-
         if not shard_map:
             return None, None
 

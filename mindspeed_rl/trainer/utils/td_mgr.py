@@ -15,8 +15,6 @@ from mindspeed_rl.trainer.utils.td_utils import get_seqlen_balanced_partitions
 
 @dataclass()
 class TopicMeta:
-    #TODO 目前是prompts作为分配到每个TD_DATA的最小粒度，后面可能要sample
-
     prompts_num: int
     n_samples_per_prompt: int
     nums_td_data: int
@@ -82,8 +80,6 @@ class TensorDockManager:
         """
         self.logger = Loggers(self.__class__.__name__)
         self.nums_td_data = nums_td_data
-        # if(self.nums_td_data>8):
-        #     raise ValueError("Not support TD_DATA nums larger than 8.")
 
         self.topics: Dict[str, TopicMeta] = {}
 
@@ -97,7 +93,7 @@ class TensorDockManager:
             "actor_train": ["prompt_length", "response_length"]
         }
 
-        #TODO: 以下是检测所有Ray结点，并依此尽量分散放置TD_DATA来避免TD_DATA都在同一个物理节点上，该方案并不优雅
+        #TODO: 以下是检测所有Ray结点，并依此尽量分散放置TD_DATA来避免TD_DATA都在同一个物理节点上，可以替换为指定放置
         all_nodes = [node for node in ray.nodes() if node["Alive"]]
         target_node_ips = [
             node["NodeManagerAddress"]
@@ -172,8 +168,8 @@ class TensorDockManager:
         n_samples_per_prompt: int,
         experience_columns: List[str],
         experience_consumers: List[str],
-        timeout = 5.0,
-        metrics=None,
+        timeout: float,
+        metrics: Metric,
     ) -> None:
         """
         Register a topic and create storage tables on all shards.
@@ -252,14 +248,14 @@ class TensorDockManager:
         # Add new topic with updated sizes
         self.add_topic(topic, prompts_num, n_samples_per_prompt,
                        experience_columns, experience_consumers, metrics)
+        
     def get_shard_for_indexes(
         self,
         topic: str,
         indexes: List[int]
     ) -> Dict[str, List[int]]:
         """
-        Determine which TD_DATA shard(s) should handle the given global indexes
-        for a put_experience operation, and group indexes by shard endpoint.
+        Determine which TD_DATA shard(s) should handle the given global indexes, and group indexes by shard endpoint.
         """
         if not indexes:
             raise ValueError("No indexes provided for get_shard_for_indexes.")
@@ -284,17 +280,23 @@ class TensorDockManager:
         # Remove shards with no assigned indexes
         return {ep: idxs for ep, idxs in endpoint_map.items() if idxs}
 
-    def allocate_shard_for_indexes(self, consumer, indexes: List[int], topic) -> Dict[str, List[int]]:
-        self.topics[topic].experience_consumer_status[consumer][indexes] = 1
-        experience_columns = self.get_columns(topic,consumer)
+
+    def allocate_shard_for_indexes(
+        self,
+        topic: str,
+        consumer: str,
+        experience_columns: List[str],
+        indexes: List[int],
+    ) -> Optional[Dict[str, List[int]]]:
+        meta = self.topics[topic]
+
         if len(indexes) == 0:
             return [[] for _ in range(len(experience_columns))]
-
-        if max(indexes) >= self.topics[topic].max_len:
+        if max(indexes) >= meta.max_len:
             raise ValueError(
-                f"Get experience index {max(indexes)} exceeds the Transfer Dock range {self.topics[topic].max_len}."
+                f"Get experience index {max(indexes)} exceeds the Transfer Dock range {meta.max_len}."
             )
-
+        
         start_time = time.time()
         ready_indexes = []
         while True:
@@ -302,7 +304,7 @@ class TensorDockManager:
             for idx in indexes:
                 all_ready = True
                 for col in experience_columns:
-                    if self.topics[topic].experience_data_status[col][idx] != 1:
+                    if meta.experience_data_status[col][idx] != 1:
                         all_ready = False
                         break
                 if all_ready:
@@ -316,12 +318,13 @@ class TensorDockManager:
                 break
 
             elapsed_time = time.time() - start_time
-            if elapsed_time > self.topics[topic].timeout:
+            if elapsed_time > meta.timeout:
                 self.logger.info(f"TIMEOUT: data_ready has slept {elapsed_time} seconds, some indexes may not be ready")
                 break
 
             time.sleep(0.1)
 
+        meta.experience_consumer_status[consumer][ready_indexes] = 1
         return self.get_shard_for_indexes(topic, ready_indexes)
 
     def allocate_shard_and_indexes(
@@ -588,8 +591,6 @@ class TensorDockManager:
         Update the data readiness status for given columns at specified indexes.
         This should be called by TD_DATA shards after they finish storing new data.
         """
-        #TODO check 线程安全性
-        #TODO check 是否要同步去做
         if not indexes or not columns:
             return
         if topic not in self.topics:
@@ -600,7 +601,6 @@ class TensorDockManager:
             if col in meta.experience_data_status:
                 # Set status to 1 for all given indexes in this column
                 meta.experience_data_status[col][indexes] = 1  # advanced indexing on torch tensor
-        # Note: We do not alter consumer statuses here. Consumers will be marked upon get_experience.
     
     def get_metrics(self, topic: str):
         if topic not in self.topics:
