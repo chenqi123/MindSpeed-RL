@@ -92,9 +92,7 @@ class RayGRPOTrainer(RayBaseTrainer):
             partial_rollout_max_split=partial_rollout_max_split,
             **kwargs
         )
-
-        self.transfer_dock = None
-        self.mm_transfer_dock = None
+        self.td = None
         self.enable_partial_rollout = self.partial_rollout_max_split > 1
         self.metrics = Metric()
         self.reuse_image_embeds = self.actor_worker.rl_config.reuse_image_embeds
@@ -310,7 +308,7 @@ class RayGRPOTrainer(RayBaseTrainer):
 
         start_adv_time = time.time()
         compute_advantage_ref = compute_advantage.options(num_cpus=self.num_cpus_for_local_task).remote(
-            self.transfer_dock,
+            self.td,
             self.gamma,
             self.lam,
             adv_estimator=self.adv_estimator,
