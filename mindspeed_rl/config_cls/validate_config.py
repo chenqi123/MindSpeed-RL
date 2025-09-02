@@ -80,6 +80,14 @@ def validate_rl_args(
             raise ValueError(
                 "'multimodal' models cannot use 'use_remove_padding' feature! "
                 "Please set 'use_remove_padding=False' in the RLConfig.")
+        
+        # ref 进程独立与掩盖配置校验
+    if rl_config.colocated_worker and not ref_config:
+        raise ValueError("Ref worker set independently need to set ref_config!")
+
+    if rl_config.ref_overlap and not rl_config.colocated_worker:
+        raise ValueError("If we want to use ref worker overlap, we need to set the ref worker independently first!")
+      
 
     # 校验资源分配合理性
     def _validate_resource(resource, t_size, p_size, c_size, component):
