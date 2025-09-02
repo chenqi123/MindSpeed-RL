@@ -764,6 +764,7 @@ class ActorHybridWorkerBase(BaseWorker):
             infer_tensor_parallel_size=self.generate_config.infer_tensor_parallel_size,
             infer_pipeline_parallel_size=self.generate_config.infer_pipeline_parallel_size,
             infer_expert_parallel_size=self.generate_config.infer_expert_parallel_size,
+            infer_expert_tensor_parallel_size=self.generate_config.infer_expert_tensor_parallel_size
             num_layer_list=self.megatron_config.num_layer_list,
             moe_tp_extend_ep=self.megatron_config.moe_tp_extend_ep,
             parallel_state=self.parallel_state,

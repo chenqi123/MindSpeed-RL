@@ -33,7 +33,8 @@ PYTHON_ARGS="
     --train-ep 1 \
     --infer-tp 2 \
     --infer-pp 1 \
-    --infer-ep 1
+    --infer-ep 1 \
+    --infer-etp 1
 "
 
 echo "start test_resharding st: tp reduce"

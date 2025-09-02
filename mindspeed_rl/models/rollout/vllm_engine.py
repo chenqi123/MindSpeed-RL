@@ -41,6 +41,7 @@ class VLLMInferEngine(BaseInferEngine):
             infer_tensor_parallel_size: int,
             infer_pipeline_parallel_size: int,
             infer_expert_parallel_size: int,
+            infer_expert_tensor_parallel_size: int,
             sampling_config: dict,
             prompt_type: str = None,
             prompt_type_path: str = None,
@@ -72,6 +73,7 @@ class VLLMInferEngine(BaseInferEngine):
             infer_tensor_parallel_size (int): Tensor parallel size during inference.
             infer_pipeline_parallel_size (int): Pipeline parallel size during inference.
             infer_expert_parallel_size (int): Expert parallel size during inference.
+            infer_expert_tensor_parallel_size (int): Expert tensor parallel size during inference.
             sampling_config (dict): Configuration for text generation sampling.
             enable_prefix_caching (bool): Whether to enable prefix caching.
             num_scheduler_steps (int): Num scheduler steps. Default is 1.
@@ -94,6 +96,7 @@ class VLLMInferEngine(BaseInferEngine):
             infer_tensor_parallel_size=infer_tensor_parallel_size,
             infer_pipeline_parallel_size=infer_pipeline_parallel_size,
             infer_expert_parallel_size=infer_expert_parallel_size,
+            infer_expert_tensor_parallel_size=infer_expert_tensor_parallel_size,
             max_num_seqs=max_num_seqs,
             max_model_len=max_model_len,
             dtype=dtype,
@@ -150,7 +153,8 @@ class VLLMInferEngine(BaseInferEngine):
                 train_pipeline_model_parallel_size=train_pipeline_parallel_size,
                 train_expert_model_parallel_size=train_expert_parallel_size,
                 infer_expert_model_parallel_size=infer_expert_parallel_size,
-                train_context_model_parallel_size=train_context_parallel_size
+                train_context_model_parallel_size=train_context_parallel_size,
+                infer_expert_tensor_parallel_size=infer_expert_tensor_parallel_size
             )
 
         if load_format == "megatron":
