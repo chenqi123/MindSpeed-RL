@@ -61,4 +61,3 @@ VERL_PATH=path_to_verl pip install -e .
 # 启动训练
 
 安装成功后，参考verl正常运行模型即可
-
