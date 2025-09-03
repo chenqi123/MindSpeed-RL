@@ -140,6 +140,7 @@ class TensorDockShard:
                             payload["experience_columns"],
                             deserialize_tensor_lists(payload["experience_bytes"]),
                             payload["indexes"],
+                            payload["partial_ready_mask"],
                         )
                         self.router.send_multipart([identity, b"ACK"])
                     except Exception as e:
@@ -153,7 +154,8 @@ class TensorDockShard:
         topic: str,
         experience_columns: List[str],
         experience: List[List[Tensor]],
-        indexes: List[int]
+        indexes: List[int],
+        partial_ready_mask: Optional[List[bool]],
     ) -> None:
         """
         Core insertion of experience data into this shard at the specified global indexes.
@@ -188,7 +190,7 @@ class TensorDockShard:
                 tbl.data[col][local_idx] = val
         # 6. Notify manager of updated columns
         try:
-            ray.get(self.manager.update_data_status.remote(topic, indexes, experience_columns))
+            ray.get(self.manager.update_data_status.remote(topic, indexes, experience_columns, partial_ready_mask))
         except Exception as e:
             self.logger.info(f"TD_DATA[{self.shard_id}]: update_data_status failed: {e}")
 

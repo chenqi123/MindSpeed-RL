@@ -120,6 +120,7 @@ class TensorDockClient:
         self,
         data_dict: Dict[str, Union[Tensor, List[Tensor]]],
         indexes: List[int],
+        partial_ready_mask: Optional[List[bool]],
         unpad: bool = True,
         topic: str = DEFAULT_TOPIC,
     ) -> None:
@@ -165,11 +166,18 @@ class TensorDockClient:
             # pre-serialize tensors to bytes to avoid pickle's high overhead on raw tensors
             sub_experience_bytes=serialize_tensor_lists(sub_experience)
 
+            # slice the partial_ready_mask for this shard's indexes
+            if partial_ready_mask:
+                sub_partial_ready_mask = [partial_ready_mask[pos_map[i]] for i in idx_subset]
+            else:
+                sub_partial_ready_mask = None
+
             payload = {
                 "topic": topic,
                 "experience_columns": columns,
                 "experience_bytes": sub_experience_bytes,
                 "indexes": idx_subset,
+                "partial_ready_mask": sub_partial_ready_mask,
             }
             pickled_payload = pickle.dumps(payload)
 

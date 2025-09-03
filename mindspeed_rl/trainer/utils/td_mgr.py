@@ -586,7 +586,7 @@ class TensorDockManager:
             raise ValueError(f"Unknown topic '{topic}'")
         return self.topics[topic].n_samples_per_prompt
     
-    def update_data_status(self, topic: str, indexes: List[int], columns: List[str]) -> None:
+    def update_data_status(self, topic: str, indexes: List[int], columns: List[str], partial_ready_mask: Optional[List[bool]]) -> None:
         """
         Update the data readiness status for given columns at specified indexes.
         This should be called by TD_DATA shards after they finish storing new data.
@@ -596,11 +596,16 @@ class TensorDockManager:
         if topic not in self.topics:
             raise ValueError(f"Unknown topic '{topic}'")
         meta = self.topics[topic]
-        # Mark each specified column as updated (1) at those index positions
+        # Mark each specified column as updated at those index positions
         for col in columns:
             if col in meta.experience_data_status:
-                # Set status to 1 for all given indexes in this column
-                meta.experience_data_status[col][indexes] = 1  # advanced indexing on torch tensor
+                for i, idx in enumerate(indexes):
+                    if partial_ready_mask:
+                        # Set status to 2 for partially-ready items (where mask is True)
+                        # and 1 for fully-ready items (where mask is False)                        
+                        meta.experience_data_status[col][idx] = 2 if partial_ready_mask[i] else 1
+                    else:
+                        meta.experience_data_status[col][idx] = 1
     
     def get_metrics(self, topic: str):
         if topic not in self.topics:
