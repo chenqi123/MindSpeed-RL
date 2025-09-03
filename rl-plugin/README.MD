@@ -44,7 +44,19 @@ pip install -e .
 cd ..
 ```
 
-## 3、安装插件
+## 3、安装 MindSpeed 与 Megatron
+```bash
+# MindSpeed
+git clone https://gitee.com/ascend/MindSpeed.git
+cd MindSpeed
+pip install -e .
+cd ..
+
+# Megatron
+pip install git+https://github.com/NVIDIA/Megatron-LM.git@core_v0.12.1
+```
+
+## 4、安装插件
 ```bash
 # 请确保 vllm 已正确安装并且之后不会做覆盖
 git clone https://gitee.com/ascend/MindSpeed-RL.git
