@@ -333,6 +333,7 @@ class TensorDockManager:
         consumer: str,
         experience_columns: List[str],
         experience_count: int,
+        enable_partial_rollout : Optional[bool],
         get_n_samples: bool,
         use_batch_seqlen_balance: bool,
     ) -> Optional[Dict[str, List[int]]]:
@@ -375,6 +376,7 @@ class TensorDockManager:
                 consumer,
                 experience_count,
                 experience_columns,
+                enable_partial_rollout,
                 use_batch_seqlen_balance,
             )
         else:
@@ -383,6 +385,7 @@ class TensorDockManager:
                 consumer,
                 experience_count,
                 experience_columns,
+                enable_partial_rollout,
                 use_batch_seqlen_balance,
             )
 
@@ -410,24 +413,41 @@ class TensorDockManager:
             consumer: str,
             experience_count: int,
             experience_columns: List[str],
+            enable_partial_rollout : Optional[bool],
             use_batch_seqlen_balance: bool,
     ) -> Optional[List[int]]:
         meta = self.topics[topic]
 
         with meta.consumer_sampling_lock[consumer]:
             not_consumed_indexes = meta.experience_consumer_status[consumer] == 0
-            data_ready_indexes = torch.all(
-                torch.stack(
-                    [meta.experience_data_status[single_column] == 1 for single_column in experience_columns]
-                ), dim=0,
-            )
+            if enable_partial_rollout and consumer == 'actor_rollout':
+                # Allow extraction of partial rollout results (status == 1 or 2) for continued generation
+                data_ready_indexes = torch.all(
+                    torch.stack(
+                        [meta.experience_data_status[single_column] != 0 for single_column in experience_columns]
+                    ), dim=0,
+                )
+            else:                
+                data_ready_indexes = torch.all(
+                    torch.stack(
+                        [meta.experience_data_status[single_column] == 1 for single_column in experience_columns]
+                    ), dim=0,
+                )
 
             usable_indexes = (not_consumed_indexes & data_ready_indexes).nonzero(as_tuple=True)[0]
 
-            if len(usable_indexes) < experience_count or experience_count <= 0:
+            if len(usable_indexes) < experience_count:
+                if enable_partial_rollout and consumer == 'actor_rollout':
+                    experience_count = len(usable_indexes)
+                else:
+                    return None
+            
+            if experience_count <= 0:
                 return None
 
-            if consumer in self.batch_seqlen_balance_mapper and use_batch_seqlen_balance and len(
+            if self.enable_partial_rollout and consumer == 'actor_rollout':
+                sampled_indexes = [int(i) for i in usable_indexes[:experience_count]]
+            elif consumer in self.batch_seqlen_balance_mapper and use_batch_seqlen_balance and len(
                     usable_indexes) % experience_count == 0:
                 sampled_indexes = self.batch_seqlen_balance_sampler(
                     topic, consumer, usable_indexes, experience_count, get_n_samples=False
@@ -448,6 +468,7 @@ class TensorDockManager:
             consumer: str,
             experience_count: int,
             experience_columns: List[str],
+            enable_partial_rollout : Optional[bool],
             use_batch_seqlen_balance: bool,
     ) -> Optional[List[int]]:
         meta = self.topics[topic]
