@@ -333,7 +333,7 @@ class TensorDockManager:
         consumer: str,
         experience_columns: List[str],
         experience_count: int,
-        enable_partial_rollout : Optional[bool],
+        allow_partial_ready : Optional[bool],
         get_n_samples: bool,
         use_batch_seqlen_balance: bool,
     ) -> Optional[Dict[str, List[int]]]:
@@ -376,7 +376,7 @@ class TensorDockManager:
                 consumer,
                 experience_count,
                 experience_columns,
-                enable_partial_rollout,
+                allow_partial_ready,
                 use_batch_seqlen_balance,
             )
         else:
@@ -385,7 +385,7 @@ class TensorDockManager:
                 consumer,
                 experience_count,
                 experience_columns,
-                enable_partial_rollout,
+                allow_partial_ready,
                 use_batch_seqlen_balance,
             )
 
@@ -413,7 +413,7 @@ class TensorDockManager:
             consumer: str,
             experience_count: int,
             experience_columns: List[str],
-            enable_partial_rollout : Optional[bool],
+            allow_partial_ready : Optional[bool],
             use_batch_seqlen_balance: bool,
     ) -> Optional[List[int]]:
         meta = self.topics[topic]
@@ -421,7 +421,7 @@ class TensorDockManager:
         with meta.consumer_sampling_lock[consumer]:
             not_consumed_indexes = meta.experience_consumer_status[consumer] == 0
 
-            if enable_partial_rollout and consumer == 'actor_rollout':
+            if allow_partial_ready:
                 # Allow extraction of partial rollout results (status == 1 or 2) for continued generation
                 data_ready_indexes = torch.all(
                     torch.stack(
@@ -468,7 +468,7 @@ class TensorDockManager:
             consumer: str,
             experience_count: int,
             experience_columns: List[str],
-            enable_partial_rollout : Optional[bool],
+            allow_partial_ready : Optional[bool],
             use_batch_seqlen_balance: bool,
     ) -> Optional[List[int]]:
         meta = self.topics[topic]

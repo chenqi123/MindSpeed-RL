@@ -202,7 +202,7 @@ class TensorDockClient:
         experience_columns: List[str],
         experience_count: int,
         indexes: List[int] = None,
-        enable_partial_rollout : Optional[bool] = False,
+        allow_partial_ready : Optional[bool] = False,
         get_n_samples: bool = True,
         pad: bool = True,
         use_batch_seqlen_balance: bool = False,
@@ -248,7 +248,7 @@ class TensorDockClient:
                     consumer,
                     experience_columns,
                     experience_count,
-                    enable_partial_rollout,
+                    allow_partial_ready,
                     get_n_samples,
                     use_batch_seqlen_balance,
                 )
