@@ -333,9 +333,9 @@ class TensorDockManager:
         consumer: str,
         experience_columns: List[str],
         experience_count: int,
-        allow_partial_ready : Optional[bool],
         get_n_samples: bool,
         use_batch_seqlen_balance: bool,
+        allow_partial_ready : bool = False,
     ) -> Optional[Dict[str, List[int]]]:
         """
         Allocate a set of global indexes for a consumer and group them by shard endpoint.
@@ -413,8 +413,9 @@ class TensorDockManager:
             consumer: str,
             experience_count: int,
             experience_columns: List[str],
-            allow_partial_ready : Optional[bool],
             use_batch_seqlen_balance: bool,
+            allow_partial_ready : bool = False,
+            indexes_already_sorted : bool = False,
     ) -> Optional[List[int]]:
         meta = self.topics[topic]
 
@@ -433,9 +434,7 @@ class TensorDockManager:
                 if len(usable_indexes) < experience_count:
                     experience_count = len(usable_indexes)
                 if experience_count <= 0:
-                    return None
-
-                sampled_indexes = [int(i) for i in usable_indexes[:experience_count]]
+                    return None                
             else:
                 data_ready_indexes = torch.all(
                     torch.stack(
@@ -447,17 +446,19 @@ class TensorDockManager:
                 if len(usable_indexes) < experience_count or experience_count <= 0:
                     return None
                     
-                if consumer in self.batch_seqlen_balance_mapper and use_batch_seqlen_balance and len(
-                        usable_indexes) % experience_count == 0:
-                    sampled_indexes = self.batch_seqlen_balance_sampler(
-                        topic, consumer, usable_indexes, experience_count, get_n_samples=False
-                    )
-                    if not sampled_indexes:
-                        return None
-                else:
-                    sampled_indexes = self.batch_balencing_sampler(
-                        topic, experience_columns, usable_indexes, experience_count
-                    )
+            if indexes_already_sorted:
+                sampled_indexes = [int(i) for i in usable_indexes[:experience_count]]
+            elif consumer in self.batch_seqlen_balance_mapper and use_batch_seqlen_balance and len(
+                    usable_indexes) % experience_count == 0:
+                sampled_indexes = self.batch_seqlen_balance_sampler(
+                    topic, consumer, usable_indexes, experience_count, get_n_samples=False
+                )
+                if not sampled_indexes:
+                    return None
+            else:
+                sampled_indexes = self.batch_balencing_sampler(
+                    topic, experience_columns, usable_indexes, experience_count
+                )
             meta.experience_consumer_status[consumer][sampled_indexes] = 1
 
         return sampled_indexes
@@ -468,8 +469,8 @@ class TensorDockManager:
             consumer: str,
             experience_count: int,
             experience_columns: List[str],
-            allow_partial_ready : Optional[bool],
             use_batch_seqlen_balance: bool,
+            indexes_already_sorted : bool = False,
     ) -> Optional[List[int]]:
         meta = self.topics[topic]
 
@@ -498,10 +499,13 @@ class TensorDockManager:
             )
  
             usable_indexes = (not_consumed_indexes & data_ready_indexes).nonzero(as_tuple=True)[0]
-            if len(usable_indexes) < experience_count_n_samples:
+            if len(usable_indexes) < experience_count_n_samples or \
+                    meta.experience_consumer_status[consumer].sum() >= meta.GBS_train * meta.n_samples_per_prompt:
                 return None
 
-            if consumer in self.batch_seqlen_balance_mapper and use_batch_seqlen_balance and len(
+            if indexes_already_sorted:
+                sampled_indexes_n_sample = [int(i) for i in usable_indexes[:experience_count_n_samples]]
+            elif consumer in self.batch_seqlen_balance_mapper and use_batch_seqlen_balance and len(
                     usable_indexes) % experience_count_n_samples == 0:
                 sampled_indexes_n_sample = self.batch_seqlen_balance_sampler(
                     topic, consumer, usable_indexes, experience_count_n_samples, get_n_samples=True
