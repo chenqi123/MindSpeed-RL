@@ -254,19 +254,6 @@ class BaseWorker(BaseRayWorker, ABC):
     def td(self, value):
         self._td = value
 
-    @property
-    def mm_td(self):
-        """
-        worker需要设置td（数据队列）后才可以使用，这里添加判断
-        """
-        if self._mm_td is None:
-            raise ValueError("MultiModal Transfer Dock is not initialized")
-        return self._mm_td
-
-    @mm_td.setter
-    def mm_td(self, value):
-        self._mm_td = value
-
     @mstx_timer_decorator
     def empty_cache(self):
         """Clear GPU cache (can be overridden by subclasses)"""

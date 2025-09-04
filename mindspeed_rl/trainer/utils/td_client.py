@@ -114,7 +114,7 @@ class TensorDockClient:
         )
 
     def register_consumer_columns_mapping(self, columns_dict:Dict[str, List[str]], topic=DEFAULT_TOPIC)-> None:
-        ray.get(self.manager.register_consumer_columns_mapping.remote(columns_dict,topic))
+        ray.get(self.manager.register_consumer_columns_mapping.remote(columns_dict, topic))
 
     def put_experience(
         self,
@@ -191,8 +191,8 @@ class TensorDockClient:
     def get_experience(
         self,
         consumer: str,
-        experience_columns: List[str],
-        experience_count: int,
+        experience_count: int = None,
+        experience_columns: List[str] = None,
         indexes: List[int] = None,
         get_n_samples: bool = True,
         pad: bool = True,
@@ -218,8 +218,14 @@ class TensorDockClient:
         start_time = time.perf_counter()
         if topic is None:
             topic = DEFAULT_TOPIC
-        if experience_columns is None:
-            raise RuntimeError(f"The incoming column is empty.")
+
+        if not experience_columns:
+            experience_columns = ray.get(self.manager.get_columns.remote(topic, consumer))
+            if not experience_columns:
+                raise ValueError(f"No experience_columns provided, and no experience columns registered for consumer '{consumer}' in topic '{topic}'.")
+            
+        if experience_count is None and indexes is None:
+            raise ValueError("Either experience_count or indexes must be provided for get_experience")
 
         # 2. Allocate shards and indexes
         shard_map: Dict[str, List[int]] = []
@@ -305,7 +311,7 @@ class TensorDockClient:
         ray.get(self.manager.reset_all.remote())
         self.logger.info("TD_Client: Fully reset TensorDock to post-__init__ state (ALL topics dropped).")
 
-    def get_columns(self,consumer, topic: str = DEFAULT_TOPIC) -> List[str]:
+    def get_columns(self, consumer, topic: str = DEFAULT_TOPIC) -> List[str]:
         return ray.get(self.manager.get_columns.remote(topic, consumer))
 
     def get_metrics(self, topic: str = DEFAULT_TOPIC):

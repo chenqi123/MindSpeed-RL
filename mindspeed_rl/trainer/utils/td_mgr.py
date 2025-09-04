@@ -137,9 +137,7 @@ class TensorDockManager:
 
     def register_consumer_columns_mapping(self, columns_dict: Dict[str, List[str]], topic) -> List[str]:
         current_columns = self.topics[topic].consumer_columns
-        overridden_keys = [key for key in columns_dict if key in current_columns]
         current_columns.update(columns_dict)
-        return overridden_keys
 
     def get_columns(self, topic, consumer) -> List[str]:
         return self.topics[topic].consumer_columns[consumer]
