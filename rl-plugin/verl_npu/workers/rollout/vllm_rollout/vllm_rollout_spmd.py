@@ -130,8 +130,9 @@ class vLLMRolloutPatch(NPUPatchHelper[vLLMRollout]):
         # patch this for npu
         enable_infer_ep = False
         if hasattr(config, "dp_model_parallel_size") and config.dp_model_parallel_size > 1:
-            self._init_dp_env(config)
-            enable_infer_ep = True
+            if hasattr(config, "enable_expert_parallel") and config.enable_expert_parallel:
+                self._init_dp_env(config)
+                enable_infer_ep = True
 
         # Extract hybrid TP config for additional_config
         additional_config = {}
@@ -143,6 +144,9 @@ class vLLMRolloutPatch(NPUPatchHelper[vLLMRollout]):
                 additional_config["oproj_tensor_parallel_size"] = self.hybrid_tp_config.o_proj_tp_size
             if self.hybrid_tp_config.lm_head_tp_size is not None:
                 additional_config["lmhead_tensor_parallel_size"] = self.hybrid_tp_config.lm_head_tp_size
+
+        if hasattr(config, "enable_torchair") and config.enable_torchair:
+            additional_config["torchair_graph_config"] = {"enable": True, "graph_batch_sizes_init": False, "graph_batch_sizes": [8, 16, 24, 48]}
 
         print(f"[NPU Patch] vLLM additional_config: {additional_config if additional_config else '{}'}")
 
