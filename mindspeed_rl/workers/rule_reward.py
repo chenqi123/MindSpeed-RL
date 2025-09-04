@@ -83,7 +83,7 @@ class RuleReward(object):
                     output = padding_dict_to_tensor_dict(output)
                     self.td.put_experience(data_dict=output, indexes=index, topic=topic)
                 else:
-                    batch_mm_data = self.td.get_experience(experience_consumer_stage, index, "multimodal")
+                    batch_mm_data = self.td.get_experience(experience_consumer_stage, indexes=index, topic="multimodal")
                     batch_data.update(batch_mm_data)
 
                     reward_tensor = torch.zeros((batch_data['responses'].size(0), 1), dtype=torch.float32)

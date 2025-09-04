@@ -173,12 +173,10 @@ class ActorHybridWorkerBase(BaseWorker):
         self.sharding_manager.enter_infer_mode()
         self.state = ActorState.INFER
         end_time = time.time()
-        ray.get(
-            self.td.update_metrics.remote(
-                "timing/resharding_enter_infer",
-                value=[end_time - start_time],
-                cumulate=True
-            )
+        self.td.update_metrics(
+            "timing/resharding_enter_infer",
+            value=[end_time - start_time],
+            cumulate=True
         )
 
     def exit_infer_mode(self):
@@ -188,12 +186,10 @@ class ActorHybridWorkerBase(BaseWorker):
         self.sharding_manager.exit_infer_mode()
         self.state = ActorState.NONE
         end_time = time.time()
-        ray.get(
-            self.td.update_metrics.remote(
-                "timing/resharding_exit_infer",
-                value=[end_time - start_time],
-                cumulate=True
-            )
+        self.td.update_metrics(
+            "timing/resharding_exit_infer",
+            value=[end_time - start_time],
+            cumulate=True
         )
 
     @mstx_timer_decorator
@@ -653,19 +649,15 @@ class ActorHybridWorkerBase(BaseWorker):
                     index = [i // self.rl_config.n_samples_per_prompt for i in index[::self.rl_config.n_samples_per_prompt]]
                     self.collect_transfer_dock_mm_data(output, index)
                 end_time = time.time()
-                ray.get(
-                        self.td.update_metrics.remote(
-                            "timing/image_embeds",
-                            value=[round(end_time, 4), round(start_time, 4)],
-                            cumulate=True
-                        )
+                self.td.update_metrics(
+                    "timing/image_embeds",
+                    value=[round(end_time, 4), round(start_time, 4)],
+                    cumulate=True
                 )
-                ray.get(
-                        self.td.update_metrics.remote(
-                            "end_time/image_embeds",
-                            value=[round(end_time, 4)],
-                            cumulate=True
-                        )
+                self.td.update_metrics(
+                    "end_time/image_embeds",
+                    value=[round(end_time, 4)],
+                    cumulate=True
                 )
         profiler_step(actor_image_embeds_profiler)
         MsProbe.debugger_stop('actor_image_embeds')
