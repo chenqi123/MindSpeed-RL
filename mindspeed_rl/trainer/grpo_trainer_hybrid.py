@@ -151,6 +151,47 @@ class RayGRPOTrainer(RayBaseTrainer):
                           metrics = self.metrics,
                           # topic = DEFAULT_TOPIC
                           )
+        if is_multimodal():
+            mm_experience_columns = [
+            'image',
+            'pixel_values',  # 'pixel_values_videos'
+            'image_grid_thw',  # 'video_grid_thw
+            'image_shape',
+            'labels',
+            'vit_embeds',
+            'position_ids',
+            'image_num',
+            'video',
+            'video_shape',
+            'video_fps',
+            'video_num'
+            ]
+            mm_experience_consumers = experience_consumers
+
+            self.td.add_topic(prompts_num = self.td_max_len,
+                    n_samples_per_prompt = self.n_samples_per_prompt,
+                    experience_columns = mm_experience_columns,
+                    experience_consumers = mm_experience_consumers,
+                    metrics = self.metrics,
+                    topic="multimodal"
+                    )    
+            mm_consumer_columns = {
+                "actor_rollout": ["image", "image_shape", "image_num", "video", "video_shape", "video_fps", "video_num"],
+                "actor_log_prob": ["pixel_values", "image_grid_thw", "image_num", "video_num"],
+                "ref_log_prob": ["pixel_values", "image_grid_thw", "image_num", "video_num"],
+                "actor_train": ["pixel_values", "image_grid_thw", "image_num", "video_num"],
+                "rule_reward": ["labels"],
+            }
+
+            if self.reuse_image_embeds:
+                mm_consumer_columns["actor_image_embeds"] = ["pixel_values", "image_grid_thw", "image_num", "video_num"]
+                mm_consumer_columns["actor_rollout"] = ["vit_embeds", "image_grid_thw", "image_num", "video_num"]
+                mm_consumer_columns["actor_log_prob"] = ["vit_embeds", "image_grid_thw", "image_num", "video_num"]
+                mm_consumer_columns["ref_log_prob"] = ["vit_embeds", "image_grid_thw", "image_num", "video_num"]
+                mm_consumer_columns["actor_train"] = ["vit_embeds", "image_grid_thw", "image_num", "video_num"]
+            
+            self.td.register_consumer_columns_mapping(mm_consumer_columns, "multimodal")
+
         '''
         self.td.add_topic(self.td_max_len, self.n_samples_per_prompt,
                           max_age=self.partial_rollout_max_split,
