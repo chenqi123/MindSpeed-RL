@@ -377,6 +377,15 @@ def validate_rl_args(
         _validate_experience_ratio(actor_config.global_batch_size,
                                    rl_config.actor_update_dispatch_size,
                                    "Actor Update")
+        
+    # 检查 actor_update_dispatch_size 是否符合 on_policy/off_policy 策略要求
+    if rl_config.actor_update_dispatch_size < rl_config.mini_batch_size / actor_data_parallel_size:
+        raise ValueError(
+            f"actor_update_dispatch_size={rl_config.actor_update_dispatch_size} "
+            f"must be >= mini_batch_size/actor_data_parallel_size "
+            f"({rl_config.mini_batch_size}/{actor_data_parallel_size}="
+            f"{int(rl_config.mini_batch_size/actor_data_parallel_size)})"
+        )
 
     # 检查验证器参数匹配
     if len(rl_config.verifier_function) != len(rl_config.verifier_weight):
