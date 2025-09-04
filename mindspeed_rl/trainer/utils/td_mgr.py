@@ -336,6 +336,7 @@ class TensorDockManager:
         get_n_samples: bool,
         use_batch_seqlen_balance: bool,
         allow_partial_ready : bool = False,
+        indexes_already_sorted : bool = False,        
     ) -> Optional[Dict[str, List[int]]]:
         """
         Allocate a set of global indexes for a consumer and group them by shard endpoint.
@@ -375,9 +376,10 @@ class TensorDockManager:
                 topic,
                 consumer,
                 experience_count,
-                experience_columns,
-                allow_partial_ready,
+                experience_columns,                
                 use_batch_seqlen_balance,
+                allow_partial_ready,
+                indexes_already_sorted,
             )
         else:
             chosen = self._sample_ready_index(
@@ -385,8 +387,9 @@ class TensorDockManager:
                 consumer,
                 experience_count,
                 experience_columns,
-                allow_partial_ready,
                 use_batch_seqlen_balance,
+                allow_partial_ready,
+                indexes_already_sorted,
             )
 
         if not chosen:
@@ -423,7 +426,7 @@ class TensorDockManager:
             not_consumed_indexes = meta.experience_consumer_status[consumer] == 0
 
             if allow_partial_ready:
-                # Allow extraction of partial rollout results (status == 1 or 2) for continued generation
+                # Allow extraction of partial ready results (status == 1 or 2)
                 data_ready_indexes = torch.all(
                     torch.stack(
                         [meta.experience_data_status[single_column] != 0 for single_column in experience_columns]
@@ -470,6 +473,7 @@ class TensorDockManager:
             experience_count: int,
             experience_columns: List[str],
             use_batch_seqlen_balance: bool,
+            allow_partial_ready : bool = False,
             indexes_already_sorted : bool = False,
     ) -> Optional[List[int]]:
         meta = self.topics[topic]
@@ -488,11 +492,19 @@ class TensorDockManager:
             not_consumed_indexes = experience_consumer_status_n_samples == 0
 
             experience_data_status_n_samples = {}
-            for key, value in meta.experience_data_status.items():
-                experience_data_status_n_samples[key] = torch.all(
-                    torch.reshape(value, (meta.prompts_num, meta.n_samples_per_prompt)) == 1,
-                    dim=1
-                ).int()
+            if allow_partial_ready:
+                # Allow extraction of partial ready results (status == 1 or 2)
+                for key, value in meta.experience_data_status.items():
+                    experience_data_status_n_samples[key] = torch.all(
+                        torch.reshape(value, (meta.prompts_num, meta.n_samples_per_prompt)) != 0,
+                        dim=1
+                    ).int()
+            else:                
+                for key, value in meta.experience_data_status.items():
+                    experience_data_status_n_samples[key] = torch.all(
+                        torch.reshape(value, (meta.prompts_num, meta.n_samples_per_prompt)) == 1,
+                        dim=1
+                    ).int()
             data_ready_indexes = torch.all(
                 torch.stack([experience_data_status_n_samples[col] == 1 for col in experience_columns]),
                 dim=0
