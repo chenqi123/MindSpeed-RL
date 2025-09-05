@@ -224,7 +224,7 @@ def compute_advantage(gamma, lam, adv_estimator, experience_count, tokenizer, gl
                                                   assign_batch_size=global_batch_size) if guarantee_order else None
     while not td.all_consumed(experience_consumer_stage):
         batch_data, index = td.get_experience(
-                experience_consumer_stage, experience_columns, experience_count,  # pad_id=pad_token_id
+                experience_consumer_stage, experience_columns=experience_columns, experience_count=experience_count,  # pad_id=pad_token_id
                 indexes=sorted_indexes.pop(0) if guarantee_order else None
         )
         batch_data = remove_padding_tensor_dict_to_dict(batch_data)
@@ -316,7 +316,7 @@ def compute_grpo_data_metrics(
     sorted_indexes = get_current_dp_range_indexes(experience_count=experience_count,
                                                   assign_batch_size=global_batch_size) if guarantee_order else None
     while not td.all_consumed(experience_consumer_stage):
-        batch, index = td.get_experience(experience_consumer_stage, experience_columns, experience_count,
+        batch, index = td.get_experience(experience_consumer_stage, experience_columns=experience_columns, experience_count=experience_count,
                                      indexes=sorted_indexes.pop(0) if guarantee_order else None)
         batch = remove_padding_tensor_dict_to_dict(batch)
         if batch and index:
