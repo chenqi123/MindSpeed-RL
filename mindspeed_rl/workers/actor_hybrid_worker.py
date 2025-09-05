@@ -202,14 +202,6 @@ class ActorHybridWorkerBase(BaseWorker):
 
         experience_consumer_stage = 'actor_train'
 
-        if self.megatron_config.stage == "ray_dapo":
-            experience_columns = ['responses', 'advantages', 'old_log_prob', 'input_ids', 'response_length', 'prompt_length']
-        else:
-            experience_columns = ['responses', 'advantages', 'old_log_prob', 'ref_log_prob', 'input_ids', 'response_length', 'prompt_length']
-
-        if is_multimodal():
-            experience_columns.extend(['attention_mask', 'position_ids'])
-
         experience_count = (
             self.megatron_config.global_batch_size // self.parallel_state.get_data_parallel_world_size()
         )
@@ -219,7 +211,8 @@ class ActorHybridWorkerBase(BaseWorker):
                     self.rl_config.filter_groups_train_batch_size * self.rl_config.n_samples_per_prompt //
                     self.parallel_state.get_data_parallel_world_size()
             )
-        
+
+        experience_columns = self.td.get_columns(consumer=experience_consumer_stage)
         if skip_actor_log_prob:
             experience_columns.remove('old_log_prob')
 
@@ -307,11 +300,6 @@ class ActorHybridWorkerBase(BaseWorker):
             sharding_infer_interval = time.time() - start_sharding_enter_infer
 
         experience_consumer_stage = 'actor_rollout'
-        experience_columns = ['prompts', 'prompt_length']
-        if is_multimodal():
-            experience_columns.extend(['input_ids', 'input_ids_length'])
-        if self.enable_partial_rollout:
-            experience_columns.extend(['responses', 'response_length', 'age'])
 
         if self.enable_partial_rollout and (self.rl_config.async_engine or self.iteration == self.megatron_config.train_iters - 1):
             topic = "sampling" if self.td.is_running_dapo() else None
@@ -328,7 +316,7 @@ class ActorHybridWorkerBase(BaseWorker):
                                                  profiler_iteration=self.prof_iteration)
         MsProbe.debugger_start(self.inference_model.model, tag='actor_generate_sequences')
 
-
+        experience_columns = self.td.get_columns(consumer=experience_consumer_stage)
         start_time = time.time()
         while self.all_consumed(experience_consumer_stage, sorted_indexes, use_vllm=True, is_generate=True) > 0:
             batch_data, index = self.dispatch_transfer_dock_data(
@@ -546,9 +534,6 @@ class ActorHybridWorkerBase(BaseWorker):
         self.sharding_manager.enter_forward_mode()
 
         experience_consumer_stage = 'actor_log_prob'
-        experience_columns = ['input_ids', 'responses', 'response_length', 'prompt_length']
-        if is_multimodal():
-            experience_columns.extend(['attention_mask', 'position_ids', 'input_ids_length'])
         experience_count = self.rl_config.actor_logprob_dispatch_size
 
         sorted_indexes = self.get_dp_range_indexes(
@@ -564,6 +549,7 @@ class ActorHybridWorkerBase(BaseWorker):
 
         MsProbe.debugger_start(self.model[0], tag='actor_compute_log_prob')
 
+        experience_columns = self.td.get_columns(consumer=experience_consumer_stage)
         start_time_defined = False
         while self.all_consumed(experience_consumer_stage, sorted_indexes) > 0:
             batch_data, index = self.dispatch_transfer_dock_data(experience_consumer_stage,
@@ -607,7 +593,7 @@ class ActorHybridWorkerBase(BaseWorker):
     @mstx_timer_decorator
     def compute_image_embeds(self):
         experience_consumer_stage = 'actor_image_embeds'
-        experience_columns = ['input_ids']
+        experience_columns = self.td.get_columns(consumer=experience_consumer_stage)
         experience_count = self.rl_config.actor_image_embeds_dispatch_size
         sorted_indexes = self.get_dp_range_indexes(experience_count,
                                                    use_vllm=False) if self.rl_config.guarantee_order else None

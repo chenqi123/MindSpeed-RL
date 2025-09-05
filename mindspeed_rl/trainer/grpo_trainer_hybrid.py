@@ -163,12 +163,9 @@ class RayGRPOTrainer(RayBaseTrainer):
             "actor_image_embeds" : ["input_ids"],
             "actor_log_prob" : ["input_ids", "responses", "response_length", "prompt_length"],
             "ref_log_prob" : ["input_ids", "responses", "response_length", "prompt_length"],
-            "actor_train" : ["responses", "advantages", "old_log_prob", "ref_log_prob", "input_ids", "response_length",
-                "prompt_length"],  # ray_dapo
-            "rule_reward" : ["prompts", "responses", "response_length", "rm_scores", "token_level_rewards",
-                *self.actor_worker.megatron_config.dataset_additional_keys],  # additional_key
-            "reward_scores" : ["input_ids", "prompt_length", "responses", "response_length",
-                *self.actor_worker.megatron_config.dataset_additional_keys],  # additional_key
+            "actor_train" : ["responses", "advantages", "old_log_prob", "ref_log_prob", "input_ids", "response_length", "prompt_length"],  # ray_dapo
+            "rule_reward" : ["prompts", "responses", "response_length", "rm_scores", "token_level_rewards", *self.actor_worker.megatron_config.dataset_additional_keys],  # additional_key
+            "reward_scores" : ["input_ids", "prompt_length", "responses", "response_length", *self.actor_worker.megatron_config.dataset_additional_keys],  # additional_key
             "grpo_metrics" : ["rm_scores", "responses", "advantages", "returns", "prompt_length", "response_length"],
         }
 
