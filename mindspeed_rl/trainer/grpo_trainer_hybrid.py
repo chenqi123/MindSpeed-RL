@@ -144,6 +144,12 @@ class RayGRPOTrainer(RayBaseTrainer):
             "reward_scores",
             "grpo_metrics"
         ]
+
+        if self.dataset_additional_keys :
+            for column in self.dataset_additional_keys :
+                if column not in experience_columns :
+                    experience_columns.append(column)
+
         self.td.add_topic(prompts_num = self.td_max_len,
                           n_samples_per_prompt = self.n_samples_per_prompt,
                           experience_columns = experience_columns,
@@ -151,7 +157,28 @@ class RayGRPOTrainer(RayBaseTrainer):
                           metrics = self.metrics,
                           # topic = DEFAULT_TOPIC
                           )
+        consumer_columns = {
+            "actor_rollout" : ['prompts', 'prompt_length'],
+            "actor_image_embeds" : ["input_ids"],
+            "actor_log_prob" : ["input_ids", "responses", "response_length", "prompt_length"],
+            "ref_log_prob" : ["input_ids", "responses", "response_length", "prompt_length"],
+            "actor_train" : ["responses", "advantages", "old_log_prob", "ref_log_prob", "input_ids", "response_length", "prompt_length"],  # ray_dapo
+            "rule_reward" : ["prompts", "responses", "response_length", *self.actor_worker.megatron_config.dataset_additional_keys],  # additional_key
+            "reward_scores" : ["input_ids", "prompt_length", "responses", "response_length", *self.actor_worker.megatron_config.dataset_additional_keys],  # additional_key
+            "grpo_metrics" : ["rm_scores", "responses", "advantages", "returns", "prompt_length", "response_length"],
+        }
+
+        if self.adv_estimator == "gae" :
+            consumer_columns["compute_advantage"] = ["values", "responses", "token_level_rewards", "response_length"]
+            if not self.use_kl_in_reward :
+                consumer_columns["compute_advantage"] = ["values", "responses", "rm_scores", "response_length"]
+        else :
+            consumer_columns["compute_advantage"] = ["responses", "rm_scores", "response_length"]
+
         if is_multimodal():
+            consumer_columns["actor_log_prob"].extend(["attention_mask", "position_ids", "input_ids_length"])
+            consumer_columns["ref_log_prob"].extend(["attention_mask", "position_ids", "input_ids_length"])
+            consumer_columns["actor_train"].extend(["attention_mask", "position_ids"])
             mm_experience_columns = [
             'image',
             'pixel_values',  # 'pixel_values_videos'
@@ -191,6 +218,10 @@ class RayGRPOTrainer(RayBaseTrainer):
                 mm_consumer_columns["actor_train"] = ["vit_embeds", "image_grid_thw", "image_num", "video_num"]
             
             self.td.register_consumer_columns_mapping(mm_consumer_columns, "multimodal")
+
+        if self.enable_partial_rollout :
+            consumer_columns["actor_rollout"].extend(["responses", "response_length", "age"])
+        self.td.register_consumer_columns_mapping(consumer_columns)
 
         '''
         self.td.add_topic(self.td_max_len, self.n_samples_per_prompt,

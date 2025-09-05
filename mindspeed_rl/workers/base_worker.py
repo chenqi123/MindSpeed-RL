@@ -458,8 +458,8 @@ class BaseWorker(BaseRayWorker, ABC):
                                                                      experience_count, dp_world_size, indexes=indexes,
                                                                      get_n_samples=get_n_samples, topic=topic)  # cpu数据
             else:
-                batch_data, index = self.td.get_experience(experience_consumer_stage, experience_columns,
-                                             experience_count, indexes=indexes,
+                batch_data, index = self.td.get_experience(experience_consumer_stage, experience_columns=experience_columns,
+                                             experience_count=experience_count, indexes=indexes,
                                              get_n_samples=get_n_samples,
                                              use_batch_seqlen_balance=self.rl_config.use_dp_batch_balance, topic=topic)  # cpu数据
             batch_data = remove_padding_tensor_dict_to_dict(batch_data)
@@ -586,12 +586,12 @@ class BaseWorker(BaseRayWorker, ABC):
             if enable_partial_rollout:
                 # 获取单条数据，不满足的位置补重复样本
                 dp_world_size = self.parallel_state.get_data_parallel_world_size()
-                batch_data, index = self.td.get_experience(experience_consumer_stage, experience_columns,
-                                                                     experience_count, dp_world_size, indexes=indexes,
+                batch_data, index = self.td.get_experience(experience_consumer_stage, experience_columns=experience_columns,
+                                                                     experience_count=experience_count, dp_size=dp_world_size, indexes=indexes,
                                                                      get_n_samples=get_n_samples, topic=topic)  # cpu数据
             else:
-                batch_data, index = self.td.get_experience(experience_consumer_stage, experience_columns,
-                                             experience_count, indexes=indexes,
+                batch_data, index = self.td.get_experience(experience_consumer_stage, experience_columns=experience_columns,
+                                             experience_count=experience_count, indexes=indexes,
                                              get_n_samples=get_n_samples,
                                              use_batch_seqlen_balance=self.rl_config.use_dp_batch_balance, topic=topic)  # cpu数据
             batch_data = remove_padding_tensor_dict_to_dict(batch_data)

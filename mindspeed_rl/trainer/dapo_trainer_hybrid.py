@@ -118,6 +118,22 @@ class RayDAPOTrainer(RayBaseTrainer):
         self.td_mgr = TensorDockManager.remote(nums_td_data, base_port)
         ray.get(self.td_mgr.init_ready.remote())
         self.td = get_tensordock_client()
+        '''
+          # TODO: self.actor_worker.skip_actor_log_prob
+       consumer -> actor_train 
+       if skip_actor_log_prob:
+            experience_columns.remove('old_log_prob')
+       if self.megatron_config.stage == "ray_dapo":
+           experience_columns = ['responses', 'advantages', 'old_log_prob', 'input_ids', 'response_length', 'prompt_length']
+           
+               if self.megatron_config.stage == "ray_dapo":
+            experience_columns = ['responses', 'advantages', 'old_log_prob', 'input_ids', 'response_length', 'prompt_length']
+        else:
+            experience_columns = ['responses', 'advantages', 'old_log_prob', 'ref_log_prob', 'input_ids', 'response_length', 'prompt_length']
+
+        if is_multimodal():
+            experience_columns.extend(['attention_mask', 'position_ids'])
+        '''
 
         if self.should_filter:
             self.td.add_topic(self.max_num_prompt_in_batch, self.n_samples_per_prompt,

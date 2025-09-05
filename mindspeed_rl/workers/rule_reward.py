@@ -29,7 +29,6 @@ class RuleReward(object):
 
     def compute_rm_score(self):
         experience_consumer_stage = 'rule_reward'
-        experience_columns = ['prompts', 'responses', 'response_length', *self.megatron_config.dataset_additional_keys]
         experience_count = self.rl_config.reward_dispatch_size
         assign_batch_size = self.megatron_config.global_batch_size * self.rl_config.n_samples_per_prompt
         sorted_indexes = get_current_dp_range_indexes(experience_count=experience_count,
@@ -41,8 +40,7 @@ class RuleReward(object):
         while not self.td.all_consumed(experience_consumer_stage, topic=topic):
             batch_data, index = self.td.get_experience(
                     experience_consumer_stage,
-                    experience_columns,
-                    experience_count,
+                    experience_count=experience_count,
                     indexes=sorted_indexes.pop(0) if self.rl_config.guarantee_order else None,
                     get_n_samples=True,
                     topic=topic,
