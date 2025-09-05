@@ -1,6 +1,7 @@
 # Copyright (c) 2025, HUAWEI CORPORATION.  All rights reserved.
 import ray
 from transformers import AutoTokenizer
+from mindspeed_rl.trainer.utils.td_client import get_tensordock_client
 import torch
 
 from mindspeed_rl.models.rule_verifier import compute_verifier_score, math_compute_score
@@ -23,10 +24,8 @@ class RuleReward(object):
         self.hf_tokenizer = AutoTokenizer.from_pretrained(megatron_config.tokenizer_name_or_path,
                                                           trust_remote_code=trust_remote_code)
 
-    def init_transfer_dock(self, td, mm_td=None, sampling_transfer_dock=None):
-        self.td = td
-        self.mm_td = mm_td
-        self.sampling_transfer_dock = sampling_transfer_dock
+    def init_transfer_dock(self):
+        self.td = get_tensordock_client()
 
     def compute_rm_score(self):
         experience_consumer_stage = 'rule_reward'
@@ -37,17 +36,16 @@ class RuleReward(object):
                                                       assign_batch_size=assign_batch_size) if self.rl_config.guarantee_order else None
 
         pad_token_id = self.tokenizer.pad if self.tokenizer.pad else self.tokenizer.eod
-        cur_td = self.sampling_transfer_dock if self.sampling_transfer_dock else self.td
+        topic = "sampling" if self.td.is_running_dapo() else None
 
-        while not ray.get(cur_td.all_consumed.remote(experience_consumer_stage)):
-            batch_data, index = ray.get(
-                cur_td.get_experience.remote(
+        while not self.td.all_consumed(experience_consumer_stage, topic=topic):
+            batch_data, index = self.td.get_experience(
                     experience_consumer_stage,
                     experience_columns,
                     experience_count,
                     indexes=sorted_indexes.pop(0) if self.rl_config.guarantee_order else None,
-                    get_n_samples=True
-                )
+                    get_n_samples=True,
+                    topic=topic,
             )  # cpu数据
             batch_data = remove_padding_tensor_dict_to_dict(batch_data)
             if batch_data and index:
@@ -73,7 +71,7 @@ class RuleReward(object):
                     )
 
                     for key, value in metrics.items():
-                        ray.get(self.td.update_metrics.remote(key, value=value, cumulate=True))
+                        self.td.update_metrics(key, value=value, cumulate=True)
 
                     output = {"rm_scores": rm_scores}
                     if self.rl_config.filter_groups_enable:
@@ -83,10 +81,9 @@ class RuleReward(object):
                         output["metric_for_dapo"] = metric
                     logger.info("finish compute scores")
                     output = padding_dict_to_tensor_dict(output)
-                    cur_td.put_experience.remote(data_dict=output, indexes=index)
+                    self.td.put_experience(data_dict=output, indexes=index, topic=topic)
                 else:
-                    mm_columns = ray.get(self.mm_td.get_columns.remote(experience_consumer_stage))
-                    batch_mm_data = ray.get(self.mm_td.get_experience.remote(mm_columns, index))
+                    batch_mm_data = self.td.get_experience(experience_consumer_stage, indexes=index, topic="multimodal")
                     batch_data.update(batch_mm_data)
 
                     reward_tensor = torch.zeros((batch_data['responses'].size(0), 1), dtype=torch.float32)
@@ -109,4 +106,4 @@ class RuleReward(object):
                     reward_tensor = reward_tensor_normalized.reshape(original_shape)
                     output = {"rm_scores": rm_scores, "token_level_rewards": reward_tensor}
                     output = padding_dict_to_tensor_dict(output)
-                    self.td.put_experience.remote(data_dict=output, indexes=index)
+                    self.td.put_experience(data_dict=output, indexes=index)

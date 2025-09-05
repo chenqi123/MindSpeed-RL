@@ -5,6 +5,7 @@ from typing import Callable
 import logging as logger
 
 import ray
+from mindspeed_rl.trainer.utils.td_client import get_tensordock_client
 import torch
 
 from mindspeed_rl.config_cls.megatron_config import MegatronConfig
@@ -89,10 +90,8 @@ class VitWorkerBase(BaseWorker):
             micro_batch_size=self.megatron_config.micro_batch_size,
         )
 
-    def init_transfer_dock(self, td, mm_td, sampling_transfer_dock=None):
-        self.td = td
-        self.mm_td = mm_td
-        self.sampling_transfer_dock = sampling_transfer_dock
+    def init_transfer_dock(self):
+        self.td = get_tensordock_client()
         self.empty_cache()
 
     @mstx_timer_decorator
@@ -101,12 +100,10 @@ class VitWorkerBase(BaseWorker):
             start_onload_time = time.time()
             self.vit_manager.onload_param()
             end_onload_time = time.time()
-            ray.get(
-                self.td.update_metrics.remote(
-                    "timing/onload",
-                    value=[round(end_onload_time, 4), round(start_onload_time, 4)],
-                    cumulate=True
-                )
+            self.td.update_metrics(
+                "timing/onload",
+                value=[round(end_onload_time, 4), round(start_onload_time, 4)],
+                cumulate=True
             )
 
         experience_consumer_stage = 'actor_image_embeds'
@@ -148,35 +145,28 @@ class VitWorkerBase(BaseWorker):
                     index = [i // self.rl_config.n_samples_per_prompt for i in index[::self.rl_config.n_samples_per_prompt]]
                     self.collect_transfer_dock_mm_data(output, index)
                 end_time = time.time()
-                ray.get(
-                        self.td.update_metrics.remote(
-                            "timing/vit_image_emb", 
-                            value=[round(end_time, 4), round(start_time, 4)],
-                            cumulate=True
-                        )
+                self.td.update_metrics(
+                    "timing/vit_image_emb",
+                    value=[round(end_time, 4), round(start_time, 4)],
+                    cumulate=True
                 )
 
         parallel_state = get_parallel_state()
         use_vllm = False
         if is_pipeline_last_stage(parallel_state, use_vllm) and get_tensor_model_parallel_rank(parallel_state, use_vllm) == 0:
             vit_end_time = time.time()
-            ray.get(
-                    self.td.update_metrics.remote(
-                        "end_time/vit",
-                        value=[round(vit_end_time, 4)]
-                    )
+            self.td.update_metrics(
+                "end_time/vit",
+                value=[round(vit_end_time, 4)]
             )
-        
         if self.rl_config.colocate_actor_and_vit:
             start_offload_time = time.time()
             self.vit_manager.offload_param()
             end_offload_time = time.time()
-            ray.get(
-                self.td.update_metrics.remote(
-                    "timing/offload",
-                    value=[round(end_offload_time, 4), round(start_offload_time, 4)],
-                    cumulate=True
-                )
+            self.td.update_metrics(
+                "timing/offload",
+                value=[round(end_offload_time, 4), round(start_offload_time, 4)],
+                cumulate=True
             )
 
         logger.info("finish compute compute image embeds")

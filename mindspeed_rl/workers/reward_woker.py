@@ -4,6 +4,7 @@ import time
 from typing import Callable
 
 import ray
+from mindspeed_rl.trainer.utils.td_client import get_tensordock_client
 import torch
 
 from mindspeed_rl.config_cls.megatron_config import MegatronConfig
@@ -84,9 +85,8 @@ class RewardWorkerBase(BaseWorker):
             context_parallel_size=self.megatron_config.context_parallel_size
         )
 
-    def init_transfer_dock(self, td, sampling_transfer_dock=None):
-        self.td = td
-        self.sampling_transfer_dock = sampling_transfer_dock
+    def init_transfer_dock(self):
+        self.td = get_tensordock_client()
 
     def compute_rm_score(self):
         experience_consumer_stage = 'reward_scores'
@@ -113,12 +113,10 @@ class RewardWorkerBase(BaseWorker):
             if not start_time_defined:
                 start_time = time.time()
                 start_time_defined = True
-                ray.get(
-                    self.td.update_metrics.remote(
-                        "start_time/reward_model",
-                        value=[round(start_time, 4)],
-                        cumulate=True
-                    )
+                self.td.update_metrics(
+                    "start_time/reward_model",
+                    value=[round(start_time, 4)],
+                    cumulate=True
                 )
             if batch_data and index:
                 output, batch = self.reward.compute_rm_score(batch_data)
@@ -133,22 +131,18 @@ class RewardWorkerBase(BaseWorker):
                     output = {'rm_scores': rm_score}
                 self.collect_transfer_dock_data(output, index)
                 end_time = time.time()
-                ray.get(
-                    self.td.update_metrics.remote(
-                        "timing/reward_model",
-                        value=[round(end_time, 4), round(start_time, 4)],
-                        cumulate=True
-                    )
+                self.td.update_metrics(
+                    "timing/reward_model",
+                    value=[round(end_time, 4), round(start_time, 4)],
+                    cumulate=True
                 )
         parallel_state = get_parallel_state()
         use_vllm = False
         if is_pipeline_last_stage(parallel_state, use_vllm) and get_tensor_model_parallel_rank(parallel_state, use_vllm) == 0 and self.parallel_state.get_context_parallel_rank() == 0:
             rwd_end_time = time.time()
-            ray.get(
-                    self.td.update_metrics.remote(
-                        "end_time/reward_model",
-                        value=[round(rwd_end_time, 4)]
-                    )
+            self.td.update_metrics(
+                "end_time/reward_model",
+                value=[round(rwd_end_time, 4)]
             )
 
 
