@@ -40,7 +40,6 @@ class RuleReward(object):
         while not self.td.all_consumed(experience_consumer_stage, topic=topic):
             batch_data, index = self.td.get_experience(
                     experience_consumer_stage,
-                    experience_columns=None,
                     experience_count=experience_count,
                     indexes=sorted_indexes.pop(0) if self.rl_config.guarantee_order else None,
                     get_n_samples=True,
