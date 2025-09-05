@@ -90,8 +90,7 @@ class RewardWorkerBase(BaseWorker):
 
     def compute_rm_score(self):
         experience_consumer_stage = 'reward_scores'
-        experience_columns = ['input_ids', 'prompt_length', "responses", "response_length",
-                              *self.megatron_config.dataset_additional_keys]
+        experience_columns = self.td.get_columns(consumer=experience_consumer_stage)
 
         experience_count = self.rl_config.reward_dispatch_size
 

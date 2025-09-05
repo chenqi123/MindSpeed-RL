@@ -304,19 +304,12 @@ def compute_grpo_data_metrics(
         Dictionary containing various metric values
     """
     experience_consumer_stage = "grpo_metrics"
-    experience_columns = [
-        "rm_scores",
-        "responses",
-        "advantages",
-        "returns",
-        "prompt_length",
-        "response_length",
-    ]
+
     pad_token_id = tokenizer.pad if tokenizer.pad is not None else tokenizer.eod
     sorted_indexes = get_current_dp_range_indexes(experience_count=experience_count,
                                                   assign_batch_size=global_batch_size) if guarantee_order else None
     while not td.all_consumed(experience_consumer_stage):
-        batch, index = td.get_experience(experience_consumer_stage, experience_columns=experience_columns, experience_count=experience_count,
+        batch, index = td.get_experience(experience_consumer_stage, experience_columns=None, experience_count=experience_count,
                                      indexes=sorted_indexes.pop(0) if guarantee_order else None)
         batch = remove_padding_tensor_dict_to_dict(batch)
         if batch and index:

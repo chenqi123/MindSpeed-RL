@@ -107,7 +107,7 @@ class VitWorkerBase(BaseWorker):
             )
 
         experience_consumer_stage = 'actor_image_embeds'
-        experience_columns = ['input_ids']
+        experience_columns = self.td.get_columns(consumer=experience_consumer_stage)
         experience_count = self.rl_config.actor_image_embeds_dispatch_size
         sorted_indexes = self.get_dp_range_indexes(experience_count,
                                                    use_vllm=False) if self.rl_config.guarantee_order else None

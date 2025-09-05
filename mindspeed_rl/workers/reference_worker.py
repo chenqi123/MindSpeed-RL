@@ -100,13 +100,11 @@ class ReferenceWorkerBase(BaseWorker):
     @mstx_timer_decorator
     def compute_ref_log_prob(self):
         experience_consumer_stage = 'ref_log_prob'
-        experience_columns = ['input_ids', 'responses', 'response_length', 'prompt_length']
-        if is_multimodal():
-            experience_columns.extend(['attention_mask', 'position_ids', 'input_ids_length'])
         experience_count = self.rl_config.ref_dispatch_size
         sorted_indexes = self.get_dp_range_indexes(experience_count,
                                                    use_vllm=False) if self.rl_config.guarantee_order else None
 
+        experience_columns = self.td.get_columns(consumer=experience_consumer_stage)
         start_time_defined = False
         while self.all_consumed(experience_consumer_stage, sorted_indexes) > 0:
             batch_data, index = self.dispatch_transfer_dock_data(experience_consumer_stage,
