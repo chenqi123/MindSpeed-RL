@@ -93,7 +93,6 @@ class RayGRPOTrainer(RayBaseTrainer):
             **kwargs
         )
         self.td = None
-        self.use_kl_in_reward = False
         self.enable_partial_rollout = self.partial_rollout_max_split > 1
         self.metrics = Metric()
         self.reuse_image_embeds = self.actor_worker.rl_config.reuse_image_embeds
