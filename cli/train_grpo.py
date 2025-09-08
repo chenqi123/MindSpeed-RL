@@ -71,6 +71,7 @@ def train(config):
             rl_config=rl_config,
             generate_config=generate_config,
             model_provider=gpt_model_provider,
+            rm_model_provider=rm_model_provider,
             profiler_config=profiler_config["integrated"],
             msprobe_config=msprobe_config,
             tokenizer=tokenizer,
@@ -81,7 +82,10 @@ def train(config):
 
         actor_worker = integrated_worker
         reference_worker = integrated_worker
-
+        
+        if rl_config.reward_model:
+            reward_worker = integrated_worker
+            reward_list.append(reward_worker)
     else:
         actor_worker = RayActorGroup(
             worker=ActorHybridWorker,
@@ -124,7 +128,6 @@ def train(config):
             ).initialize()
 
             reward_list.append(reward_worker)
-
     actor_config.max_prompt_length = rl_config.max_prompt_length
     rule_reward_num_process = get_node_nums()
     if rl_config.rule_reward:
@@ -199,6 +202,8 @@ def parse_training_config(config: Dict):
     actor_config = MegatronConfig({**config.get("megatron_training"), **config.get("actor_config")},
                                   config.get('model'))
     rl_config = RLConfig(config.get("rl_config"))
+    #reward_config = MegatronConfig({**config.get("megatron_training"), **config.get("reward_config")},
+    #                             config.get('model'))
 
     if rl_config.use_integrated_worker:
         if "ref_config" in config:

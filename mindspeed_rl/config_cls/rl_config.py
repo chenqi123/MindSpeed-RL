@@ -96,6 +96,9 @@ class RLConfig(BaseConfig):
         self.verifier_timeout = 30
         self.integrated_mode_config = None
         self.use_kl_in_reward = False
+        
+        #reward_model
+        self.reward_model = False
 
         self.shuffle_mini_batch = False
         self.enable_sharding_validate = False
@@ -172,7 +175,6 @@ class RLConfig(BaseConfig):
         self.zmq_communication = True
         self.partial_rollout_max_split = 1
         self.require_max_age_all_finished = True
-
 
         if config_dict.get("actor_resource") is not None:
             for key, _ in config_dict["actor_resource"].items():
