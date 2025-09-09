@@ -224,19 +224,29 @@ class TensorDockManager:
         # Instruct all TD_DATA shards to clear this topic
         if topic not in self.topics:
             raise ValueError(f"Unknown topic '{topic}'")
-        for actor in self.data_actors:
-            ray.get(actor.clear_experience_table.remote(topic))
         # Reset per-topic statuses
         meta = self.topics[topic]
-        meta.experience_data_status = {
-            col: torch.zeros(meta.max_len, dtype=torch.int32) for col in meta.experience_columns
-        }
-        meta.experience_consumer_status = {
-            cons: torch.zeros(meta.max_len, dtype=torch.int32) for cons in meta.experience_consumers
-        }
-
-        if meta.metrics is not None:
-            meta.metrics.reset()
+        if meta.enable_partial_rollout:
+            all_consumed_indexes = (meta.experience_consumer_status["actor_train"] == 1).nonzero(as_tuple=True)[0]
+            # 第一轮不需要sort和clear
+            if all_consumed_indexes.numel() > 0:
+                for actor in self.data_actors:
+                    ray.get(actor.clear_experience_table.remote(topic=topic, indexes=all_consumed_indexes))
+                for col in meta.experience_columns:
+                    meta.experience_data_status[col][all_consumed_indexes] = 0   
+                for cons in meta.experience_consumer_status:
+                    meta.experience_consumer_status[cons][all_consumed_indexes] = 0                
+                meta.sort_experience_table_by_age(topic=topic, indexes=all_consumed_indexes)
+            meta.stop_partial_rollout_signal = False
+        else:
+            for actor in self.data_actors:
+                ray.get(actor.clear_experience_table.remote(topic=topic))
+            meta.experience_data_status = {
+                col: torch.zeros(meta.max_len, dtype=torch.int32) for col in meta.experience_columns
+            }
+            meta.experience_consumer_status = {
+                cons: torch.zeros(meta.max_len, dtype=torch.int32) for cons in meta.experience_consumers
+            }
 
     def resize_topic(self, topic: str, prompts_num: int, n_samples_per_prompt: int) -> None:
         """

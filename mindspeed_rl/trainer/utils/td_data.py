@@ -80,13 +80,17 @@ class TensorDockShard:
             del self.tables[topic]
         #    self.logger.info(f"TD_DATA[{self.shard_id}]: Removed table for topic '{topic}'")
 
-    def clear_experience_table(self, topic: str):
+    def clear_experience_table(self, topic: str, indexes : Optional[List[int]] = None):
         """Clear stored experiences for a single topic in this shard."""
         # NOTE: storage shape (max_len/columns) is preserved.
         if topic in self.tables:
             tbl = self.tables[topic]
-            tbl.data = {col: [None] * tbl.max_len for col in tbl.experience_columns}
-            # self.logger.info(f"TD_DATA[{self.shard_id}]: Cleared topic '{topic}'.")
+            if indexes is None:
+                tbl.data = {col: [None] * tbl.max_len for col in tbl.experience_columns}
+            else:
+                for col in tbl.experience_columns:
+                    for idx in indexes:
+                        tbl.data[col][idx] = None
         else:
             # Be explicit; manager checks should normally prevent this.
             raise ValueError(f"Unknown topic '{topic}'")
@@ -275,3 +279,17 @@ class TensorDockShard:
             li = gi - lo
             values.append(tbl.data[column][li])
         return values
+
+    def sort_experience_table_by_age(self, topic: str, indexes : Optional[List[int]] = None):
+        """sort experiences for a single topic."""
+        if topic in self.tables:
+            tbl = self.tables[topic]
+            if indexes is None:
+                new_tbl_data = {}
+                for col in tbl.experience_columns:
+                    col_list = tbl.data[col]
+                    new_col_list = [col_list[i] for i in indexes]
+                    new_tbl_data[col] = new_col_list
+                tbl.data = new_tbl_data
+        else:
+            raise ValueError(f"Unknown topic '{topic}'")
