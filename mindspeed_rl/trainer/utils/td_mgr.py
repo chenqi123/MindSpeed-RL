@@ -22,6 +22,8 @@ class TopicMeta:
     experience_columns: List[str]
     experience_consumers: List[str]
     timeout: float
+    max_age: int
+    GBS_train: int
 
     max_len: int = field(init=False)
     prompts_per_shard: int = field(init=False)
@@ -68,6 +70,11 @@ class TopicMeta:
         self.consumer_sampling_lock = {
             key: threading.Lock() for key in self.experience_consumers
         }
+        self.enable_partial_rollout = self.max_age > 1
+        if self.enable_partial_rollout:
+            self.stop_partial_rollout_signal = False
+        self.prefetch_request_index_lock = threading.Lock()
+        self.cur_index = 0
 
 @ray.remote(max_concurrency=100, num_cpus=10, name="TensorDockManager")
 class TensorDockManager:
@@ -216,19 +223,29 @@ class TensorDockManager:
         # Instruct all TD_DATA shards to clear this topic
         if topic not in self.topics:
             raise ValueError(f"Unknown topic '{topic}'")
-        for actor in self.data_actors:
-            ray.get(actor.clear_experience_table.remote(topic))
         # Reset per-topic statuses
         meta = self.topics[topic]
-        meta.experience_data_status = {
-            col: torch.zeros(meta.max_len, dtype=torch.int32) for col in meta.experience_columns
-        }
-        meta.experience_consumer_status = {
-            cons: torch.zeros(meta.max_len, dtype=torch.int32) for cons in meta.experience_consumers
-        }
-
-        if meta.metrics is not None:
-            meta.metrics.reset()
+        if meta.enable_partial_rollout:
+            all_consumed_indexes = (meta.experience_consumer_status["actor_train"] == 1).nonzero(as_tuple=True)[0]
+            # 第一轮不需要sort和clear
+            if all_consumed_indexes.numel() > 0:
+                for actor in self.data_actors:
+                    ray.get(actor.clear_experience_table.remote(topic=topic, indexes=all_consumed_indexes))
+                for col in meta.experience_columns:
+                    meta.experience_data_status[col][all_consumed_indexes] = 0   
+                for cons in meta.experience_consumer_status:
+                    meta.experience_consumer_status[cons][all_consumed_indexes] = 0                
+                self.sort_every_n_samples_by_age(topic=topic, indexes=all_consumed_indexes)
+            meta.stop_partial_rollout_signal = False
+        else:
+            for actor in self.data_actors:
+                ray.get(actor.clear_experience_table.remote(topic=topic))
+            meta.experience_data_status = {
+                col: torch.zeros(meta.max_len, dtype=torch.int32) for col in meta.experience_columns
+            }
+            meta.experience_consumer_status = {
+                cons: torch.zeros(meta.max_len, dtype=torch.int32) for cons in meta.experience_consumers
+            }
 
     def resize_topic(self, topic: str, prompts_num: int, n_samples_per_prompt: int) -> None:
         """
@@ -334,6 +351,8 @@ class TensorDockManager:
         experience_count: int,
         get_n_samples: bool,
         use_batch_seqlen_balance: bool,
+        allow_partial_ready : bool = False,
+        indexes_already_sorted : bool = False,        
     ) -> Optional[Dict[str, List[int]]]:
         """
         Allocate a set of global indexes for a consumer and group them by shard endpoint.
@@ -373,8 +392,10 @@ class TensorDockManager:
                 topic,
                 consumer,
                 experience_count,
-                experience_columns,
+                experience_columns,                
                 use_batch_seqlen_balance,
+                allow_partial_ready,
+                indexes_already_sorted,
             )
         else:
             chosen = self._sample_ready_index(
@@ -383,6 +404,8 @@ class TensorDockManager:
                 experience_count,
                 experience_columns,
                 use_batch_seqlen_balance,
+                allow_partial_ready,
+                indexes_already_sorted,
             )
 
         if not chosen:
@@ -410,23 +433,41 @@ class TensorDockManager:
             experience_count: int,
             experience_columns: List[str],
             use_batch_seqlen_balance: bool,
+            allow_partial_ready : bool = False,
+            indexes_already_sorted : bool = False,
     ) -> Optional[List[int]]:
         meta = self.topics[topic]
 
         with meta.consumer_sampling_lock[consumer]:
             not_consumed_indexes = meta.experience_consumer_status[consumer] == 0
-            data_ready_indexes = torch.all(
-                torch.stack(
-                    [meta.experience_data_status[single_column] == 1 for single_column in experience_columns]
-                ), dim=0,
-            )
 
-            usable_indexes = (not_consumed_indexes & data_ready_indexes).nonzero(as_tuple=True)[0]
+            if allow_partial_ready:
+                # Allow extraction of partial ready results (status == 1 or 2)
+                data_ready_indexes = torch.all(
+                    torch.stack(
+                        [meta.experience_data_status[single_column] != 0 for single_column in experience_columns]
+                    ), dim=0,
+                )
 
-            if len(usable_indexes) < experience_count or experience_count <= 0:
-                return None
+                usable_indexes = (not_consumed_indexes & data_ready_indexes).nonzero(as_tuple=True)[0]
+                if len(usable_indexes) < experience_count:
+                    experience_count = len(usable_indexes)
+                if experience_count <= 0:
+                    return None                
+            else:
+                data_ready_indexes = torch.all(
+                    torch.stack(
+                        [meta.experience_data_status[single_column] == 1 for single_column in experience_columns]
+                    ), dim=0,
+                )
 
-            if consumer in self.batch_seqlen_balance_mapper and use_batch_seqlen_balance and len(
+                usable_indexes = (not_consumed_indexes & data_ready_indexes).nonzero(as_tuple=True)[0]
+                if len(usable_indexes) < experience_count or experience_count <= 0:
+                    return None
+                    
+            if indexes_already_sorted:
+                sampled_indexes = [int(i) for i in usable_indexes[:experience_count]]
+            elif consumer in self.batch_seqlen_balance_mapper and use_batch_seqlen_balance and len(
                     usable_indexes) % experience_count == 0:
                 sampled_indexes = self.batch_seqlen_balance_sampler(
                     topic, consumer, usable_indexes, experience_count, get_n_samples=False
@@ -448,6 +489,8 @@ class TensorDockManager:
             experience_count: int,
             experience_columns: List[str],
             use_batch_seqlen_balance: bool,
+            allow_partial_ready : bool = False,
+            indexes_already_sorted : bool = False,
     ) -> Optional[List[int]]:
         meta = self.topics[topic]
 
@@ -465,21 +508,32 @@ class TensorDockManager:
             not_consumed_indexes = experience_consumer_status_n_samples == 0
 
             experience_data_status_n_samples = {}
-            for key, value in meta.experience_data_status.items():
-                experience_data_status_n_samples[key] = torch.all(
-                    torch.reshape(value, (meta.prompts_num, meta.n_samples_per_prompt)) == 1,
-                    dim=1
-                ).int()
+            if allow_partial_ready:
+                # Allow extraction of partial ready results (status == 1 or 2)
+                for key, value in meta.experience_data_status.items():
+                    experience_data_status_n_samples[key] = torch.all(
+                        torch.reshape(value, (meta.prompts_num, meta.n_samples_per_prompt)) != 0,
+                        dim=1
+                    ).int()
+            else:                
+                for key, value in meta.experience_data_status.items():
+                    experience_data_status_n_samples[key] = torch.all(
+                        torch.reshape(value, (meta.prompts_num, meta.n_samples_per_prompt)) == 1,
+                        dim=1
+                    ).int()
             data_ready_indexes = torch.all(
                 torch.stack([experience_data_status_n_samples[col] == 1 for col in experience_columns]),
                 dim=0
             )
  
             usable_indexes = (not_consumed_indexes & data_ready_indexes).nonzero(as_tuple=True)[0]
-            if len(usable_indexes) < experience_count_n_samples:
+            if len(usable_indexes) < experience_count_n_samples or \
+                    meta.experience_consumer_status[consumer].sum() >= meta.GBS_train * meta.n_samples_per_prompt:
                 return None
 
-            if consumer in self.batch_seqlen_balance_mapper and use_batch_seqlen_balance and len(
+            if indexes_already_sorted:
+                sampled_indexes_n_sample = [int(i) for i in usable_indexes[:experience_count_n_samples]]
+            elif consumer in self.batch_seqlen_balance_mapper and use_batch_seqlen_balance and len(
                     usable_indexes) % experience_count_n_samples == 0:
                 sampled_indexes_n_sample = self.batch_seqlen_balance_sampler(
                     topic, consumer, usable_indexes, experience_count_n_samples, get_n_samples=True
@@ -585,7 +639,7 @@ class TensorDockManager:
             raise ValueError(f"Unknown topic '{topic}'")
         return self.topics[topic].n_samples_per_prompt
     
-    def update_data_status(self, topic: str, indexes: List[int], columns: List[str]) -> None:
+    def update_data_status(self, topic: str, indexes: List[int], columns: List[str], partial_ready_mask: Optional[List[bool]]) -> None:
         """
         Update the data readiness status for given columns at specified indexes.
         This should be called by TD_DATA shards after they finish storing new data.
@@ -595,11 +649,16 @@ class TensorDockManager:
         if topic not in self.topics:
             raise ValueError(f"Unknown topic '{topic}'")
         meta = self.topics[topic]
-        # Mark each specified column as updated (1) at those index positions
+        # Mark each specified column as updated at those index positions
         for col in columns:
             if col in meta.experience_data_status:
-                # Set status to 1 for all given indexes in this column
-                meta.experience_data_status[col][indexes] = 1  # advanced indexing on torch tensor
+                for i, idx in enumerate(indexes):
+                    if partial_ready_mask:
+                        # Set status to 2 for partially-ready items (where mask is True)
+                        # and 1 for fully-ready items (where mask is False)                        
+                        meta.experience_data_status[col][idx] = 2 if partial_ready_mask[i] else 1
+                    else:
+                        meta.experience_data_status[col][idx] = 1
     
     def get_metrics(self, topic: str):
         if topic not in self.topics:
@@ -814,4 +873,106 @@ class TensorDockManager:
         sampled_indexes = [int(usable_indexes[i].item()) for i in sampled_indexes_idx]
         
         return sampled_indexes
+
+    def sort_every_n_samples_by_age(self, topic : str):
+        meta = self.topics[topic]
+        group_indices = torch.arange(0, meta.max_len,
+                                     meta.n_samples_per_prompt)  # n=8, this should be [0, 8, 16]
+        group_ages = []
+        for i in group_indices:
+            group_ages.append(meta.age[i:i + meta.n_samples_per_prompt].max())
+            meta.age[i:i + meta.n_samples_per_prompt] = group_ages[-1]
+
+        # 按照age对group排序
+        sorted_group_idx = sorted(range(len(group_ages)), key=group_ages.__getitem__, reverse=True)
+
+        # 构建全局index的映射
+        global_indices = []
+        for group_idx in sorted_group_idx:
+            start_idx = group_idx * meta.n_samples_per_prompt
+            end_idx = start_idx + meta.n_samples_per_prompt
+            group_range = torch.arange(start_idx, end_idx)
+            global_indices.append(group_range)
+
+        # 拼接所有index
+        global_indices = torch.cat(global_indices)
+
+        # 对experience进行重排序 dict of list of tensors     
+        for actor in self.data_actors:
+            ray.get(actor.sort_experience_table.remote(topic=topic, indexes=global_indices))
+
+        # 对status dicts进行重排序
+        new_experience_data_status = {}
+        new_experience_consumer_status = {}
+
+        for key, value in meta.experience_data_status.items():
+            new_experience_data_status[key] = value[global_indices]
+        for key, value in meta.experience_consumer_status.items():
+            new_experience_consumer_status[key] = value[global_indices]
+        meta.experience_data_status = new_experience_data_status
+        meta.experience_consumer_status = new_experience_consumer_status
+
+        # 对age, rollout_completed进行重排序
+        meta.age = meta.age[global_indices]
+        meta.age[meta.age == -1] = 0
+        meta.rollout_completed = meta.rollout_completed[global_indices]
+        meta.global_ready_mask = meta.global_ready_mask[global_indices]        
+
+    def find_all_consumed_n_samples_groups(self, topic: str, consumer: str):
+        if topic not in self.topics:
+            raise ValueError(f"Unknown topic '{topic}'")
+        if consumer != 'actor_rollout':
+            raise ValueError(f"Consumer {consumer} is not supported for partial rollout stop signal.")
+        meta = self.topics[topic]
+        num_groups = meta.max_len // meta.n_samples_per_prompt # 即prompts_num
+        all_consumed_status = meta.rollout_completed
+        group_states = all_consumed_status[:num_groups * meta.n_samples_per_prompt].view(num_groups,
+                                                                                         meta.n_samples_per_prompt)
+        all_consumed_groups_mask = (group_states == 1).all(dim=1)
+        global_mask = torch.zeros(meta.max_len, dtype=torch.int32)
+        all_consumed_group_start_indices = []
+        for group_idx in range(num_groups):
+            start_idx = group_idx * meta.n_samples_per_prompt
+            end_idx = (group_idx + 1) * meta.n_samples_per_prompt
+
+            if all_consumed_groups_mask[group_idx]:
+                all_consumed_group_start_indices.append(start_idx)
+                global_mask[start_idx:end_idx] = 1
+        all_consumed_group_count = len(all_consumed_group_start_indices)
+        return all_consumed_group_count, global_mask, all_consumed_group_start_indices # all_consumed_indices
+
+    def get_update_ready(self, topic : str, require_max_age_all_finished=True):
+        meta = self.topics[topic]        
+        all_consumed_group_num, global_ready_mask, _ = self.find_all_consumed_n_samples_groups(topic=topic, consumer='actor_rollout')
+        meta.stop_partial_rollout_signal = all_consumed_group_num >= meta.GBS_train
+        meta.global_ready_mask = global_ready_mask
+
+        if require_max_age_all_finished:
+            max_age_index = (meta.age == meta.max_age - 1).nonzero(as_tuple=True)[0]
+            max_age_all_finished = meta.rollout_completed[max_age_index].sum().item() == len(max_age_index)
+            return (meta.stop_partial_rollout_signal and max_age_all_finished) # max_age_all_finished为临时变量，不应作为元数据被记录
+        else:
+            return meta.stop_partial_rollout_signal
+
+    def get_consumer_status(self, topic : str):
+        """Get consumer status.
+
+        Returns: Consumer status dict.
+
+        """
+        return self.topics[topic].experience_consumer_status
+
+    def get_incomplete_response_num(self, topic : str):
+        """
+        计算未完成的响应数量
         
+        返回:
+            incomplete_response_num: 未完成的响应数量
+        """
+        # 计算未完成的响应数量：
+        # experience_data_status['prompts'].sum() 表示已存在提示词(prompts)的总数量
+        # rollout_completed.sum() 表示已完成滚动(rollout)的数量
+        # 两者的差值即为未完成的响应数量
+        meta = self.topics[topic]                
+        incomplete_response_num = meta.experience_data_status['prompts'].sum() - meta.rollout_completed.sum()
+        return incomplete_response_num
