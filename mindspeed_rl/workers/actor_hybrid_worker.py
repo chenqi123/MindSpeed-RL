@@ -154,10 +154,11 @@ class ActorHybridWorkerBase(BaseWorker):
         self.actor_profiler = profiler_start(self.profiler_config, self.profiler_config.role)
         MsProbe.config_init(self.msprobe_config)
 
-    def init_transfer_dock(self, td, mm_td, sampling_transfer_dock=None):
+    def init_transfer_dock(self, td, mm_td=None, sampling_transfer_dock=None, mm_sampling_transfer_dock=None):
         self.td = td
         self.mm_td = mm_td
         self.sampling_transfer_dock = sampling_transfer_dock
+        self.mm_sampling_transfer_dock = mm_sampling_transfer_dock
         self.empty_cache()
 
     def get_iteration(self):
@@ -214,10 +215,11 @@ class ActorHybridWorkerBase(BaseWorker):
 
         if is_multimodal():
             experience_columns.extend(['attention_mask', 'position_ids'])
-
-        experience_count = (
-            self.megatron_config.global_batch_size // self.parallel_state.get_data_parallel_world_size()
-        )
+            experience_count = self.rl_config.actor_update_dispatch_size
+        else:
+            experience_count = (
+                self.megatron_config.global_batch_size // self.parallel_state.get_data_parallel_world_size()
+            )
         
         if self.rl_config.filter_groups_enable:
             experience_count = (
@@ -719,7 +721,11 @@ class ActorHybridWorkerBase(BaseWorker):
             trust_remote_code=self.generate_config.trust_remote_code,
             enforce_eager=self.generate_config.enforce_eager,
             torchair_graph=self.generate_config.torchair_graph,
+            ascend_scheduler_config_enabled=self.generate_config.ascend_scheduler_config_enabled,
             enable_expert_parallel=self.generate_config.enable_expert_parallel,
+            expert_map_path=self.generate_config.expert_map_path,
+            eplb_token_collects=self.generate_config.eplb_token_collects,
+            eplb_token_save_path=self.generate_config.eplb_token_save_path,
             max_num_batched_tokens=self.generate_config.max_num_batched_tokens,
             limit_mm_image_per_prompt=self.generate_config.limit_mm_image_per_prompt,
             limit_mm_video_per_prompt=self.generate_config.limit_mm_video_per_prompt

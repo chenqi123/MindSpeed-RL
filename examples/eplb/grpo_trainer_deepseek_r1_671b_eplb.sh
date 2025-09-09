@@ -1,32 +1,29 @@
 pkill -9 python
 ray stop --force
-rm -rf /tmp/ray
 export RAY_DEDUP_LOGS=0
 export HYDRA_FULL_ERROR=1
-#TASK_QUEUE_ENABLE，下发优化，图模式设置为1，非图模式设置为2
-export TASK_QUEUE_ENABLE=2
-export VLLM_USE_V1=1
-export HCCL_OP_EXPANSION_MODE="AIV"
-export VLLM_ASCEND_ENABLE_FLASHCOMM=1
-export HCCL_ASYNC_ERROR_HANDLING=0
-export HCCL_EXEC_TIMEOUT=3600
-export HCCL_CONNECT_TIMEOUT=3600
 
-#修改为当前需要跑的用例路径
-DEFAULT_YAML="recipe/dapo/test_dapo_qwen3_32b_fsdp2.sh"
-echo "Use $DEFAULT_YAML"
+SOCKET_IFNAME="Your SOCKET IFNAME"
+DEFAULT_YAML="grpo_deepseek_r1_671b_A3_eplb"
+YAML=${1:-$DEFAULT_YAML}
+echo "Use $YAML"
 
 ulimit -n 32768
 mkdir logs
 
-NNODES=1
+export TASK_QUEUE_ENABLE=2
+export HCCL_IF_BASE_PORT=24703
+export LD_PRELOAD=/usr/local/lib/libjemalloc.so.2
+export MALLOC_MMAP_THRESHOLD_=512768
+export LCAL_COMM_ID=127.0.0.1:27001
+
+
+NNODES=24
 NPUS_PER_NODE=16
 #修改为对应主节点IP
 MASTER_ADDR="IP FOR MASTER NODE"
 #修改为当前节点的通信网卡
-SOCKET_IFNAME="Your SOCKET IFNAME"
-export HCCL_SOCKET_IFNAME="SOCKET IFNAME FOR CURRENT NODE"
-export GLOO_SOCKET_IFNAME="SOCKET IFNAME FOR CURRENT NODE"
+SOCKET_IFNAME="SOCKET IFNAME FOR CURRENT NODE"
 #获取当前节点IP
 CURRENT_IP=$(ifconfig $SOCKET_IFNAME | grep -Eo 'inet (addr:)?([0-9]{1,3}\.){3}[0-9]{1,3}' | awk '{print $NF}')
 if [ "$MASTER_ADDR" = "$CURRENT_IP" ]; then
@@ -43,7 +40,7 @@ if [ "$MASTER_ADDR" = "$CURRENT_IP" ]; then
       if [ "$device_count" -eq "$NNODES" ]; then
           echo "Ray cluster is ready with $device_count devices (from $npu_count NPU resources), starting Python script."
           ray status
-          bash $DEFAULT_YAML
+          python cli/train_grpo.py --config-name $YAML 2>&1 | tee logs/training.log
           break
       else
           echo "Waiting for Ray to allocate $NNODES devices. Current device count: $device_count"
