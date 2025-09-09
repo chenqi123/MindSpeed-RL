@@ -900,7 +900,7 @@ class TensorDockManager:
 
         # 对experience进行重排序 dict of list of tensors     
         for actor in self.data_actors:
-            ray.get(actor.sort_experience_table.remote(topic=topic, global_indices=global_indices))
+            ray.get(actor.sort_experience_table.remote(topic=topic, indexes=global_indices))
 
         # 对status dicts进行重排序
         new_experience_data_status = {}
@@ -918,3 +918,39 @@ class TensorDockManager:
         meta.age[meta.age == -1] = 0
         meta.rollout_completed = meta.rollout_completed[global_indices]
         meta.global_ready_mask = meta.global_ready_mask[global_indices]        
+
+    def find_all_consumed_n_samples_groups(self, topic: str, consumer: str):
+        if topic not in self.topics:
+            raise ValueError(f"Unknown topic '{topic}'")
+        if consumer != 'actor_rollout':
+            raise ValueError(f"Consumer {consumer} is not supported for partial rollout stop signal.")
+        meta = self.topics[topic]
+        num_groups = meta.max_len // meta.n_samples_per_prompt # 即prompts_num
+        all_consumed_status = meta.rollout_completed
+        group_states = all_consumed_status[:num_groups * meta.n_samples_per_prompt].view(num_groups,
+                                                                                         meta.n_samples_per_prompt)
+        all_consumed_groups_mask = (group_states == 1).all(dim=1)
+        global_mask = torch.zeros(meta.max_len, dtype=torch.int32)
+        all_consumed_group_start_indices = []
+        for group_idx in range(num_groups):
+            start_idx = group_idx * meta.n_samples_per_prompt
+            end_idx = (group_idx + 1) * meta.n_samples_per_prompt
+
+            if all_consumed_groups_mask[group_idx]:
+                all_consumed_group_start_indices.append(start_idx)
+                global_mask[start_idx:end_idx] = 1
+        all_consumed_group_count = len(all_consumed_group_start_indices)
+        return all_consumed_group_count, global_mask, all_consumed_group_start_indices # all_consumed_indices
+
+    def get_update_ready(self, topic : str, require_max_age_all_finished=True):
+        meta = self.topics[topic]        
+        all_consumed_group_num, global_ready_mask, _ = self.find_all_consumed_n_samples_groups(topic=topic, consumer='actor_rollout')
+        meta.stop_partial_rollout_signal = all_consumed_group_num >= meta.GBS_train
+        meta.global_ready_mask = global_ready_mask
+
+        if require_max_age_all_finished:
+            max_age_index = (meta.age == meta.max_age - 1).nonzero(as_tuple=True)[0]
+            max_age_all_finished = meta.rollout_completed[max_age_index].sum().item() == len(max_age_index)
+            return (meta.stop_partial_rollout_signal and max_age_all_finished) # max_age_all_finished为临时变量，不应作为元数据被记录
+        else:
+            return meta.stop_partial_rollout_signal
