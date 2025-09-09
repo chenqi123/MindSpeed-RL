@@ -954,3 +954,26 @@ class TensorDockManager:
             return (meta.stop_partial_rollout_signal and max_age_all_finished) # max_age_all_finished为临时变量，不应作为元数据被记录
         else:
             return meta.stop_partial_rollout_signal
+
+    def get_consumer_status(self, topic : str):
+        """Get consumer status.
+
+        Returns: Consumer status dict.
+
+        """
+        return self.topics[topic].experience_consumer_status
+
+    def get_incomplete_response_num(self, topic : str):
+        """
+        计算未完成的响应数量
+        
+        返回:
+            incomplete_response_num: 未完成的响应数量
+        """
+        # 计算未完成的响应数量：
+        # experience_data_status['prompts'].sum() 表示已存在提示词(prompts)的总数量
+        # rollout_completed.sum() 表示已完成滚动(rollout)的数量
+        # 两者的差值即为未完成的响应数量
+        meta = self.topics[topic]                
+        incomplete_response_num = meta.experience_data_status['prompts'].sum() - meta.rollout_completed.sum()
+        return incomplete_response_num
