@@ -22,6 +22,8 @@ class TopicMeta:
     experience_columns: List[str]
     experience_consumers: List[str]
     timeout: float
+    max_age: int
+    GBS_train: int
 
     max_len: int = field(init=False)
     prompts_per_shard: int = field(init=False)
@@ -69,6 +71,11 @@ class TopicMeta:
         self.consumer_sampling_lock = {
             key: threading.Lock() for key in self.experience_consumers
         }
+        self.enable_partial_rollout = self.max_age > 1
+        if self.enable_partial_rollout:
+            self.stop_partial_rollout_signal = False
+        self.prefetch_request_index_lock = threading.Lock()
+        self.cur_index = 0
 
 @ray.remote(max_concurrency=100, num_cpus=10, name="TensorDockManager")
 class TensorDockManager:
