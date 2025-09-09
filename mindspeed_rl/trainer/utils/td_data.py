@@ -280,7 +280,7 @@ class TensorDockShard:
             values.append(tbl.data[column][li])
         return values
 
-    def sort_experience_table_by_age(self, topic: str, indexes : Optional[List[int]] = None):
+    def sort_experience_table(self, topic: str, indexes : Optional[List[int]] = None):
         """sort experiences for a single topic."""
         if topic in self.tables:
             tbl = self.tables[topic]
@@ -292,4 +292,4 @@ class TensorDockShard:
                     new_tbl_data[col] = new_col_list
                 tbl.data = new_tbl_data
         else:
-            raise ValueError(f"Unknown topic '{topic}'")
+            raise ValueError(f"Unknown topic '{topic}'")            

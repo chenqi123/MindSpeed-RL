@@ -236,7 +236,7 @@ class TensorDockManager:
                     meta.experience_data_status[col][all_consumed_indexes] = 0   
                 for cons in meta.experience_consumer_status:
                     meta.experience_consumer_status[cons][all_consumed_indexes] = 0                
-                meta.sort_experience_table_by_age(topic=topic, indexes=all_consumed_indexes)
+                self.sort_every_n_samples_by_age(topic=topic, indexes=all_consumed_indexes)
             meta.stop_partial_rollout_signal = False
         else:
             for actor in self.data_actors:
@@ -874,4 +874,47 @@ class TensorDockManager:
         sampled_indexes = [int(usable_indexes[i].item()) for i in sampled_indexes_idx]
         
         return sampled_indexes
-        
+
+    def sort_every_n_samples_by_age(self, topic : str):
+        meta = self.topics[topic]
+        group_indices = torch.arange(0, meta.max_len,
+                                     meta.n_samples_per_prompt)  # n=8, this should be [0, 8, 16]
+        group_ages = []
+        for i in group_indices:
+            group_ages.append(meta.age[i:i + meta.n_samples_per_prompt].max())
+            meta.age[i:i + meta.n_samples_per_prompt] = group_ages[-1]
+
+        # 按照age对group排序
+        sorted_group_idx = sorted(range(len(group_ages)), key=group_ages.__getitem__, reverse=True)
+
+        # 构建全局index的映射
+        global_indices = []
+        for group_idx in sorted_group_idx:
+            start_idx = group_idx * meta.n_samples_per_prompt
+            end_idx = start_idx + meta.n_samples_per_prompt
+            group_range = torch.arange(start_idx, end_idx)
+            global_indices.append(group_range)
+
+        # 拼接所有index
+        global_indices = torch.cat(global_indices)
+
+        # 对experience进行重排序 dict of list of tensors     
+        for actor in self.data_actors:
+            ray.get(actor.sort_experience_table.remote(topic=topic, global_indices=global_indices))
+
+        # 对status dicts进行重排序
+        new_experience_data_status = {}
+        new_experience_consumer_status = {}
+
+        for key, value in meta.experience_data_status.items():
+            new_experience_data_status[key] = value[global_indices]
+        for key, value in meta.experience_consumer_status.items():
+            new_experience_consumer_status[key] = value[global_indices]
+        meta.experience_data_status = new_experience_data_status
+        meta.experience_consumer_status = new_experience_consumer_status
+
+        # 对age, rollout_completed进行重排序
+        meta.age = meta.age[global_indices]
+        meta.age[meta.age == -1] = 0
+        meta.rollout_completed = meta.rollout_completed[global_indices]
+        meta.global_ready_mask = meta.global_ready_mask[global_indices]        
