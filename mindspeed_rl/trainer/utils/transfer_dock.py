@@ -102,13 +102,6 @@ class TransferDock(ABC):
 
         """
         
-                # 给每次调用编号
-        if not hasattr(self, "_put_call_count"):
-            self._put_call_count = 0
-        self._put_call_count += 1
-
-        call_id = self._put_call_count
-        
         for experience_column in experience_columns:
             if experience_column not in self.experience_columns:
                 raise ValueError(
@@ -125,19 +118,6 @@ class TransferDock(ABC):
                 f"Put experience index {max(indexes)} exceeds the Transfer Dock range {self.max_len}."
             )
             
-                # --- 一致性检查 ---
-        for column_idx, single_column in enumerate(experience_columns):
-            exp_len = len(experience[column_idx])
-            idx_len = len(indexes)
-            if exp_len != idx_len:
-                raise ValueError(
-                    #f"[TD][CALL {call_id}] MISMATCH: column='{single_column}', "
-                    f"len(experience[{column_idx}])={exp_len} != len(indexes)={idx_len}\n"
-                    f"indexes={indexes}\nexperience[{column_idx}]={experience[column_idx]}"
-                    f"experience_column: {experience_columns}"
-                )
-
-        # --- 正常逻辑 ---
         for column_idx, single_column in enumerate(experience_columns):
             for i, idx in enumerate(indexes):
                 if idx >= 0:

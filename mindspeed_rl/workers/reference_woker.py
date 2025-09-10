@@ -86,7 +86,7 @@ class ReferenceWorkerBase(BaseWorker):
             
             use_remove_padding=self.rl_config.use_remove_padding,
             use_dynamic_bsz=self.rl_config.use_dynamic_bsz,
-            ref_max_packing_token_size=self.rl_config.z,
+            ref_max_packing_token_size=self.rl_config.ref_max_packing_token_size,
             ref_dynamic_max_batch_size=self.rl_config.ref_dynamic_max_batch_size,
             set_actual_seq_len=self.set_actual_seq_len,
             get_actual_seq_len=self.get_actual_seq_len,
