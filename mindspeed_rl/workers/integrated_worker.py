@@ -48,6 +48,7 @@ class IntegratedWorker(ActorHybridWorkerBase, ReferenceWorkerBase, RewardWorkerB
             rl_config: RLConfig,
             generate_config: GenerateConfig,
             model_provider: Callable,
+            rm_model_provider: Callable,
             initialize_func: Callable,
             tokenizer: BaseTokenizer = None,
             get_megatron_module: Callable = None,
@@ -63,6 +64,7 @@ class IntegratedWorker(ActorHybridWorkerBase, ReferenceWorkerBase, RewardWorkerB
             rl_config,
             generate_config,
             model_provider=model_provider,
+            rm_model_provider=rm_model_provider,
             initialize_func=initialize_func,
             tokenizer=tokenizer,
             get_megatron_module=get_megatron_module,
@@ -78,6 +80,8 @@ class IntegratedWorker(ActorHybridWorkerBase, ReferenceWorkerBase, RewardWorkerB
         self.reference = None
         self.ref_model = None
         self.ref_manager = None
+        self.reward = None
+        self.reward_model = None
 
     def initialize(self):
 
@@ -92,7 +96,6 @@ class IntegratedWorker(ActorHybridWorkerBase, ReferenceWorkerBase, RewardWorkerB
         self.load_checkpoint_with_path(self.ref_model, ref_model_load_path, ckpt_only=True)
         self.ref_manager = MegatronOffLoader(self.ref_model, wrap_with_ddp=False)
         self.ref_manager.offload_param()
-        
         self.reference = Reference(
             self.ref_model,
             megatron_config=self.megatron_config,
@@ -110,6 +113,42 @@ class IntegratedWorker(ActorHybridWorkerBase, ReferenceWorkerBase, RewardWorkerB
             use_dynamic_bsz=self.rl_config.use_dynamic_bsz,
             ref_max_packing_token_size=self.rl_config.ref_max_packing_token_size,
             ref_dynamic_max_batch_size=self.rl_config.ref_dynamic_max_batch_size,
+            set_actual_seq_len=self.set_actual_seq_len,
+            get_actual_seq_len=self.get_actual_seq_len,
+            set_position_ids=self.set_position_ids,
+            context_parallel_size=self.megatron_config.context_parallel_size
+        )
+        
+        self.reward_model = self.get_model(self.rm_model_provider, self.model_type, wrap_with_ddp=False)
+        reward_model_load_path = getattr(
+            self.rl_config.integrated_mode_config, "reward_model_load_path", None
+        ) if self.rl_config.integrated_mode_config is not None else None
+        self.load_checkpoint_with_path(self.reward_model, reward_model_load_path, ckpt_only=True)
+        self.reward_manager = MegatronOffLoader(self.reward_model, wrap_with_ddp=False)
+
+        if self.megatron_config.load is not None or self.megatron_config.pretrained_checkpoint is not None:
+            self.megatron_config.iteration, self.megatron_config.num_floating_point_operations_so_far = self.load_checkpoint(
+                self.reward_model, None, None, strict=False)
+        else:
+            self.megatron_config.iteration = 0
+            self.megatron_config.num_floating_point_operations_so_far = 0
+            
+        self.reward = Reward(
+            self.reward_model,
+            megatron_config=self.megatron_config,
+            beta=self.rl_config.beta,
+            mini_batch_size=self.rl_config.mini_batch_size,
+            epochs=self.rl_config.epochs,
+            shuffle_mini_batch=self.rl_config.shuffle_mini_batch,
+            generate_config=self.generate_config,
+            stage=self.megatron_config.stage,
+            forward_backward_func=self.forward_backward_func,
+            micro_batch_size=self.megatron_config.micro_batch_size,
+            temperature=self.generate_config.sampling_config["temperature"],
+            use_remove_padding=self.rl_config.use_remove_padding,
+            use_dynamic_bsz=self.rl_config.use_dynamic_bsz,
+            max_packing_token_size=self.rl_config.reward_max_packing_token_size,
+            dynamic_max_batch_size=self.rl_config.reward_dynamic_max_batch_size,
             set_actual_seq_len=self.set_actual_seq_len,
             get_actual_seq_len=self.get_actual_seq_len,
             set_position_ids=self.set_position_ids,
@@ -165,7 +204,10 @@ class IntegratedWorker(ActorHybridWorkerBase, ReferenceWorkerBase, RewardWorkerB
                 ActorHybridWorkerBase.compute_log_prob(self)
         else:
             ActorHybridWorkerBase.compute_log_prob(self)
-
+    
+    def compute_rm_score(self):
+        RewardWorkerBase.compute_rm_score(self)
+    
     def compute_image_embeds(self):
         if self.vit_forward_micro_batch_size is not None:
             with temporary_micro_batch_size(

@@ -217,6 +217,7 @@ def compute_advantage(td, gamma, lam, adv_estimator, experience_count, tokenizer
             experience_columns = ["values", "responses", "rm_scores", "response_length"]
     else:
         experience_columns = ["responses", "rm_scores", "response_length"]
+    
     pad_token_id = tokenizer.pad if tokenizer.pad is not None else tokenizer.eod
     sorted_indexes = get_current_dp_range_indexes(experience_count=experience_count,
                                                   assign_batch_size=global_batch_size) if guarantee_order else None

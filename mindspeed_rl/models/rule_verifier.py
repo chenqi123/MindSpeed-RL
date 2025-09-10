@@ -240,7 +240,6 @@ def math_17k_accuracy_reward(sequences, answers, *args, **kwargs):
     for sequence, answer in zip(sequences, answers):
         box_match = new_acc(sequence, answer)
         scores.append(box_match)
-
     return scores
 
 

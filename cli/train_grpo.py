@@ -17,7 +17,7 @@ from ray.util import placement_group
 
 from mindspeed_rl.config_cls.validate_config import validate_rl_args
 from mindspeed_rl.utils import get_tokenizer
-from mindspeed_rl.datasets.build_dataset import build_train_valid_test_datasets
+from mindspeed_rl.datasets.build_dataset import build_blended_dataset
 from mindspeed_rl.utils import seed_all
 from mindspeed_rl.utils.utils import MsProbe, get_node_nums
 from mindspeed_rl.utils.loggers import Loggers
@@ -71,6 +71,7 @@ def train(config):
             rl_config=rl_config,
             generate_config=generate_config,
             model_provider=gpt_model_provider,
+            rm_model_provider=rm_model_provider,
             profiler_config=profiler_config["integrated"],
             msprobe_config=msprobe_config,
             tokenizer=tokenizer,
@@ -81,7 +82,10 @@ def train(config):
 
         actor_worker = integrated_worker
         reference_worker = integrated_worker
-
+        
+        if rl_config.reward_model:
+            reward_worker = integrated_worker
+            reward_list.append(reward_worker)
     else:
         actor_worker = RayActorGroup(
             worker=ActorHybridWorker,
@@ -124,7 +128,6 @@ def train(config):
             ).initialize()
 
             reward_list.append(reward_worker)
-
     actor_config.max_prompt_length = rl_config.max_prompt_length
     rule_reward_num_process = get_node_nums()
     if rl_config.rule_reward:
@@ -140,13 +143,15 @@ def train(config):
             rule_reward.initialize.remote(reward_config, rl_config, tokenizer)
             reward_list.append(rule_reward)
 
-    train_ds, _, _ = build_train_valid_test_datasets(
-        data_prefix=[actor_config.data_path, ],
+    train_ds, _, _ = build_blended_dataset(
+        data_prefix=actor_config.data_path,
         splits_string=actor_config.split,
         seq_length=actor_config.seq_length,
         train_valid_test_num_samples=[
             actor_config.train_iters * actor_config.global_batch_size, 0, 0
         ],
+        tokenizer=tokenizer,
+        no_shuffle=actor_config.no_shuffle,
         seed=actor_config.seed,
         dataset_cls=PromptDataset,
         extra_param=actor_config
@@ -199,6 +204,8 @@ def parse_training_config(config: Dict):
     actor_config = MegatronConfig({**config.get("megatron_training"), **config.get("actor_config")},
                                   config.get('model'))
     rl_config = RLConfig(config.get("rl_config"))
+    #reward_config = MegatronConfig({**config.get("megatron_training"), **config.get("reward_config")},
+    #                             config.get('model'))
 
     if rl_config.use_integrated_worker:
         if "ref_config" in config:
