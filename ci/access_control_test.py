@@ -1,4 +1,6 @@
 import os
+import subprocess
+import shlex
 from pathlib import Path
 
 
@@ -77,10 +79,18 @@ def filter_exec_ut(raw_txt_file):
 
 
 def acquire_exitcode(command):
-    exitcode = os.system(command)
-    real_code = os.WEXITSTATUS(exitcode)
-    return real_code
-
+    """不使用 shell 的更安全版本（推荐用于处理用户输入）"""
+    try:
+        # 将命令字符串分割成参数列表
+        args = shlex.split(command)
+        result = subprocess.run(args, capture_output=True)
+        return result.returncode
+    except FileNotFoundError:
+        print(f"命令未找到: {command}")
+        return 127
+    except Exception as e:
+        print(f"执行命令时发生错误: {e}")
+        return 1
 
 # =============================
 # UT test, run with pytest
