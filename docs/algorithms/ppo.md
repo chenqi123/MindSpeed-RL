@@ -2,7 +2,8 @@
 
 ## 简介
 
-以 MindSpeed RL 仓库复现 [# Proximal Policy Optimization Algorithms (PPO) ]([1707.06347](https://arxiv.org/pdf/1707.06347)) 后训练方法为例来帮助用户快速入门，前期需要完成代码仓、环境、数据集以及权重等准备工作，再按照说明中的启动方式启动训练，以下为具体的操作说明。
+以 MindSpeed RL 仓库复现 [# Proximal Policy Optimization Algorithms (PPO) ]((https://arxiv.org
+)) 后训练方法为例来帮助用户快速入门，前期需要完成代码仓、环境、数据集以及权重等准备工作，再按照说明中的启动方式启动训练，以下为具体的操作说明。
 
 ## 环境配置
 
@@ -54,7 +55,7 @@ bash examples/data/preprocess_data.sh deepscaler
 [Qwen2.5-32B](https://huggingface.co/Qwen/Qwen2.5-32B/tree/main)  为参考。
 #### critic model权重文件
 为了保证训练稳定性，使用预训练好的奖励模型权重进行训练，权重文件可以从 Huggingface 网站上获取，在这里以
-[nvidia/Qwen-2.5-Nemotron-32B-Reward](https://huggingface.co/nvidia/Qwen-2.5-Nemotron-32B-Reward)  为参考。
+[Qwen-2.5-Nemotron-32B-Reward](https://huggingface.co/nvidia/Qwen-2.5-Nemotron-32B-Reward)  为参考。
 
 ### hf 转 mcore
 
