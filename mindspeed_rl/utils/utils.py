@@ -385,7 +385,7 @@ class MsProbe:
     hooked_model = []
 
     @classmethod
-    def config_init(cls, msprobe_config):
+    def config_init(cls, msprobe_config, init_step=0):
         if not msprobe_config.msprobe:
             return
         cls.config = msprobe_config
@@ -401,6 +401,7 @@ class MsProbe:
         if cls.need_debugger():
             step = [f"{cls.config.step_start}-{cls.config.step_end}"]
             cls.debugger = PrecisionDebugger(task="statistics", level="L0", step=step, dump_path=cls.config.dump_path)
+            cls.debugger.set_init_step(init_step)
 
         cls.enabled = True
         print("msprobe enabled")

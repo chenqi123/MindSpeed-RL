@@ -115,7 +115,6 @@ class IntegratedWorker(ActorHybridWorkerBase, ReferenceWorkerBase, RewardWorkerB
             set_position_ids=self.set_position_ids,
             context_parallel_size=self.megatron_config.context_parallel_size
         )
-        MsProbe.config_init(self.msprobe_config)
 
     @mstx_timer_decorator
     def compute_ref_log_prob(self):

@@ -152,7 +152,7 @@ class ActorHybridWorkerBase(BaseWorker):
         )
         self.empty_cache()
         self.actor_profiler = profiler_start(self.profiler_config, self.profiler_config.role)
-        MsProbe.config_init(self.msprobe_config)
+        MsProbe.config_init(self.msprobe_config, self.iteration + 1)
 
     def init_transfer_dock(self, td, mm_td=None, sampling_transfer_dock=None, mm_sampling_transfer_dock=None):
         self.td = td
