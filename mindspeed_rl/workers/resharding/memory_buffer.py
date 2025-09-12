@@ -16,7 +16,7 @@
 This file contains utilities to manipulate torch memory buffers
 """
 
-from typing import Dict, List
+from typing import Callable, Dict, List, Optional
 
 import torch
 from torch import nn
@@ -52,9 +52,12 @@ class MemoryBuffer:
         buffer_tensor = buffer_tensor.view(shape)
         return buffer_tensor
 
-    def copy_by_name(self, param_name: str, param):
+    def copy_by_name(self, param_name: str, param,
+                     extra_resharder: Optional[Callable] = None):
         """Copy buffer_tensor"""
         buffer_tensor = self.get_by_name(param_name)
+        if extra_resharder is not None:
+            param = extra_resharder(param, param_name)
         try:
             buffer_tensor = buffer_tensor.view(param.shape)
         except RuntimeError as err:
@@ -100,15 +103,6 @@ def calc_padded_numel(shape: torch.Size, dtype: torch.dtype):
     align_numel = 128 // torch.finfo(dtype).bits
     numel = shape.numel()
     return (numel + align_numel - 1) // align_numel * align_numel
-
-
-# 构建EP增大的buffer———构造一个experts_weight_buffer_meta
-def get_weight_buffer_meta_from_buffer(weight_buffer_meta) -> Dict[str, Dict]:
-    experts_weight_buffer_meta = {}
-    for name, meta_info in sorted(weight_buffer_meta.items()):
-        if "mlp.experts" in name:
-            experts_weight_buffer_meta[name] = meta_info
-    return experts_weight_buffer_meta
 
 
 def build_memory_buffer(weight_buffer_meta: Dict[str, Dict]) -> Dict[torch.dtype, MemoryBuffer]:
@@ -232,7 +226,8 @@ class ModelWeightBuffer:
 
     def copy_by_name(self, weight_name: str, param):
         dtype = self.weight_buffer_meta[weight_name]['dtype']
-        self.memory_buffers[dtype].copy_by_name(weight_name, param)
+        resharder = self.weight_buffer_meta[weight_name].get('resharder')
+        self.memory_buffers[dtype].copy_by_name(weight_name, param, resharder)
 
     def offload(self):
         for memory_buffer in self.memory_buffers.values():
