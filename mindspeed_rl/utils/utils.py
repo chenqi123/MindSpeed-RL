@@ -695,3 +695,4 @@ def _get_ip_by_ifname():
 
 def is_multimodal():
     return ast.literal_eval(os.getenv("IS_MULTIMODAL", "False"))
+# ci test
