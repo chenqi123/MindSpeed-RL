@@ -9,11 +9,10 @@ from transformers.configuration_utils import PretrainedConfig
 
 
 class InferParallelConfig:
-    def __init__(self, infer_tensor_parallel_size: int, infer_pipeline_parallel_size: int, infer_expert_parallel_size: int, infer_local_num_experts: int):
+    def __init__(self, infer_tensor_parallel_size: int, infer_pipeline_parallel_size: int, infer_expert_parallel_size: int):
         self.infer_tensor_parallel_size = infer_tensor_parallel_size
         self.infer_pipeline_parallel_size = infer_pipeline_parallel_size
         self.infer_expert_parallel_size = infer_expert_parallel_size
-        self.infer_local_num_experts = infer_local_num_experts
 
 
 def load_megatron_weights(actor_weights: Dict, vllm_model: nn.Module,
@@ -118,7 +117,7 @@ def deepseek_megatron_weight_loader(actor_weights: Dict, vllm_model: nn.Module,
     for name, loaded_weight in actor_weights.items():
         if "qkv" in name:
             split_dim = hf_config.q_lora_rank if hf_config.q_lora_rank else \
-                (hf_config.qk_nope_head_dim + hf_config.qk_rope_head_dim) * hf_config.num_attention_heads
+                (hf_config.qk_head_dim + hf_config.qk_pos_emb_head_dim) * hf_config.num_attention_heads
             q_name = name.replace("qkv_proj", "q_a_proj" if hf_config.q_lora_rank else "q_proj")
             kv_name = name.replace("qkv_proj", "kv_a_proj_with_mqa")
             load_single_weight(params_dict, q_name, loaded_weight[:split_dim])
@@ -127,15 +126,9 @@ def deepseek_megatron_weight_loader(actor_weights: Dict, vllm_model: nn.Module,
         if name not in params_dict.keys():
             raise ValueError(f"unexpected key {name} in deepseek_megatron_weight_loader")
         if "mlp.experts.w13_weight" in name:
-            if infer_paralle_config.infer_local_num_experts == -1:
-                loaded_weight.copy_(loaded_weight.view(hf_config.n_routed_experts // infer_paralle_config.infer_expert_parallel_size, hf_config.hidden_size, -1).transpose(2, 1).contiguous())
-            else:
-                loaded_weight.copy_(loaded_weight.view(infer_paralle_config.infer_local_num_experts, hf_config.hidden_size, -1).transpose(2, 1).contiguous())
+            loaded_weight.copy_(loaded_weight.view(hf_config.n_routed_experts // infer_paralle_config.infer_expert_parallel_size, hf_config.hidden_size, -1).transpose(2, 1).contiguous())
         if "mlp.experts.w2_weight" in name:
-            if infer_paralle_config.infer_local_num_experts == -1:
-                loaded_weight.copy_(loaded_weight.view(hf_config.n_routed_experts // infer_paralle_config.infer_expert_parallel_size, -1, hf_config.hidden_size).transpose(2, 1).contiguous())
-            else:
-                loaded_weight.copy_(loaded_weight.view(infer_paralle_config.infer_local_num_experts, -1, hf_config.hidden_size).transpose(2, 1).contiguous())
+            loaded_weight.copy_(loaded_weight.view(hf_config.n_routed_experts // infer_paralle_config.infer_expert_parallel_size, -1, hf_config.hidden_size).transpose(2, 1).contiguous())
         load_single_weight(params_dict, name, loaded_weight)
     return vllm_model
 
