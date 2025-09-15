@@ -45,7 +45,7 @@
 
       DAPO场景下使能确定性计算，应配置动态采样参数为false，才能保证每轮迭代的数据输入是一致的。
       ```
-      filter_groups_enable: false
+      filter_groups_enable: true
       ```
 
 ### 2. 使能确定性计算参数
@@ -54,7 +54,7 @@
     使能方法，在megatron_training参数中加入
 
     ```
-    use_deter_comp: true
+    npu_deterministic: true
     ```
 
     注：DPO算法场景下还需要在[DPO启动脚本](../../examples/dpo/dpo_qwen3_30b_a3b.sh)中加入环境变量开关 `export HCCL_DETERMINISTIC=True`
