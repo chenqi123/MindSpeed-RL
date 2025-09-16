@@ -23,12 +23,12 @@ cp -r /data/for_dt/code/multimodal/Megatron-LM ./
 cd Megatron-LM
 cp -r megatron "$PROJECT_PATH"/
 cd ..
-git clone https://gitee.com/ascend/MindSpeed.git
+git clone https://gitcode.com/Ascend/MindSpeed.git
 cd MindSpeed
 git checkout 6d63944cb2470a0bebc38dfb65299b91329b8d92
 cp -r mindspeed "$PROJECT_PATH"/
 cd ..
-git clone https://gitee.com/ascend/MindSpeed-MM.git
+git clone https://gitcode.com/Ascend/MindSpeed-MM.git
 cd ./MindSpeed-MM
 # 注意这里MM固定了commitID，避免MM的PR合入打断RL的CI
 git checkout 6837ca14495ba0320171df844fc050f7f3e8658e
