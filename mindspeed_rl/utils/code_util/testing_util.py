@@ -15,7 +15,7 @@ from enum import Enum
 
 
 def truncatefn(s, length=300):
-    if is not isinstance(s, str):
+    if not isinstance(s, str):
         return None
     if len(s) <= length:
         return s
