@@ -1,14 +1,14 @@
 import json
-import traceback
 import random
 import time
-import ray
-
-from concurrent.futures import ProcessPoolExecutor
+import traceback
 from functools import partial
 from typing import Optional
-from .code_util import evaluate_code
+from concurrent.futures import ProcessPoolExecutor
 
+import ray
+
+from .code_util import evaluate_code
 
 
 def validate_response_structure(processed_str: str) -> bool:

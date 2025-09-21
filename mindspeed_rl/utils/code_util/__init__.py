@@ -27,7 +27,7 @@ def evaluate_code(completion, test_cases):
             )
             if all(map(lambda x: x == True, res)):
                 return True, dict(enumerate(metadata))[0]
-        except Exception as e::
+        except Exception as e:
             pass
 
         # 准备并行测试用例

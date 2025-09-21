@@ -1,25 +1,23 @@
 import ast
-import json
-import sys
 import faulthandler
+import json
 import platform
-import traceback
-import numpy as np
-# to run the solution files we're using a timing based approach
 import signal
-# for capturing the stdout
-from io import StringIO
-# used for testing the code that reads from input
-from unittest.mock import patch, mock_open
+import sys
+import traceback
 from enum import Enum
+from io import StringIO
+from unittest.mock import mock_open, patch
+
+import numpy as np
 
 
 def truncatefn(s, length=300):
-    if is not isinstance(s, str):
+    if not isinstance(s, str):
         return None
     if len(s) <= length:
         return s
-    return s[:length // 2] + "...(truncated) ..." + s[-length // 2 :]
+    return s[:length // 2] + "...(truncated) ..." + s[-length // 2:]
 
 
 class CODE_TYPE(Enum):
