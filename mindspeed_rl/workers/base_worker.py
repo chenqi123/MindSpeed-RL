@@ -120,6 +120,7 @@ class BaseWorker(BaseRayWorker, ABC):
             rl_config: RLConfig = None,
             generate_config: GenerateConfig = None,
             model_provider: Callable = None,
+            rm_model_provider: Callable = None,
             initialize_func: Callable = None,
             get_megatron_module: Callable = None,
             tokenizer: BaseTokenizer = None,
@@ -135,6 +136,7 @@ class BaseWorker(BaseRayWorker, ABC):
         self.profiler_config = profiler_config
         self.msprobe_config = msprobe_config
         self.model_provider = model_provider
+        self.rm_model_provider = rm_model_provider
         self.initialize_func = initialize_func
         self.get_megatron_module = get_megatron_module
         self.tokenizer = tokenizer

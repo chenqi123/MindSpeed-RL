@@ -14,11 +14,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from typing import Optional, Any, Tuple
+from typing import Optional, Any, Tuple, List, Dict
 
 import numpy as np
+import omegaconf
 
 from mindspeed_rl.datasets.indexed_dataset import get_packed_indexed_dataset
+from mindspeed_rl.datasets.blended_dataset import BlendedDataset
 from mindspeed_rl.utils.loggers import Loggers
 
 logger = Loggers('build_train_valid_test_datasets')
@@ -193,3 +195,95 @@ def get_train_valid_test_split_(splits_string, size):
     if splits_index[-1] != size:
         raise ValueError("splits_index[-1] {} and size {} are supposed to be equal".format(splits_index[-1], size))
     return splits_index
+
+
+def _get_weight_from_str(weight: str):
+    try:
+        return float(weight)
+    except ValueError:
+        return None
+
+
+def _get_weight_from_blend(blend: List[str]) -> Optional[Tuple[List[str]]]:
+    extracted_weights = [_get_weight_from_str(weight) for weight in blend[::2]]
+    weight_is_none = [weight is None for weight in extracted_weights]
+    if all(weight_is_none):
+        return None
+    if any(weight_is_none) or len(extracted_weights) * 2 != len(blend):
+        raise ValueError(f'Incomplete weights in blend {blend}.')
+    return extracted_weights
+
+
+def _get_blend_from_list(
+        blend: List[str],
+) -> Optional[Tuple[List[str], Optional[List[float]]]]:
+    weight_per_dataset = _get_weight_from_blend(blend)
+
+    if weight_per_dataset is None:
+        raw_prefix_per_dataset = blend
+    else:
+        raw_prefix_per_dataset = blend[1::2]
+
+    prefix_per_dataset = [rppd.strip() for rppd in raw_prefix_per_dataset]
+
+    return prefix_per_dataset, weight_per_dataset
+
+
+def _build_categories_from_dicts(data_path):
+    blend = []
+    categories = []
+    if (isinstance(data_path, omegaconf.listconfig.ListConfig) and
+            all([isinstance(sub_dataset, omegaconf.dictconfig.DictConfig) for sub_dataset in data_path])):
+        for sub_dataset in data_path:
+            blend.extend([sub_dataset['weight'], sub_dataset['path']])
+        categories = [sub_dataset['category'] for sub_dataset in data_path if 'category' in sub_dataset]
+    if len(categories) * 2 != len(blend):
+        categories = None
+    return blend, categories
+
+
+def build_blended_dataset(
+        data_prefix,
+        splits_string,
+        seq_length: int,
+        train_valid_test_num_samples,
+        **kwargs
+):
+    """Build train, valid, and test datasets."""
+    categories = None
+    if isinstance(data_prefix, str):
+        data_prefix = data_prefix.split(',')
+    elif isinstance(data_prefix, List) and len(data_prefix) == 1:
+        data_prefix = data_prefix[0].split(',')
+    else:
+        data_prefix, categories = _build_categories_from_dicts(data_prefix)
+    blend = _get_blend_from_list(data_prefix)
+    paths, weights = blend
+    if categories and len(paths) != len(categories):
+        raise ValueError(
+            f"Number of datasets {len(paths)} is not equal to number of dataset categories {len(categories)}")
+
+    all_train_datasets, all_valid_datasets, all_test_datasets = [], [], []
+
+    # For now, we build every blended dataset with max size, since we cannot determine num_samples until it has been
+    # built.
+    for path in paths:
+        train_dataset, valid_dataset, test_dataset = _build_train_valid_test_datasets(
+            path,
+            splits_string,
+            seq_length=seq_length,
+            train_valid_test_num_samples=train_valid_test_num_samples,
+            **kwargs
+        )
+        all_train_datasets.append(train_dataset)
+        all_valid_datasets.append(valid_dataset)
+        all_test_datasets.append(test_dataset)
+
+    blended_train_datasets = BlendedDataset(weights, all_train_datasets, categories, train_valid_test_num_samples[0],
+                                            seq_length, **kwargs) if any(all_train_datasets) else None
+    blended_valid_datasets = BlendedDataset(weights, all_valid_datasets, categories, train_valid_test_num_samples[1],
+                                            seq_length, **kwargs) if any(all_valid_datasets) else None
+    blended_test_datasets = BlendedDataset(weights, all_test_datasets, categories, train_valid_test_num_samples[2],
+                                           seq_length, **kwargs) if any(all_test_datasets) else None
+
+    return blended_train_datasets, blended_valid_datasets, blended_test_datasets
