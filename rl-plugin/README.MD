@@ -40,6 +40,7 @@ pip install -e .
 # MindSpeed
 git clone https://gitee.com/ascend/MindSpeed.git
 cd MindSpeed
+git checkoout 1cdd0abd75e40936ad31721c092f57c695dd72c4
 pip install -e .
 cd ..
 
@@ -51,7 +52,7 @@ pip install git+https://github.com/NVIDIA/Megatron-LM.git@core_v0.12.1
 ```bash
 git clone https://github.com/volcengine/verl.git
 cd verl
-git checkout 796871d7d092f7cbc6a64e7f4a3796f7a2217f5e
+git checkout bd3b7355140cc255efb89a3ac105829b427235a7
 pip install -e .
 cd ..
 ```
