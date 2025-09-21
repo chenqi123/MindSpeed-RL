@@ -1,3 +1,4 @@
+import logging
 import json
 import re
 import traceback
@@ -25,10 +26,10 @@ def evaluate_code(completion, test_cases):
                 timeout=5,
                 debug=False
             )
-            if all(map(lambda x: x == True, res)):
+            if all(item is True for item in res):
                 return True, dict(enumerate(metadata))[0]
         except Exception as e:
-            pass
+            logging.error(f"预检查模型推理测试用例时发生异常: {e}")
 
         # 准备并行测试用例
         test_cases_list = [{
@@ -75,7 +76,7 @@ def evaluate_code(completion, test_cases):
                 continue
             res_list.extend(result["result"])
             metadata_list.append(result["metadata"])
-        success = all(map(lambda x: x == True, res_list))
+        success = all(item is True for item in res_list)
         return success, metadata_list
 
     except Exception as e:

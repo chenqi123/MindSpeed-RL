@@ -1,4 +1,5 @@
 import ast
+import logging
 import faulthandler
 import json
 import platform
@@ -10,6 +11,8 @@ from io import StringIO
 from unittest.mock import mock_open, patch
 
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 
 def truncatefn(s, length=300):
@@ -30,6 +33,9 @@ class TimeoutException(Exception):
     pass
 
 
+def _close_stringio(x):
+    return 1
+
 def timeout_handler(signum, frame):
     print("alarm went off")
     return
@@ -45,7 +51,7 @@ class Capturing(list):
         self._stdout = sys.stdout
         sys.stdout = self._stringio = StringIO()
         # Make closing the StringIO a no-op
-        self._stringio.close = lambda x: 1
+        self._stringio.close = _close_stringio
         return self
 
     def __exit__(self, *args):
@@ -87,7 +93,7 @@ def run_test(in_outs, test=None, timeout=15):
             method_name = in_outs["fn_name"]
 
     if test is None:
-        assert False, "should not happen: test code is none"
+        raise RuntimeError("should not happen: test code is none")
         return in_outs, {"error": "no test code provided"}
     elif test is not None:
         results = []
@@ -127,6 +133,8 @@ def run_test(in_outs, test=None, timeout=15):
                             + ast.unparse(last_block.body)
                         )
             except Exception as e:
+                logger.info(e)
+            finally:
                 pass
 
             tmp_test = test.split("\n")
@@ -343,6 +351,8 @@ def run_test(in_outs, test=None, timeout=15):
                                 [e.strip() for e in output] == in_outs["outputs"][index]
                             )
                 except Exception as e:
+                    logger.info(e)
+                finally:
                     pass
 
                 if tmp_result is True:
@@ -353,9 +363,7 @@ def run_test(in_outs, test=None, timeout=15):
                 if isinstance(in_outs["outputs"][index], list):
                     for tmp_index, i in enumerate(in_outs["outputs"][index]):
                         in_outs["outputs"][index][tmp_index] = i.split("\n")
-                        in_outs["outputs"][index][tmp_index] = [
-                            x.strip() for x in in_outs["outputs"][index][tmp_index] if x
-                        ]
+                        in_outs["outputs"][index][tmp_index] = [x.strip() for x in in_outs["outputs"][index][tmp_index] if x]
                 else:
                     in_outs["outputs"][index] = in_outs["outputs"][index].split("\n")
                     in_outs["outputs"][index] = list(
@@ -370,6 +378,8 @@ def run_test(in_outs, test=None, timeout=15):
                     if isinstance(in_outs["outputs"][index], list):
                         tmp_result = tmp_result or (output == in_outs["outputs"][index])
                 except Exception as e:
+                    logger.info(e)
+                finally:
                     pass
 
                 if tmp_result is True:
@@ -389,6 +399,8 @@ def run_test(in_outs, test=None, timeout=15):
                     if isinstance(in_outs["outputs"][index], list):
                         tmp_result = tmp_result or (output == in_outs["outputs"][index])
                 except Exception as e:
+                    logger.info(e)
+                finally:
                     pass
 
                 try:
@@ -404,6 +416,8 @@ def run_test(in_outs, test=None, timeout=15):
                             and np.allclose(output_float, gt_float)
                         )
                 except Exception as e:
+                    logger.info(e)
+                finally:
                     pass
 
                 try:
@@ -420,6 +434,8 @@ def run_test(in_outs, test=None, timeout=15):
                                 and np.allclose(output_float, gt_float)
                             )
                 except Exception as e:
+                    logger.info(e)
+                finally:
                     pass
 
                 if tmp_result is True:
@@ -436,7 +452,9 @@ def run_test(in_outs, test=None, timeout=15):
                 try:
                     tmp_result = output == in_outs["outputs"][index]
                 except Exception as e:
-                    continue
+                    logger.info(e)
+                finally:
+                    pass
 
                 if tmp_result is True:
                     results.append(tmp_result)
@@ -477,7 +495,7 @@ def custom_compare_(output, ground_truth):
             return True
 
     if isinstance(output, list):
-        output_2 = [o.lstrip().rstrip() for o in output]
+        output_2 = [element.lstrip().rstrip() for element in output]
         output_2 = "\n".join(output_2)
         if stripped_string_compare(output_2, ground_truth):
             return True
