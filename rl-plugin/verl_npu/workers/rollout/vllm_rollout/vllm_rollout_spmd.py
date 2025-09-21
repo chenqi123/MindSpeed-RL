@@ -117,7 +117,7 @@ class vLLMRolloutPatch(NPUPatchHelper[vLLMRollout]):
         engine_kwargs = (
             {}
             if "engine_kwargs" not in config or "vllm" not in config.engine_kwargs
-            else OmegaConf.to_container(deepcopy(config.engine_kwargs.vllm))
+            else deepcopy(config.engine_kwargs.vllm)
         )
         # For each vLLM engine parameter,
         # - `None` means not setting it, so we pop it, and leave it to vLLM default value

@@ -1,7 +1,9 @@
 # Copyright (c) 2025, HUAWEI CORPORATION.  All rights reserved.
 
 from verl_npu.workers.rollout.vllm_rollout.vllm_rollout_spmd import vLLMRolloutPatch
+from verl_npu.workers.config.rollout import RolloutConfigPatch
 from verl_npu.utils.seqlen_balancing import SeqlenBalancingPatch
+
 from .transformers_npu.qwen2_patch import apply_qwen2_patch
 from .transformers_npu.npu_flash_attention_patch import apply_npu_flash_attention_patch
 
@@ -13,6 +15,7 @@ def apply_npu_plugin():
     # work properly.
     vLLMRolloutPatch.apply_patch()
     SeqlenBalancingPatch.apply_patch()
+    RolloutConfigPatch.apply_patch()
     apply_qwen2_patch()
     apply_npu_flash_attention_patch()
     
