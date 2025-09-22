@@ -1,15 +1,11 @@
-
-
-
-
 # 环境依赖
 
-## 
-| MindSpeed RL版本 | PyTorch版本 | torch_npu版本 | CANN版本  | Python版本 |
-| ---------------- | ------------ |-----------| ---------- | ---------- |
-| master（主线）   | 2.7.1     | 2.7.1       | 8.2.RC1 | Python3.10 |
+| MindSpeed RL版本 | PyTorch版本 | torch_npu版本 | CANN版本 | Python版本 |
+| ---------------- | ----------- | ------------- | -------- | ---------- |
+| master（主线）   | 2.7.1       | 2.7.1         | 8.2.RC1  | Python3.10 |
 
 ## 1、安装 vllm 和 vllm-ascend
+
 ```bash
 # vllm
 git clone https://github.com/vllm-project/vllm.git
@@ -36,9 +32,10 @@ pip install -e .
 ```
 
 ## 2、安装 MindSpeed 与 Megatron
+
 ```bash
 # MindSpeed
-git clone https://gitee.com/ascend/MindSpeed.git
+git clone https://gitcode.com/Ascend/MindSpeed.git
 cd MindSpeed
 pip install -e .
 cd ..
@@ -48,6 +45,7 @@ pip install git+https://github.com/NVIDIA/Megatron-LM.git@core_v0.12.1
 ```
 
 ## 3、安装 verl
+
 ```bash
 git clone https://github.com/volcengine/verl.git
 cd verl
@@ -57,9 +55,10 @@ cd ..
 ```
 
 ## 4、安装插件
+
 ```bash
 # 请确保 vllm 已正确安装并且之后不会做覆盖
-git clone https://gitee.com/ascend/MindSpeed-RL.git
+git clone https://gitcode.com/Ascend/MindSpeed-RL.git
 cd MindSpeed-RL/rl-plugin
 pip install -v -e .
 cd ../..
@@ -77,4 +76,4 @@ VERL_PATH=path_to_verl pip install -e .
 
 `configs` 目录提供具体模型及算法配置
 
-`dapo`及`grpo`目录提供与 `configs` 对应的执行脚本，运行时配置好该脚本中的 `DEFAULT_SH` 即可拉起
+`dapo`及 `grpo`目录提供与 `configs` 对应的执行脚本，运行时配置好该脚本中的 `DEFAULT_SH` 即可拉起

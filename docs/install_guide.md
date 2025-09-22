@@ -1,16 +1,16 @@
 # 安装指南
 
-##  版本配套表
+## 版本配套表
 
 MindSpeed RL支持Atlas 800T A2等昇腾训练硬件形态。软件版本配套表如下：
 
-| MindSpeed RL版本 | Megatron版本 | PyTorch版本 | torch_npu版本 | CANN版本  | Python版本 |
-| ---------------- | ------------ |-----------|-------------|---------| ---------- |
-| master（主线）   | Core 0.8.0   | 2.5.1     | 2.5.1       | 8.2.RC1 | Python3.10 |
-| 2.1.0（商分）    | Core 0.8.0   | 2.5.1     | 2.5.1       | 8.2.RC1 | Python3.10 |
-| 2.0.0（预览）    | Core 0.8.0   | 2.5.1     | 2.5.1       | 8.1.RC1 | Python3.10 |
+| MindSpeed RL版本 | Megatron版本 | PyTorch版本 | torch_npu版本 | CANN版本 | Python版本 |
+| ---------------- | ------------ | ----------- | ------------- | -------- | ---------- |
+| master（主线）   | Core 0.8.0   | 2.5.1       | 2.5.1         | 8.2.RC1  | Python3.10 |
+| 2.1.0（商分）    | Core 0.8.0   | 2.5.1       | 2.5.1         | 8.2.RC1  | Python3.10 |
+| 2.0.0（预览）    | Core 0.8.0   | 2.5.1       | 2.5.1         | 8.1.RC1  | Python3.10 |
 
-[昇腾辅助软件](https://gitee.com/ascend/pytorch#昇腾辅助软件)中有更多关于PyTorch和CANN的版本信息。
+[昇腾辅助软件](https://gitcode.com/Ascend/pytorch/tree/master#%E6%98%87%E8%85%BE%E8%BE%85%E5%8A%A9%E8%BD%AF%E4%BB%B6)中有更多关于PyTorch和CANN的版本信息。
 
 ## 安装依赖的软件
 
@@ -82,7 +82,9 @@ source /usr/local/Ascend/nnal/atb/set_env.sh
 ```
 
 ### vllm及相关依赖安装：
+
 （注：环境中需要安装git，因为vllm的安装过程依赖git）
+
 ```shell
 git clone -b releases/v0.9.1 https://github.com/vllm-project/vllm.git
 cd vllm
@@ -92,6 +94,7 @@ cd ..
 ```
 
 ### vllm_ascend安装
+
 ```shell
 git clone -b v0.9.1-dev https://github.com/vllm-project/vllm-ascend.git
 cd vllm-ascend
@@ -107,18 +110,24 @@ pip install -e .
 pip install torch-2.5.1-cp310-cp310-*.whl
 pip install torch_npu-2.5.1.*.manylinux2014_aarch64.whl
 
-# apex for Ascend 构建参考 https://gitee.com/ascend/apex
+# apex for Ascend 构建参考 https://gitcode.com/Ascend/apex
 pip install apex-0.1.dev*.whl
 ```
 
 ### 高性能内存库 jemalloc 安装
+
 为了确保 Ray 进程能够正常回收内存，需要安装并使能 jemalloc 库进行内存管理。
+
 #### Ubuntu 操作系统
+
 通过操作系统源安装jemalloc（注意： 要求ubuntu版本>=20.04）：
+
 ```shell
 sudo apt install libjemalloc2
 ```
+
 在启动任务前执行如下命令通过环境变量导入jemalloc：
+
 ```shell
 # arm64架构(可通过 find /usr -name libjemalloc.so.2 确认文件是否存在) 
 export LD_PRELOAD=/usr/lib/aarch64-linux-gnu/libjemalloc.so.2
@@ -129,11 +138,14 @@ export LD_PRELOAD=/usr/lib/x86_64-linux-gnu/libjemalloc.so.2
 #### OpenEuler 操作系统
 
 执行如下命令重操作系统源安装jemalloc
+
 ```shell
 yum install jemalloc
 ```
+
 如果上述方法无法正常安装，可以通过源码编译安装
 前往jamalloc官网下载最新稳定版本，官网地址:https://github.com/jemalloc/jemalloc/releases/
+
 ```shell
 tar -xvf jemalloc-{version}.tar.bz2
 cd jemalloc-{version}
@@ -141,7 +153,9 @@ cd jemalloc-{version}
 make
 make install
 ```
+
 在启动任务前执行如下命令通过环境变量导入jemalloc：
+
 ```shell
 #根据实际安装路径设置环境变量，例如安装路径为:/usr/local/lib/libjemalloc.so.2,可通过以下命令来设置环境变量(可通过 find /usr -name libjemalloc.so.2 确认文件是否存在)
 export LD_PRELOAD=/usr/lib/aarch64-linux-gnu/libjemalloc.so.2
@@ -150,10 +164,11 @@ export LD_PRELOAD=/usr/lib/aarch64-linux-gnu/libjemalloc.so.2
 > 如以上安装过程出现错误，可以通过提出issue获得更多解决建议。
 
 ## 准备源码
-```shell
-git clone https://gitee.com/ascend/MindSpeed-RL.git 
 
-git clone https://gitee.com/ascend/MindSpeed.git 
+```shell
+git clone https://gitcode.com/Ascend/MindSpeed-RL.git 
+
+git clone https://gitcode.com/Ascend/MindSpeed.git
 cd MindSpeed
 git checkout ca70c1338f1b3d1ce46a0ea426e5779ae1312e2e  # 参考MindSpeed-LLM依赖版本
 pip install -r requirements.txt 
