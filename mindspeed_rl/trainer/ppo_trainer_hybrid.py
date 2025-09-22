@@ -112,7 +112,7 @@ class RayPPOTrainer(RayBaseTrainer):
         ray.get(self.td_mgr.init_ready.remote())
         self.td = get_tensordock_client()
 
-        self.td.add_topic(prompts_num=self.global_batch_size, self.n_samples_per_prompt, metrics=self.metrics, addition_columns=self.addition_columns, addition_consumers=self.addition_consumers)
+        self.td.add_topic(prompts_num=self.global_batch_size, n_samples_per_prompt=self.n_samples_per_prompt, metrics=self.metrics, addition_columns=self.addition_columns, addition_consumers=self.addition_consumers)
 
         self.actor_worker.sync_init_transfer_dock()
         self.ref_worker.sync_init_transfer_dock()
@@ -149,13 +149,8 @@ class RayPPOTrainer(RayBaseTrainer):
         while iteration < self.train_iters:
             self.td.clear_topic()
             batch = next(data_iters)
-<<<<<<< HEAD
             batch, indexes = put_prompts_experience(batch, self.n_samples_per_prompt, self.dataset_additional_keys)
             self.td.put_experience(data_dict=batch, indexes=indexes)
-=======
-            batch, indexes = prepare_prompts_experience(batch, self.n_samples_per_prompt, self.dataset_additional_keys)
-            ray.get(self.transfer_dock.put_experience.remote(data_dict=batch, indexes=indexes))
->>>>>>> 5cacba4 (update put_prompts_experience)
 
             with Timer(name='iteration', logger=None) as all_timer:
                 # generate sequences
