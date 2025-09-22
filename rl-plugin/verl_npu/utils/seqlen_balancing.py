@@ -125,8 +125,9 @@ def get_seqlen_balanced_partitions(seqlen_list: list[int], k_partitions: int, eq
 
     if dist.is_initialized() and max_token_len is not None:
         partitions = heapq_partition_with_max(seqlen_list=seqlen_list, k_partitions=k_partitions, max_token_len=max_token_len)
-        k_partitions = torch.tensor(len(partitions))
+        k_partitions = torch.tensor(len(partitions), device="npu")
         dist.all_reduce(k_partitions, op=dist.ReduceOp.MAX, group=None)
+        k_partitions =  k_partitions.cpu().item()
     partitions = heapq_partition(seqlen_list=seqlen_list, k_partitions=k_partitions, equal_size=equal_size)
     return _check_and_sort_partitions(partitions)
     
