@@ -11,6 +11,7 @@ import torch
 from mathruler.grader import extract_boxed_content, grade_answer
 
 from mindspeed_rl.utils.loggers import Loggers
+from mindspeed_rl.utils.code import compute_score as code_reward
 from mindspeed_rl.utils.math_eval_toolkit.grader import math_equal
 from mindspeed_rl.utils.math_eval_toolkit.parser import extract_answer
 from mindspeed_rl.utils.utils import mstx_timer_decorator
@@ -156,6 +157,7 @@ def verifier(responses, data, config, **kwargs):
         "strict_format": strict_format_reward,
         "base_acc": base_model_accuracy_reward,
         "math_17k_acc": math_17k_accuracy_reward,
+        "code_acc": code_reward,
         "acc_for_dapo": accuracy_reward_for_dapo,
         "acc_for_ppo": ppo_accuracy_reward,
         "math_verify_reward": math_verify_accuracy_reward
