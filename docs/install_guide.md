@@ -19,7 +19,9 @@ MindSpeed RL支持Atlas 800T A2等昇腾训练硬件形态。软件版本配套�
 <table>
   <tr>
     <th>依赖软件</th>
-    <th>版本</th>
+    
+    
+    
   </tr>
   <tr>
     <td>昇腾NPU驱动</td>
