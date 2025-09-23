@@ -5,17 +5,19 @@ from verl_npu.utils.seqlen_balancing import SeqlenBalancingPatch
 from .transformers_npu.qwen2_patch import apply_qwen2_patch
 from .transformers_npu.npu_flash_attention_patch import apply_npu_flash_attention_patch
 
-
-
 def apply_npu_plugin():
     # Please make sure to apply the patches 
     # in the correct order so that they can 
     # work properly.
+
     vLLMRolloutPatch.apply_patch()
     SeqlenBalancingPatch.apply_patch()
     apply_qwen2_patch()
     apply_npu_flash_attention_patch()
-    
+
+    from verl_npu.workers.megatron_workers import ActorRolloutRefWorkerPatch
+    ActorRolloutRefWorkerPatch.apply_patch()
+
     # In verl, the driver process aggregates the computation results of workers via Ray. 
     # Therefore, after a worker completes its computation job, it will package the output 
     # using tensordict and transfer it to the CPU. Since the `to` operation of tensordict 
