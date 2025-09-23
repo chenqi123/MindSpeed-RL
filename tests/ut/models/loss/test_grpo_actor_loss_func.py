@@ -1,12 +1,13 @@
 # coding=utf-8
 # Copyright (c) 2025, HUAWEI CORPORATION. All rights reserved.
 
+import os
+import sys
+import math
+from unittest.mock import Mock, patch, MagicMock
 import pytest
 import torch
 import numpy as np
-from unittest.mock import Mock, patch, MagicMock
-import sys
-import os
 
 # Add the parent directory to the path to import the modules
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), os.path.pardir)))
@@ -28,8 +29,8 @@ class TestGRPOActorLossFunc(DistributedTest):
 
     def test_grpo_actor_loss_func_initialization(self):
         # Test GRPOActorLossFunc initialization
-        assert self.loss_func.clip_ratio == 0.2
-        assert self.loss_func.entropy_coeff == 0.0
+        assert math.isclose(self.loss_func.clip_ratio, 0.2)
+        assert math.isclose(self.loss_func.entropy_coeff, 0.0)
         assert hasattr(self.loss_func, 'logprob_computer')
         assert not hasattr(self.loss_func, 'kl_ctrl')  # Should be set via add_loss_meta_info
         assert not hasattr(self.loss_func, 'kl_penalty')  # Should be set via add_loss_meta_info
@@ -44,9 +45,9 @@ class TestGRPOActorLossFunc(DistributedTest):
         }
         self.loss_func.add_loss_meta_info(meta_info)
         
-        assert self.loss_func.clip_ratio == 0.3
-        assert self.loss_func.kl_ctrl == 0.1
-        assert self.loss_func.entropy_coeff == 0.01
+        assert math.isclose(self.loss_func.clip_ratio, 0.3)
+        assert math.isclose(self.loss_func.kl_ctrl, 0.1)
+        assert math.isclose(self.loss_func.entropy_coeff, 0.01)
         assert self.loss_func.kl_penalty == "low_var_kl"
 
     def test_add_loss_meta_info_partial(self):
@@ -57,8 +58,8 @@ class TestGRPOActorLossFunc(DistributedTest):
         }
         self.loss_func.add_loss_meta_info(meta_info)
         
-        assert self.loss_func.clip_ratio == 0.3
-        assert self.loss_func.entropy_coeff == 0.01
+        assert math.isclose(self.loss_func.clip_ratio, 0.3)
+        assert math.isclose(self.loss_func.entropy_coeff, 0.01)
         # Other parameters should remain unchanged
         assert not hasattr(self.loss_func, 'kl_ctrl')
         assert not hasattr(self.loss_func, 'kl_penalty')
@@ -69,8 +70,8 @@ class TestGRPOActorLossFunc(DistributedTest):
         original_entropy_coeff = self.loss_func.entropy_coeff
         self.loss_func.add_loss_meta_info(None)
         
-        assert self.loss_func.clip_ratio == original_clip_ratio
-        assert self.loss_func.entropy_coeff == original_entropy_coeff
+        assert math.isclose(self.loss_func.clip_ratio, original_clip_ratio)
+        assert math.isclose(self.loss_func.entropy_coeff, original_entropy_coeff)
 
     def test_add_loss_meta_info_empty(self):
         # Test add_loss_meta_info with empty dict
@@ -78,8 +79,8 @@ class TestGRPOActorLossFunc(DistributedTest):
         original_entropy_coeff = self.loss_func.entropy_coeff
         self.loss_func.add_loss_meta_info({})
         
-        assert self.loss_func.clip_ratio == original_clip_ratio
-        assert self.loss_func.entropy_coeff == original_entropy_coeff
+        assert math.isclose(self.loss_func.clip_ratio, original_clip_ratio)
+        assert math.isclose(self.loss_func.entropy_coeff, original_entropy_coeff)
 
     def test_get_policy_loss_input_valid(self):
         # Test _get_policy_loss_input with valid data

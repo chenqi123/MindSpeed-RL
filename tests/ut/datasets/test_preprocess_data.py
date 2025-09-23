@@ -1,12 +1,12 @@
 # coding=utf-8
 # Copyright (c) 2025, HUAWEI CORPORATION. All rights reserved.
 
-import pytest
 import os
 import sys
 from unittest.mock import Mock, patch, MagicMock
 import tempfile
 import shutil
+import pytest
 
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), os.path.pardir)))
 

@@ -1,13 +1,13 @@
 # coding=utf-8
 # Copyright (c) 2025, HUAWEI CORPORATION. All rights reserved.
 
+import io
+import math
+from unittest.mock import Mock, patch, MagicMock
 import pytest
 import torch
 import numpy as np
-from unittest.mock import Mock, patch, MagicMock
 from PIL import Image
-import io
-import math
 
 from mindspeed_rl.datasets.mm_utils import (
     get_processor,
@@ -121,14 +121,17 @@ class TestMMUtils(DistributedTest):
         expected = torch.tensor([[1, 2, 3, 4, 5]])
         assert torch.equal(result, expected)
 
-    def test_get_rope_index_no_vision(self):
-        mock_processor = Mock()
-        mock_processor.image_processor.merge_size = 1
-        mock_processor.tokenizer.convert_tokens_to_ids.side_effect = lambda x: {
+    def mock_convert_tokens_to_ids(x):
+        return {
             "<|image_pad|>": 100,
             "<|video_pad|>": 101,
             "<|vision_start|>": 102
         }[x]
+
+    def test_get_rope_index_no_vision(self):
+        mock_processor = Mock()
+        mock_processor.image_processor.merge_size = 1
+        mock_processor.tokenizer.convert_tokens_to_ids.side_effect = mock_convert_tokens_to_ids
         
         input_ids = torch.tensor([1, 2, 3, 4, 5])
         attention_mask = torch.tensor([1, 1, 1, 1, 1])
@@ -141,11 +144,7 @@ class TestMMUtils(DistributedTest):
     def test_get_rope_index_with_image_and_text(self):
         mock_processor = Mock()
         mock_processor.image_processor.merge_size = 1
-        mock_processor.tokenizer.convert_tokens_to_ids.side_effect = lambda x: {
-            "<|image_pad|>": 100,
-            "<|video_pad|>": 101,
-            "<|vision_start|>": 102
-        }[x]
+        mock_processor.tokenizer.convert_tokens_to_ids.side_effect = mock_convert_tokens_to_ids
 
         input_ids = torch.tensor([102, 100, 1, 2])
         attention_mask = torch.tensor([1, 1, 1, 1])
@@ -154,6 +153,9 @@ class TestMMUtils(DistributedTest):
         result = get_rope_index(mock_processor, input_ids, image_grid_thw=image_grid_thw, attention_mask=attention_mask)
         
         assert result.shape == (3, 4)
+
+    def mock_return_x(x, max_seq_len, pad_token_id, left_pad):
+        return x
 
     def test_tokenize_and_postprocess_data_right_pad(self):
         mock_tokenizer = Mock()
@@ -166,7 +168,7 @@ class TestMMUtils(DistributedTest):
         }
         
         with patch('mindspeed_rl.datasets.mm_utils.pad_sequence_to_length') as mock_pad:
-            mock_pad.side_effect = lambda x, max_seq_len, pad_token_id, left_pad: x
+            mock_pad.side_effect = mock_return_x
             
             input_ids, attention_mask = tokenize_and_postprocess_data(
                 "test prompt", mock_tokenizer, 5, 0, left_pad=False, truncation="error"

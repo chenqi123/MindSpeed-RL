@@ -1,9 +1,9 @@
 # coding=utf-8
 # Copyright (c) 2025, HUAWEI CORPORATION. All rights reserved.
 
-import pytest
 import json
 from unittest.mock import patch
+import pytest
 
 from mindspeed_rl.utils.math_eval_toolkit.parser import (
     _fix_fracs,

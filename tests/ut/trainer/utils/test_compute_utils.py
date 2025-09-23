@@ -1,10 +1,11 @@
 # coding=utf-8
 # Copyright (c) 2025, HUAWEI CORPORATION. All rights reserved.
 
+from unittest.mock import Mock, patch
 import pytest
 import torch
 import numpy as np
-from unittest.mock import Mock, patch
+
 
 from mindspeed_rl.trainer.utils.compute_utils import (
     AdaptiveKLController,

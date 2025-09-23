@@ -1,10 +1,10 @@
 # coding=utf-8
 # Copyright (c) 2025, HUAWEI CORPORATION. All rights reserved.
 
-import pytest
 import re
 import math
 from unittest.mock import patch
+import pytest
 
 from mindspeed_rl.utils.math_eval_toolkit.grader import (
     choice_answer_clean_grader,

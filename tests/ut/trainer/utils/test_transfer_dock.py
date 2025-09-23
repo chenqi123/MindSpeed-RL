@@ -1,11 +1,11 @@
 # coding=utf-8
 # Copyright (c) 2025, HUAWEI CORPORATION. All rights reserved.
 
+import time
+from unittest.mock import Mock, patch
 import pytest
 import torch
 import numpy as np
-import time
-from unittest.mock import Mock, patch
 
 from mindspeed_rl.trainer.utils.transfer_dock import (
     TransferDock,

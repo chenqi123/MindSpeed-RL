@@ -4,9 +4,9 @@
 import os
 import json
 import tempfile
+from unittest.mock import Mock, MagicMock
 import pytest
 import numpy as np
-from unittest.mock import Mock, MagicMock
 
 from mindspeed_rl.datasets.templates import (
     Template,

@@ -91,9 +91,6 @@ class TestRemovePadding(DistributedTest):
         input_ids_packed, position_ids_packed, labels_packed, seqlens_in_batch, cu_seqlens_padded = result
         
         # Verify output shapes
-        # First sequence: 3 + 1 padding = 4
-        # Second sequence: 6 + 2 padding = 8
-        # Total: 4 + 8 = 12
         assert input_ids_packed.shape == (1, 12)
         assert position_ids_packed.shape == (1, 12)
         assert labels_packed.shape == (1, 12)
@@ -102,9 +99,6 @@ class TestRemovePadding(DistributedTest):
         assert seqlens_in_batch.tolist() == [3, 6]  # Actual lengths without padding
         
         # Verify cumulative lengths with padding
-        # First sequence: 3 + 1 = 4
-        # Second sequence: 6 + 2 = 8
-        # Cumulative: 0, 4, 12
         assert cu_seqlens_padded.tolist() == [0, 4, 12]
         
         # Verify packed input IDs (padding should be zeros)

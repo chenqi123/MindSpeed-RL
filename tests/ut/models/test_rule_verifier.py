@@ -1,10 +1,10 @@
 # coding=utf-8
 # Copyright (c) 2025, HUAWEI CORPORATION. All rights reserved.
 
-import pytest
-import torch
 import re
 from unittest.mock import Mock, patch, MagicMock
+import pytest
+import torch
 
 from mindspeed_rl.models.rule_verifier import (
     GlobalProcessPool,

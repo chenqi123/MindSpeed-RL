@@ -1,13 +1,14 @@
 # coding=utf-8
 # Copyright (c) 2025, HUAWEI CORPORATION. All rights reserved.
 
-import pytest
-import torch
-import numpy as np
 from unittest.mock import Mock, patch, MagicMock
+import math
 import sys
 import os
 import random
+import pytest
+import torch
+import numpy as np
 
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), os.path.pardir)))
 
@@ -51,18 +52,18 @@ class TestBaseTrainingEngine(DistributedTest):
         assert engine.micro_batch_size == 1
         assert engine.stage == 'test_stage'
         assert engine.role == 'test_role'
-        assert engine.beta == 0
+        assert math.isclose(engine.beta, 0.0)
         assert engine.epochs == 1
         assert engine.shuffle_mini_batch is False
-        assert engine.kl_ctrl == 0.0
-        assert engine.clip_ratio == 0.1
-        assert engine.temperature == 1.0
-        assert engine.entropy_coeff == 0.0
+        assert math.isclose(engine.kl_ctrl, 0.0)
+        assert math.isclose(engine.clip_ratio, 0.1)
+        assert math.isclose(engine.temperature, 1.0)
+        assert math.isclose(engine.entropy_coeff, 0.0)
         assert engine.token_level_loss is False
         assert engine.clip_higher_enable is False
-        assert engine.clip_ratio_low == 0.1
-        assert engine.clip_ratio_high == 0.1
-        assert engine.cliprange_value == 0.5
+        assert math.isclose(engine.clip_ratio_low, 0.1)
+        assert math.isclose(engine.clip_ratio_high, 0.1)
+        assert math.isclose(engine.cliprange_value, 0.5)
         assert engine.use_remove_padding is False
         assert engine.use_dynamic_bsz is False
         assert engine.context_parallel_size == 1
@@ -89,21 +90,21 @@ class TestBaseTrainingEngine(DistributedTest):
             context_parallel_size=2
         )
         
-        assert engine.beta == 0.1
+        assert math.isclose(engine.beta, 0.1)
         assert engine.mini_batch_size_per_dp == 4
         assert engine.epochs == 3
         assert engine.shuffle_mini_batch is True
         assert engine.stage == 'custom_stage'
         assert engine.role == 'custom_role'
-        assert engine.kl_ctrl == 0.2
-        assert engine.clip_ratio == 0.3
-        assert engine.temperature == 0.5
-        assert engine.entropy_coeff == 0.01
+        assert math.isclose(engine.kl_ctrl, 0.2)
+        assert math.isclose(engine.clip_ratio, 0.3)
+        assert math.isclose(engine.temperature, 0.5)
+        assert math.isclose(engine.entropy_coeff, 0.01)
         assert engine.token_level_loss is True
         assert engine.clip_higher_enable is True
-        assert engine.clip_ratio_low == 0.05
-        assert engine.clip_ratio_high == 0.2
-        assert engine.cliprange_value == 0.4
+        assert math.isclose(engine.clip_ratio_low, 0.05)
+        assert math.isclose(engine.clip_ratio_high, 0.2)
+        assert math.isclose(engine.cliprange_value, 0.4)
         assert engine.use_remove_padding is True
         assert engine.use_dynamic_bsz is True
         assert engine.context_parallel_size == 2

@@ -1,12 +1,13 @@
 # coding=utf-8
 # Copyright (c) 2025, HUAWEI CORPORATION. All rights reserved.
 
-import pytest
-import torch
-import numpy as np
 from unittest.mock import MagicMock, patch, call
 import time
 from types import SimpleNamespace
+import pytest
+import torch
+import numpy as np
+
 
 from mindspeed_rl.trainer.utils.training import (
     get_finetune_data_on_this_tp_rank,
@@ -17,6 +18,9 @@ from mindspeed_rl.trainer.utils.training import (
 )
 
 from tests.test_tools.dist_test import DistributedTest
+
+def mock_all_reduce(tensor, group):
+    return tensor.add_(0.1 * 3)
 
 
 class MockParallelState:
@@ -120,7 +124,7 @@ class TestDataProcessing(DistributedTest):
 
         with patch("torch.distributed.get_world_size", return_value=4):
             with patch("torch.distributed.all_reduce") as mock_all_reduce:
-                mock_all_reduce.side_effect = lambda tensor, group: tensor.add_(0.1 * 3)
+                mock_all_reduce.side_effect = mock_all_reduce
                 
                 averaged_losses = average_losses_across_data_parallel_group(losses, self.mpu)
                 

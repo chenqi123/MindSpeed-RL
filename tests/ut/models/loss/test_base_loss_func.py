@@ -1,11 +1,11 @@
 # coding=utf-8
 # Copyright (c) 2025, HUAWEI CORPORATION. All rights reserved.
 
+import sys
+import os
 import pytest
 import torch
 import numpy as np
-import sys
-import os
 
 # Add the parent directory to the path to import the modules
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), os.path.pardir)))

@@ -1,12 +1,13 @@
 # coding=utf-8
 # Copyright (c) 2025, HUAWEI CORPORATION. All rights reserved.
 
+import math
 import pytest
-from mindspeed_rl.trainer.base import RayBaseTrainer
-from mindspeed_rl.utils.loggers import WandbLogger
 from torch.utils.tensorboard import SummaryWriter
 from torch.utils.data import DataLoader
 
+from mindspeed_rl.trainer.base import RayBaseTrainer
+from mindspeed_rl.utils.loggers import WandbLogger
 from tests.test_tools.dist_test import DistributedTest
 
 
@@ -62,20 +63,20 @@ class TestRayBaseTrainer(DistributedTest):
         assert trainer.global_batch_size == 32
         assert trainer.micro_batch_size == 1
         assert trainer.n_samples_per_prompt == 1
-        assert trainer.missing_eos_penalty == 1.0
-        assert trainer.gamma == 1.0
-        assert trainer.lam == 0.95
+        assert math.isclose(trainer.missing_eos_penalty, 1.0)
+        assert math.isclose(trainer.gamma, 1.0)
+        assert math.isclose(trainer.lam, 0.95)
         assert trainer.adv_estimator == "group_norm"
         assert trainer.kl_penalty == "low_var_kl"
         assert trainer.kl_ctrl_type == "fixed"
         assert trainer.kl_horizon == 1000
-        assert trainer.kl_target == 100.0
-        assert trainer.init_kl_coef == 0.001
+        assert math.isclose(trainer.kl_target, 100.0)
+        assert math.isclose(trainer.init_kl_coef, 0.001)
         assert trainer.blocking is False
         assert trainer.async_engine is False
         assert trainer.guarantee_order is False
         assert trainer.use_dp_batch_balance is False
-        assert trainer.num_cpus_for_local_task == 0.1
+        assert math.isclose(trainer.num_cpus_for_local_task, 0.1)
         assert trainer.partial_rollout_max_split == 1
         assert trainer.use_kl_in_reward is False
         assert trainer.train_iters == 1

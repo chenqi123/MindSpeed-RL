@@ -1,10 +1,12 @@
 # coding=utf-8
 # Copyright (c) 2025, HUAWEI CORPORATION. All rights reserved.
 
+import math
+from unittest.mock import Mock, patch
 import pytest
 import torch
 import torch.nn.functional as F
-from unittest.mock import Mock, patch
+
 
 from mindspeed_rl.models.loss.ppo_actor_loss_func import PPOActorLossFunc
 from tests.test_tools.dist_test import DistributedTest
@@ -18,8 +20,8 @@ class TestPPOActorLossFunc(DistributedTest):
         self.loss_func = PPOActorLossFunc()
         self.loss_func.MsProbe = Mock()
         self.loss_func.MsProbe.save_data = Mock()
-        assert self.loss_func.clip_ratio == 0.2
-        assert self.loss_func.entropy_coeff == 0.0
+        assert math.isclose(self.loss_func.clip_ratio, 0.2)
+        assert math.isclose(self.loss_func.clip_ratio, 0.0)
 
     def test_add_loss_meta_info(self):
         self.loss_func = PPOActorLossFunc()
@@ -31,8 +33,8 @@ class TestPPOActorLossFunc(DistributedTest):
         }
         self.loss_func.add_loss_meta_info(meta_info)
         
-        assert self.loss_func.clip_ratio == 0.3
-        assert self.loss_func.entropy_coeff == 0.1
+        assert math.isclose(self.loss_func.clip_ratio, 0.3)
+        assert math.isclose(self.loss_func.entropy_coeff, 0.1)
 
     def test_get_policy_loss_input(self):
         self.loss_func = PPOActorLossFunc()

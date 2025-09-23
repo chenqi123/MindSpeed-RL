@@ -1,10 +1,10 @@
 # coding=utf-8
 # Copyright (c) 2025, HUAWEI CORPORATION. All rights reserved.
 
-import pytest
 import bisect
 from unittest.mock import Mock, patch
 from functools import partial
+import pytest
 
 from mindspeed_rl.datasets.handler_utils import (
     FILEEXT2TYPE,
@@ -106,7 +106,11 @@ class TestHandlerUtils(DistributedTest):
         numbers = [2, 3, 4, 5, 6]
         result = greedy_knapsack(numbers, 10)
         
-        all_numbers = [num for knapsack in result for num in knapsack]
+        all_numbers = [
+            num
+            for knapsack in result
+            for num in knapsack
+        ]
         assert sorted(all_numbers) == [2, 3, 4, 5, 6]
         
         for knapsack in result:
@@ -120,7 +124,11 @@ class TestHandlerUtils(DistributedTest):
         
         numbers = [3, 3, 4, 4, 5, 5]
         result = greedy_knapsack(numbers, 10)
-        all_numbers = [num for knapsack in result for num in knapsack]
+        all_numbers = [
+            num
+            for knapsack in result
+            for num in knapsack
+        ]
         assert sorted(all_numbers) == [3, 3, 4, 4, 5, 5]
         for knapsack in result:
             assert sum(knapsack) <= 10
