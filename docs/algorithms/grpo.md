@@ -14,6 +14,7 @@
 
 ```bash
 # 读取math_17k数据集
+mkdir dataset
 cd dataset/
 wget https://huggingface.co/datasets/BytedTsinghua-SIA/DAPO-Math-17k/resolve/main/data/dapo-math-17k.parquet
 cd ..
