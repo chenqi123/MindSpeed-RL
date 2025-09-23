@@ -3,7 +3,6 @@ import random
 import time
 import traceback
 from functools import partial
-from typing import Optional
 from concurrent.futures import ProcessPoolExecutor
 
 import ray
@@ -65,17 +64,20 @@ def sequential_evaluate_continual(completions, references):
             continue
         else:
             try:
-                correct = 0
-                error = 0
-                total = min(
-                    len(json.loads(reference)['inputs'] if not isinstance(reference, dict) else reference['inputs']),
-                    10)
-                for run in result[0][1]:
-                    if 'test_case' in run and 'res' in run['test_case'] and run['test_case']['res'] == '[True]':
-                        correct += 1
-                    if 'test_case' in run and 'res' in run['test_case'] and run['test_case']['res'] == '[-2]':
-                        error += 1
-                score = correct / total
+                if not result[0][0]:
+                    correct = 0
+                    error = 0
+                    total = min(
+                        len(json.loads(reference)['inputs'] if not isinstance(reference, dict) else reference['inputs']),
+                        10)
+                    for run in result[0][1]:
+                        if 'test_case' in run and 'res' in run['test_case'] and run['test_case']['res'] == '[True]':
+                            correct += 1
+                        if 'test_case' in run and 'res' in run['test_case'] and run['test_case']['res'] == '[-2]':
+                            error += 1
+                    score = correct / total
+                else:
+                    score = float(int(result[0][0]))
             except Exception as e:
                 print(f"Error processing result for row in sequential function: {completion[:10]}, Error: {e}")
                 print(result)
@@ -92,7 +94,6 @@ def compute_score(sequences, answers, *kwargs):
         raise ValueError(f"The input of sequences and answers should have identical length. ")
     try:
         res = sequential_evaluate_continual(sequences, answers)
-        print("res:", res[0])
     except Exception as e:
         print(f"Unexpected error: {e}")
         res = [0.01 for _ in range(len(sequences))]

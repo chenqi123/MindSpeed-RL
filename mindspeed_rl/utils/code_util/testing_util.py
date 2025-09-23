@@ -36,6 +36,7 @@ class TimeoutException(Exception):
 def _close_stringio(x):
     return 1
 
+
 def timeout_handler(signum, frame):
     print("alarm went off")
     return
@@ -94,7 +95,6 @@ def run_test(in_outs, test=None, timeout=15):
 
     if test is None:
         raise RuntimeError("should not happen: test code is none")
-        return in_outs, {"error": "no test code provided"}
     elif test is not None:
         results = []
         sol = "from string import *\nfrom re import *\nfrom datetime import *\nfrom collections import *\nfrom heapq import *\nfrom bisect import *\nfrom copy import *\nfrom math import *\nfrom random import *\nfrom statistics import *\nfrom itertools import *\nfrom functools import *\nfrom operator import *\nfrom io import *\nfrom sys import *\nfrom json import *\nfrom builtins import *\nfrom typing import *\nimport string\nimport re\nimport datetime\nimport collections\nimport heapq\nimport bisect\nimport copy\nimport math\nimport random\nimport statistics\nimport itertools\nimport functools\nimport operator\nimport io\nimport sys\nimport json\nsys.setrecursionlimit(6*10**5)\n"
@@ -119,8 +119,6 @@ def run_test(in_outs, test=None, timeout=15):
                 }
             signal.alarm(0)
         elif which_type == CODE_TYPE.standard_input:
-            # sol
-            # if code has if __name__ == "__main__": then remove it
             try:
                 astree = ast.parse(test)
                 last_block = astree.body[-1]
