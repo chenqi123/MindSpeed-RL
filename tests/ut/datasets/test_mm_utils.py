@@ -22,6 +22,16 @@ from mindspeed_rl.datasets.mm_utils import (
 
 from tests.test_tools.dist_test import DistributedTest
 
+def mock_convert_tokens_to_ids(x):
+    return {
+        "<|image_pad|>": 100,
+        "<|video_pad|>": 101,
+        "<|vision_start|>": 102
+    }[x]
+
+def mock_return_x(x, max_seq_len, pad_token_id, left_pad):
+    return x
+
 
 class TestMMUtils(DistributedTest):
     world_size = 1
@@ -121,13 +131,6 @@ class TestMMUtils(DistributedTest):
         expected = torch.tensor([[1, 2, 3, 4, 5]])
         assert torch.equal(result, expected)
 
-    def mock_convert_tokens_to_ids(x):
-        return {
-            "<|image_pad|>": 100,
-            "<|video_pad|>": 101,
-            "<|vision_start|>": 102
-        }[x]
-
     def test_get_rope_index_no_vision(self):
         mock_processor = Mock()
         mock_processor.image_processor.merge_size = 1
@@ -153,9 +156,6 @@ class TestMMUtils(DistributedTest):
         result = get_rope_index(mock_processor, input_ids, image_grid_thw=image_grid_thw, attention_mask=attention_mask)
         
         assert result.shape == (3, 4)
-
-    def mock_return_x(x, max_seq_len, pad_token_id, left_pad):
-        return x
 
     def test_tokenize_and_postprocess_data_right_pad(self):
         mock_tokenizer = Mock()

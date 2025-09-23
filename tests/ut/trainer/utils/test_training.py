@@ -19,7 +19,7 @@ from mindspeed_rl.trainer.utils.training import (
 
 from tests.test_tools.dist_test import DistributedTest
 
-def mock_all_reduce(tensor, group):
+def mock_all_reducess(tensor, group):
     return tensor.add_(0.1 * 3)
 
 
@@ -124,7 +124,7 @@ class TestDataProcessing(DistributedTest):
 
         with patch("torch.distributed.get_world_size", return_value=4):
             with patch("torch.distributed.all_reduce") as mock_all_reduce:
-                mock_all_reduce.side_effect = mock_all_reduce
+                mock_all_reduce.side_effect = mock_all_reducess
                 
                 averaged_losses = average_losses_across_data_parallel_group(losses, self.mpu)
                 

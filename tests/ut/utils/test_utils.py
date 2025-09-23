@@ -3,11 +3,11 @@
 
 import os
 import json
-import pytest
 import tempfile
+from unittest.mock import patch, MagicMock
+import pytest
 import numpy as np
 import torch
-from unittest.mock import patch, MagicMock
 
 from mindspeed_rl.utils.utils import (
     get_current_dp_range_indexes,
@@ -101,9 +101,9 @@ class TestUtils(DistributedTest):
         append_to_dict(data, new_data)
         
         # Verify results
-        assert data['a'] == [1, 2, 4]
-        assert data['b'] == [3, 5]
-        assert data['c'] == [6]
+        assert data.get('a') == [1, 2, 4]
+        assert data.get('b') == [3, 5]
+        assert data.get('c') == [6]
 
     def test_extract_from_dict(self):
         # Test data
