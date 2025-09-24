@@ -1,3 +1,4 @@
+import os
 import ast
 import logging
 import faulthandler
@@ -30,6 +31,11 @@ class CODE_TYPE(Enum):
 
 # stuff for setting up signal timer
 class TimeoutException(Exception):
+    pass
+
+
+class SandboxExit(Exception):
+    """Internal exception used to trap attempts to terminate the interpreter."""
     pass
 
 
@@ -522,9 +528,7 @@ def call_method(method, inputs):
     def _inner_call_method(_method):
         try:
             return _method()
-        except SystemExit as e:
-            return None
-        finally:
+        except SandboxExit:
             return None
 
     return _inner_call_method(method)
