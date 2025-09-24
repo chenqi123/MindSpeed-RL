@@ -71,6 +71,7 @@ def train(config):
             rl_config=rl_config,
             generate_config=generate_config,
             model_provider=gpt_model_provider,
+            rm_model_provider=rm_model_provider,
             profiler_config=profiler_config["integrated"],
             msprobe_config=msprobe_config,
             tokenizer=tokenizer,
@@ -81,6 +82,10 @@ def train(config):
 
         actor_worker = integrated_worker
         reference_worker = integrated_worker
+        
+        if rl_config.reward_model:
+            reward_worker = integrated_worker
+            reward_list.append(reward_worker)
 
     else:
         actor_worker = RayActorGroup(
