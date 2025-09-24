@@ -1,4 +1,7 @@
 # Copyright (c) 2025, HUAWEI CORPORATION.  All rights reserved.
+import copy
+from collections import defaultdict
+
 import ray
 from transformers import AutoTokenizer
 import torch
@@ -15,6 +18,28 @@ logger = Loggers("rule_reward")
 @ray.remote
 class RuleReward(object):
 
+    @staticmethod
+    def _build_categories_to_config_mapping(rl_config):
+        verifier_func = rl_config.verifier_function
+        func_mapping = defaultdict(list)
+        weight_mapping = defaultdict(list)
+        configs_mapping = dict()
+        for verifier in verifier_func:
+            if 'category' not in verifier:
+                return None
+            category = str(verifier['category'])
+            func_name = verifier['func']
+            weight = verifier['weight']
+            if verifier['type'] == 'rule':
+                func_mapping[category].append(func_name)
+                weight_mapping[category].append(weight)
+        for k in func_mapping.keys():
+            config = copy.deepcopy(rl_config)
+            config.verifier_function = func_mapping[k]
+            config.verifier_weight = weight_mapping[k]
+            configs_mapping[k] = config
+        return configs_mapping
+
     def initialize(self, megatron_config, rl_config, tokenizer, trust_remote_code=False):
         self.rl_config = rl_config
         self.megatron_config = megatron_config
@@ -22,12 +47,33 @@ class RuleReward(object):
         self.tokenizer = tokenizer
         self.hf_tokenizer = AutoTokenizer.from_pretrained(megatron_config.tokenizer_name_or_path,
                                                           trust_remote_code=trust_remote_code)
+        self.categories_to_config_mapping = self._build_categories_to_config_mapping(self.rl_config)
 
     def init_transfer_dock(self, td, mm_td=None, sampling_transfer_dock=None, mm_sampling_transfer_dock=None):
         self.td = td
         self.mm_td = mm_td
         self.sampling_transfer_dock = sampling_transfer_dock
         self.mm_sampling_transfer_dock = mm_sampling_transfer_dock
+
+    def _compute_rm_score_with_categories(self, batch_data, index):
+        token_level_rewards_list = []
+        batch_category = self.hf_tokenizer.batch_decode(batch_data["category"], skip_special_tokens=True)
+        pad_token_id = self.tokenizer.pad if self.tokenizer.pad else self.tokenizer.eod
+        for category in self.categories_to_config_mapping.keys():
+            use_verifier_mask = torch.tensor([sample_category == category for sample_category in batch_category])
+            selected_index = [index[i] for i in range(len(index)) if use_verifier_mask[i]]
+            if not selected_index:
+                continue
+            cat_batch_data = {key: value[use_verifier_mask] for key, value in batch_data.items()}
+            catgory_token_level_rewards, catgory_metrics = compute_verifier_score(cat_batch_data,
+                                                                                    self.megatron_config,
+                                                                                    self.categories_to_config_mapping[
+                                                                                        category],
+                                                                                    self.hf_tokenizer, pad_token_id)
+            token_level_rewards_list.append(catgory_token_level_rewards)
+            for key, value in catgory_metrics.items():
+                ray.get(self.td.update_metrics.remote(key, value=value, cumulate=True))
+        return token_level_rewards_list, cat_batch_data, selected_index
 
     def compute_rm_score(self):
         experience_consumer_stage = 'rule_reward'
@@ -54,37 +100,31 @@ class RuleReward(object):
             if batch_data and index:
                 batch_data = pad_experience(batch_data, pad_token_id) # multiple, tp_size
                 if not is_multimodal():
-                    if "categories" in batch_data.keys():
-                        use_verifier_mask = batch_data["categories"][:, 0].squeeze().bool()
-                        selected_index = [index[i] for i in range(len(index)) if use_verifier_mask[i]]
-                        index = selected_index
-                    if not index:
-                        continue
-                    if "categories" in batch_data.keys():
-                        batch_data = {key: value[use_verifier_mask] if key != 'prompts' else value[
-                            use_verifier_mask[::self.n_samples_per_prompt]] for key, value in batch_data.items()}
-                    ignore_token = self.tokenizer.pad if self.tokenizer.pad else self.tokenizer.eod
+                    if "category" in batch_data.keys():
+                        token_level_rewards_list, cat_batch_data, selected_index = self._compute_rm_score_with_categories(batch_data, index)
+                        if len(token_level_rewards_list) == 0:
+                            continue
+                        rm_scores = torch.cat(token_level_rewards_list)
+                        output = {"rm_scores": rm_scores}
+                        logger.info("finish compute scores")
+                        output = padding_dict_to_tensor_dict(output)
+                        cur_td.put_experience.remote(data_dict=output, indexes=selected_index)
+                    else:
+                        rm_scores, metrics = compute_verifier_score(batch_data, self.megatron_config,
+                                                                            self.rl_config,
+                                                                            self.hf_tokenizer, pad_token_id)
+                        for key, value in metrics.items():
+                            ray.get(self.td.update_metrics.remote(key, value=value, cumulate=True))
 
-                    rm_scores, metrics = compute_verifier_score(
-                        batch_data,
-                        self.megatron_config,
-                        self.rl_config,
-                        self.hf_tokenizer,
-                        ignore_token
-                    )
-
-                    for key, value in metrics.items():
-                        ray.get(self.td.update_metrics.remote(key, value=value, cumulate=True))
-
-                    output = {"rm_scores": rm_scores}
-                    if self.rl_config.filter_groups_enable:
-                        metric = torch.tensor(metrics[self.rl_config.filter_groups_metric], dtype=torch.float32,
-                                            device=rm_scores.device)
-                        metric = metric.reshape(rm_scores.shape)
-                        output["metric_for_dapo"] = metric
-                    logger.info("finish compute scores")
-                    output = padding_dict_to_tensor_dict(output)
-                    cur_td.put_experience.remote(data_dict=output, indexes=index)
+                        output = {"rm_scores": rm_scores}
+                        if self.rl_config.filter_groups_enable:
+                            metric = torch.tensor(metrics[self.rl_config.filter_groups_metric], dtype=torch.float32,
+                                                device=rm_scores.device)
+                            metric = metric.reshape(rm_scores.shape)
+                            output["metric_for_dapo"] = metric
+                        logger.info("finish compute scores")
+                        output = padding_dict_to_tensor_dict(output)
+                        cur_td.put_experience.remote(data_dict=output, indexes=index)
                 else:
                     mm_cur_td = self.mm_sampling_transfer_dock if self.mm_sampling_transfer_dock else self.mm_td
                     mm_columns = ray.get(mm_cur_td.get_columns.remote(experience_consumer_stage))

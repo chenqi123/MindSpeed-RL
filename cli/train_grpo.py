@@ -17,7 +17,7 @@ from ray.util import placement_group
 
 from mindspeed_rl.config_cls.validate_config import validate_rl_args
 from mindspeed_rl.utils import get_tokenizer
-from mindspeed_rl.datasets.build_dataset import build_train_valid_test_datasets
+from mindspeed_rl.datasets.build_dataset import build_blended_dataset
 from mindspeed_rl.utils import seed_all
 from mindspeed_rl.utils.utils import MsProbe, get_node_nums
 from mindspeed_rl.utils.loggers import Loggers
@@ -71,6 +71,7 @@ def train(config):
             rl_config=rl_config,
             generate_config=generate_config,
             model_provider=gpt_model_provider,
+            rm_model_provider=rm_model_provider,
             profiler_config=profiler_config["integrated"],
             msprobe_config=msprobe_config,
             tokenizer=tokenizer,
@@ -82,6 +83,9 @@ def train(config):
         actor_worker = integrated_worker
         reference_worker = integrated_worker
 
+        if rl_config.reward_model:
+            reward_worker = integrated_worker
+            reward_list.append(reward_worker)
     else:
         actor_worker = RayActorGroup(
             worker=ActorHybridWorker,
@@ -139,8 +143,8 @@ def train(config):
             rule_reward.initialize.remote(reward_config, rl_config, tokenizer, generate_config.trust_remote_code)
             reward_list.append(rule_reward)
 
-    train_ds, _, _ = build_train_valid_test_datasets(
-        data_prefix=[actor_config.data_path, ],
+    train_ds, _, _ = build_blended_dataset(
+        data_prefix=actor_config.data_path,
         splits_string=actor_config.split,
         seq_length=actor_config.seq_length,
         train_valid_test_num_samples=[

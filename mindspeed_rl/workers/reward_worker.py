@@ -1,7 +1,8 @@
 # Copyright (c) 2025, HUAWEI CORPORATION.  All rights reserved.
 
 import time
-from typing import Callable
+from typing import Callable, List
+from transformers import AutoTokenizer
 
 import ray
 import torch
@@ -15,6 +16,8 @@ from mindspeed_rl.utils.tokenizer import BaseTokenizer
 from mindspeed_rl.workers.base_worker import BaseWorker
 from mindspeed_rl.utils.compute import get_parallel_state
 from mindspeed_rl.trainer.utils.parallel_state import is_pipeline_last_stage, get_tensor_model_parallel_rank, get_context_parallel_rank
+from mindspeed_rl.utils.loggers import Loggers
+from mindspeed_rl.utils.utils import mstx_timer_decorator, is_multimodal
 
 
 class RewardWorkerBase(BaseWorker):
@@ -70,13 +73,17 @@ class RewardWorkerBase(BaseWorker):
             self.model,
             megatron_config=self.megatron_config,
             beta=self.rl_config.beta,
+            mini_batch_size=self.rl_config.mini_batch_size,
+            epochs=self.rl_config.epochs,
+            shuffle_mini_batch=self.rl_config.shuffle_mini_batch,
+            generate_config=self.generate_config,
             stage=self.megatron_config.stage,
             forward_backward_func=self.forward_backward_func,
             micro_batch_size=self.megatron_config.micro_batch_size,
             temperature=self.generate_config.sampling_config["temperature"],
             use_dynamic_bsz=self.rl_config.use_dynamic_bsz,
-            max_packing_token_size=self.rl_config.ref_max_packing_token_size,
-            dynamic_max_batch_size=self.rl_config.ref_dynamic_max_batch_size,
+            max_packing_token_size=self.rl_config.reward_max_packing_token_size,
+            dynamic_max_batch_size=self.rl_config.reward_dynamic_max_batch_size,
             use_remove_padding=self.rl_config.use_remove_padding,
             set_actual_seq_len=self.set_actual_seq_len,
             get_actual_seq_len=self.get_actual_seq_len,
@@ -89,6 +96,63 @@ class RewardWorkerBase(BaseWorker):
         self.mm_td = mm_td
         self.sampling_transfer_dock = sampling_transfer_dock
         self.mm_sampling_transfer_dock = mm_sampling_transfer_dock
+
+    def _compute_rm_score_with_categories(self, orig_batch_data, index):
+        def cat(a, b):
+            if isinstance(a, torch.Tensor):
+                return torch.cat([a, b], dim=0)
+            elif isinstance(a, List):
+                return a + b
+            else:
+                raise ValueError(f'Type {type(a)} not supported.')
+        model_categories = [str(verifier['category'])
+                            for verifier in self.rl_config.verifier_function
+                            if verifier['type'] == 'model']
+        use_model_mask = torch.zeros_like(orig_batch_data["category"], dtype=torch.bool)[:, 0]
+        tokenizer = AutoTokenizer.from_pretrained(self.megatron_config.tokenizer_name_or_path, trust_remote_code=True)
+        batch_category = tokenizer.batch_decode(orig_batch_data["category"], skip_special_tokens=True)
+        for category in model_categories:
+            category_mask = torch.tensor([sample_category == category for sample_category in batch_category])
+            category_mask = category_mask.to('cpu')
+            use_model_mask = use_model_mask.to('cpu')
+            use_model_mask = torch.logical_or(use_model_mask, category_mask)
+        selected_index = [
+            index[i]
+            for i in range(len(index))
+            if use_model_mask[i]
+        ]
+        index = selected_index
+        actual_data_size = use_model_mask.sum().item()
+        if not index:
+            return [], None, None
+        remain_data_size = actual_data_size % self.reward.micro_batch_size
+        main_data_size = actual_data_size - remain_data_size
+        batch_data = {
+            key: value[use_model_mask][:main_data_size]
+            for key, value in orig_batch_data.items()
+        }
+        remain_data = {
+            key: value[use_model_mask][-remain_data_size:]
+            for key, value in orig_batch_data.items()
+        }
+        if main_data_size:
+            main_output, batch = self.reward.compute_rm_score(batch_data)
+
+        if remain_data_size:
+            micro_batch_size_bak = self.reward.micro_batch_size
+            self.reward.micro_batch_size = remain_data_size
+            remain_output, remain_batch = self.reward.compute_rm_score(remain_data)
+            self.reward.micro_batch_size = micro_batch_size_bak
+        if main_data_size and remain_data_size:
+            batch_data = {key: cat(batch[key], remain_batch[key]) for key in orig_batch_data.keys()}
+            output = [torch.cat((*remain_output, *main_output))]
+        elif main_data_size:
+            batch_data = batch
+            output = main_output
+        else:
+            batch_data = remain_batch
+            output = remain_output
+        return index, output, batch_data
 
     def compute_rm_score(self):
         experience_consumer_stage = 'reward_scores'
@@ -123,25 +187,26 @@ class RewardWorkerBase(BaseWorker):
                     )
                 )
             if batch_data and index:
-                output, batch = self.reward.compute_rm_score(batch_data)
+                if "category" in batch_data.keys():
+                    index, output, batch = self._compute_rm_score_with_categories(batch_data, index)
+                else:
+                    output, batch = self.reward.compute_rm_score(batch_data)
+                if not index:
+                    continue
                 if self.parallel_state.is_pipeline_last_stage():
                     rm_score = torch.cat(output, dim=0).squeeze(-1)  # (bs, seq_size)
                     rm_score = rm_score.gather(dim=1, index=batch['prompt_length'] + batch['response_length'] - 1).to(
                         torch.float32)
-                    last_rewards = get_last_reward(
-                        rm_score,
-                        n_sample_batch=self.rl_config.n_samples_per_prompt
-                    )
                     output = {'rm_scores': rm_score}
-                self.collect_transfer_dock_data(output, index)
-                end_time = time.time()
-                ray.get(
-                    self.td.update_metrics.remote(
-                        "timing/reward_model",
-                        value=[round(end_time, 4), round(start_time, 4)],
-                        cumulate=True
+                    self.collect_transfer_dock_data(output, index)
+                    end_time = time.time()
+                    ray.get(
+                        self.td.update_metrics.remote(
+                            "timing/reward_model",
+                            value=[round(end_time, 4), round(start_time, 4)],
+                            cumulate=True
+                        )
                     )
-                )
         parallel_state = get_parallel_state()
         use_vllm = False
         if is_pipeline_last_stage(parallel_state, use_vllm) and get_tensor_model_parallel_rank(parallel_state, use_vllm) == 0 and self.parallel_state.get_context_parallel_rank() == 0:
