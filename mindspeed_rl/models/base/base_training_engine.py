@@ -161,6 +161,7 @@ class BaseTrainingEngine(ABC):
             else:
                 max_packing_token_size = self.max_packing_token_size # reference forward
                 dynamic_max_batch_size = self.dynamic_max_batch_size
+            
             batches, indices = self._split_batches_with_dynamic_bsz(batch, max_packing_token_size, dynamic_max_batch_size)
         else:
             batches = self._split_batches(batch, batch_size=self.micro_batch_size,

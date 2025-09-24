@@ -131,6 +131,7 @@ class RayActorGroup:
             rl_config: RLConfig,
             model_provider: Callable,
             initialize_func: Callable,
+            rm_model_provider: Callable = None,
             profiler_config: Optional[ProfilerConfig] = None,
             msprobe_config: Optional[MsprobeConfig] = None,
             tokenizer: BaseTokenizer = None,
@@ -165,6 +166,7 @@ class RayActorGroup:
         self.profiler_config = profiler_config
         self.msprobe_config = msprobe_config
         self.model_provider = model_provider
+        self.rm_model_provider = rm_model_provider
         self.initialize_func = initialize_func
         self.tokenizer = tokenizer
         self.get_megatron_module = get_megatron_module
@@ -214,6 +216,7 @@ class RayActorGroup:
             self.rl_config,
             self.generate_config,
             model_provider=self.model_provider,
+            rm_model_provider=self.rm_model_provider,
             get_megatron_module=self.get_megatron_module,
             initialize_func=self.initialize_func,
             profiler_config=self.profiler_config,
