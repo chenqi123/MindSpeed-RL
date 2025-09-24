@@ -63,7 +63,6 @@ class Qwen3MoeSparseMoeBlockPatch(nn.Module):
         """ """
         batch_size, sequence_length, hidden_dim = hidden_states.shape
         hidden_states = hidden_states.view(-1, hidden_dim)
-        # router_logits: (batch * sequence_length, n_experts)
         router_logits = self.gate(hidden_states)
 
         routing_weights = F.softmax(router_logits, dim=1, dtype=torch.float)
@@ -130,8 +129,6 @@ class Qwen3MoeSparseMoeBlockPatch(nn.Module):
 
 def silu_forward(self, hidden_state):
     """
-    Refer to https://www.hiascend.com/document/detail/zh/Pytorch/
-    700/ptmoddevg/trainingmigrguide/performance_tuning_0035.html
     Using the API: torch_npu.npu_swiglu(x, dim)
     """
 
