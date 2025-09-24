@@ -9,42 +9,42 @@ from functools import partial
 from .utils import check_correctness as apps_check_correctness
 
 
-def evaluate_code(completion, test_cases):
+def evaluate_code(responses, test_cases):
     # 提取代码解决方案
-    solution = completion.split('```python')[-1].split('```')[0].strip()
+    sol = responses.split('```python')[-1].split('```')[0].strip()
     
     try:
         # 解析测试用例
         if not isinstance(test_cases, dict):
+            #转为json格式
             test_cases = json.loads(test_cases)
             
         # 预检查完整测试用例集
         try:
             res, metadata = apps_check_correctness(
                 in_outs=test_cases,
-                generation=solution,
-                timeout=5,
-                debug=False
+                generation=sol,
+                timeout=5
             )
+            #如果可以通过所有用例
             if all(item is True for item in res):
                 return True, dict(enumerate(metadata))[0]
         except Exception as e:
             logging.error(f"error: {e}")
 
         # 准备并行测试用例
-        test_cases_list = [{
+        tc_list = [{
             "inputs": [inputs],
             "outputs": [outputs]
         } for inputs, outputs in zip(test_cases["inputs"], test_cases["outputs"])][:10]  # 保持前10个用例的限制
 
         # 并行处理函数
-        def process_test_case(test_case, solution):
+        def process_test_case(test_case, sol):
             try:
                 res, metadata = apps_check_correctness(
                     in_outs=test_case,
-                    generation=solution,
-                    timeout=5,
-                    debug=False
+                    generation=sol,
+                    timeout=5
                 )
                 metadata = dict(enumerate(metadata))[0] if metadata else {}
             except Exception as e:
@@ -64,7 +64,7 @@ def evaluate_code(completion, test_cases):
 
         # 使用线程池并行执行
         with concurrent.futures.ThreadPoolExecutor() as executor:
-            futures = [executor.submit(process_test_case, tc, solution) for tc in test_cases_list]
+            futures = [executor.submit(process_test_case, tc, sol) for tc in tc_list]
             results = [future.result() for future in concurrent.futures.as_completed(futures)]
 
         # 处理结果
