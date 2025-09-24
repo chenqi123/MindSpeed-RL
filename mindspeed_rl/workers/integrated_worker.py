@@ -148,6 +148,8 @@ class IntegratedWorker(ActorHybridWorkerBase, ReferenceWorkerBase, RewardWorkerB
             temperature=self.generate_config.sampling_config["temperature"],
             use_remove_padding=self.rl_config.use_remove_padding,
             use_dynamic_bsz=self.rl_config.use_dynamic_bsz,
+            ref_max_packing_token_size=self.rl_config.reward_max_packing_token_size,
+            ref_dynamic_max_batch_size=self.rl_config.reward_dynamic_max_batch_size,
             max_packing_token_size=self.rl_config.reward_max_packing_token_size,
             dynamic_max_batch_size=self.rl_config.reward_dynamic_max_batch_size,
             set_actual_seq_len=self.set_actual_seq_len,
