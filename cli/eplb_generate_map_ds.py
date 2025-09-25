@@ -20,6 +20,7 @@ def find_replacement(current_group, expert_idx, weight, used_experts):
 
 
 def tensor_to_json(tensor: torch.Tensor, num_gpus: int, output_path):
+    # 数据格式转换 Tensor -> Json 目标格式
     num_layers, num_replicas = tensor.shape
     experts_per_device = num_replicas // num_gpus
 
@@ -58,6 +59,7 @@ def tensor_to_json(tensor: torch.Tensor, num_gpus: int, output_path):
 
 
 def load_and_aggregate(json_folder: str) -> torch.Tensor:
+    # 读取并统计所有热点数据
     files: List[str] = [
         os.path.join(json_folder, f)
         for f in os.listdir(json_folder)
@@ -112,14 +114,17 @@ if __name__ == "__main__":
     phy2log, log2phy, logcnt = eplb.rebalance_experts(weight, num_replicas, num_groups, num_nodes, num_gpus)
     experts_per_gpu = num_replicas // num_gpus 
     num_experts = weight.size(1)
-    #专家去重
+    # 冗余专家去重
     for layer in range(weight.size(0)):
         weight_layer = weight[layer]
         for gpu in range(num_gpus):
             start = gpu * experts_per_gpu
             end = start + experts_per_gpu
+            # 遍历当前层的专家列表
             group = phy2log[layer, start:end] 
+            # 用于记录当前组中已经出现过的专家
             seen = set() 
+            # 用于记录已经尝试替换但不合适的专家
             used_experts = set() 
             for j in range(experts_per_gpu):
                 expert = group[j].item()
