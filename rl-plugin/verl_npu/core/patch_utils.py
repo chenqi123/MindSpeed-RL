@@ -90,7 +90,7 @@ def record_patch_entry(target_obj: Any, patch_obj: Any, changes: List[Dict[str, 
     """
     _PATCH_SUMMARY.append({
         "target": _qualname(target_obj) if not isinstance(target_obj, str) else target_obj,
-        "patch_class": _qualname(patch_obj) if not isinstance(patch_obj, str) else target_obj,
+        "patch_class": _qualname(patch_obj) if not isinstance(patch_obj, str) else patch_obj,
         "changes": changes,
     })
 
