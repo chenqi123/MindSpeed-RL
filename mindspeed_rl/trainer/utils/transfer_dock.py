@@ -442,10 +442,12 @@ class GRPOTransferDock(TransferDock):
                     use_batch_seqlen_balance=use_batch_seqlen_balance
                 )
             else:
-                indexes = self._sample_ready_index(
-                    consumer, experience_count, experience_columns,
-                    use_batch_seqlen_balance=use_batch_seqlen_balance
-                )
+                with self.consumer_sampling_lock[consumer]:
+                    if all(x == 0 for x in self.experience_consumer_status[consumer][indexes]):
+                        self.experience_consumer_status[consumer][indexes] = 1
+                        experience = self._get(experience_columns, indexes)
+                    else:
+                        return None, None
 
             if not indexes:
                 return None, None
