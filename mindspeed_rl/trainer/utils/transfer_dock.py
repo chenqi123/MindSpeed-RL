@@ -451,8 +451,12 @@ class GRPOTransferDock(TransferDock):
                 return None, None
             experience = self._get(experience_columns, indexes)
         else:
-            self.experience_consumer_status[consumer][indexes] = 1
-            experience = self._get(experience_columns, indexes)
+            with self.consumer_sampling_lock[consumer]:
+                if all(x == 0 for x in self.experience_consumer_status[consumer][indexes]):
+                    self.experience_consumer_status[consumer][indexes] = 1
+                    experience = self._get(experience_columns, indexes)
+                else:
+                    return None, None
 
         if consumer == "actor_rollout" and self.enable_partial_rollout:
             experience_columns.append('age')
