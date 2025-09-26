@@ -7,10 +7,11 @@ MindSpeed RL支持Atlas 800T A3等昇腾训练硬件形态。软件版本配套�
 | MindSpeed RL版本 | Megatron版本 | PyTorch版本 | torch_npu版本 | CANN版本  | Python版本 |
 | ---------------- | ------------ |-----------|-------------|---------| ---------- |
 | master（主线）   | Core 0.8.0   | 2.5.1     | 2.5.1       | 8.2.RC1 | Python3.10 |
+| 2.2.0（商分）    | Core 0.8.0   | 2.5.1     | 2.5.1       | 8.2.RC1 | Python3.10 |
 | 2.1.0（商分）    | Core 0.8.0   | 2.5.1     | 2.5.1       | 8.2.RC1 | Python3.10 |
 | 2.0.0（预览）    | Core 0.8.0   | 2.5.1     | 2.5.1       | 8.1.RC1 | Python3.10 |
 
-[昇腾辅助软件](https://gitcode.com/Ascend/pytorch/tree/master#%E6%98%87%E8%85%BE%E8%BE%85%E5%8A%A9%E8%BD%AF%E4%BB%B6)中有更多关于PyTorch和CANN的版本信息,[CANN](https://www.hiascend.com/software/cann)以及[驱动固件](https://www.hiascend.com/hardware/firmware-drivers)中有更多关于下载以及获取等相关操作。
+[昇腾辅助软件](https://gitcode.com/Ascend/pytorch/tree/master#%E6%98%87%E8%85%BE%E8%BE%85%E5%8A%A9%E8%BD%AF%E4%BB%B6)中有更多关于PyTorch和CANN的版本信息，[CANN](https://www.hiascend.com/software/cann)以及[驱动固件](https://www.hiascend.com/hardware/firmware-drivers)中有更多关于下载以及获取等相关操作。
 
 ## 安装依赖的软件
 
@@ -71,7 +72,7 @@ bash Ascend-hdk-*-npu-driver_*.run --full
 ```
 
 ### CANN安装
-
+（注：CANN在环境激活时需要source）
 ```shell
 chmod +x Ascend-cann-kernels_<chip_type>_<version>_linux-<arch>.run
 bash Ascend-cann-toolkit_8.2.RC1_linux-aarch64.run --install
@@ -112,7 +113,7 @@ pip install apex-0.1.dev*.whl
 ```
 
 ### 高性能内存库 jemalloc 安装
-为了确保 Ray 进程能够正常回收内存，需要安装并使能 jemalloc 库进行内存管理。
+为了确保 （Ray已在本地的requirements有依赖 ）Ray 进程能够正常回收内存，需要安装并使能 jemalloc 库进行内存管理。
 #### Ubuntu 操作系统
 通过操作系统源安装jemalloc（注意： 要求ubuntu版本>=20.04）：
 ```shell
