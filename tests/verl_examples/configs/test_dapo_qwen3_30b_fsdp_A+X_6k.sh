@@ -32,7 +32,7 @@ max_num_seqs=1024
 train_prompt_mini_bsz=32
 
 # Ray
-NNODES=${NNODES:-1}
+NNODES=${NNODES:-2}
 # Paths
 RAY_DATA_HOME=${RAY_DATA_HOME:-"${HOME}/verl"}
 MODEL_PATH=${MODEL_PATH:-"${RAY_DATA_HOME}/models/Qwen2.5-32B"}
