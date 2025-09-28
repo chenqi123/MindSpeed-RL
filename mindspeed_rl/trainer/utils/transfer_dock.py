@@ -389,7 +389,7 @@ class GRPOTransferDock(TransferDock):
                 indexes = self._sample_ready_index_n_samples(
                     consumer, experience_count, experience_columns
                 )
-            else:
+            else:       
                 indexes = self._sample_ready_index(
                     consumer, experience_count, experience_columns
                 )
@@ -398,8 +398,12 @@ class GRPOTransferDock(TransferDock):
                 return None, None
             experience = self._get(experience_columns, indexes)
         else:
-            self.experience_consumer_status[consumer][indexes] = 1
-            experience = self._get(experience_columns, indexes)
+            with self.consumer_sampling_lock[consumer]:
+                if torch.all(self.experience_consumer_status[consumer][indexes] == 0):
+                    self.experience_consumer_status[consumer][indexes] = 1
+                    experience = self._get(experience_columns, indexes)
+                else:
+                    return None, None
 
         experience_batch = {}
         for i, experience_column in enumerate(experience_columns):
