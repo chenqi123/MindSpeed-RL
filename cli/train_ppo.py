@@ -566,6 +566,7 @@ def _initialize_distributed(get_embedding_ranks, get_position_embedding_ranks):
             logger.info("model parallel is already initialized")
         else:
             parallel_state.initialize_model_parallel(
+                args.tensor_model_parallel_size,
                 args.pipeline_model_parallel_size,
                 args.virtual_pipeline_model_parallel_size,
                 args.pipeline_model_parallel_split_rank,
