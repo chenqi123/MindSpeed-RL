@@ -348,6 +348,10 @@ class ActorHybridWorkerBase(BaseWorker):
                 is_generate=True
             )
 
+            if is_multimodal():
+                gc.collect()
+                torch.cuda.empty_cache()
+
             if batch_data and index:
                 if self.rl_config.async_engine:
                     logger.info(f"do async generate process.")
