@@ -551,7 +551,17 @@ class ActorHybridWorkerBase(BaseWorker):
     def compute_log_prob(self):
         self.sharding_manager.enter_forward_mode()
 
-        experience_consumer_stage = 'actor_log_prob'
+        if lora_ref:
+            experience_consumer_stage = 'ref_log_prob'
+            role_name = 'reference_compute_log_prob'
+            timing_key = "timing/reference_model"
+            end_time_key = "end_time/reference"
+        else:
+            experience_consumer_stage = 'actor_log_prob'
+            role_name = 'actor_compute_log_prob'
+            timing_key = "timing/old_log_p"
+            end_time_key = "end_time/old_log_p"
+
         experience_columns = ['input_ids', 'responses', 'response_length', 'prompt_length']
         if is_multimodal():
             experience_columns.extend(['attention_mask', 'position_ids', 'input_ids_length'])
@@ -565,11 +575,11 @@ class ActorHybridWorkerBase(BaseWorker):
 
         actor_compute_log_prob_profiler = profiler_start(
             self.profiler_config,
-            role="actor_compute_log_prob",
+            role=role_name,
             profiler_iteration=self.prof_iteration
         )
 
-        MsProbe.debugger_start(self.model[0], tag='actor_compute_log_prob')
+        MsProbe.debugger_start(self.model[0], tag=role_name)
 
         start_time_defined = False
         while self.all_consumed(experience_consumer_stage, sorted_indexes) > 0:
@@ -586,24 +596,28 @@ class ActorHybridWorkerBase(BaseWorker):
                 start_time = time.time()
                 start_time_defined = True
             if batch_data and index:
-                output, batch = self.actor_hybrid.compute_log_prob(batch_data)
+                if lora_ref:
+                    with self.actor_hybrid.train_actor.model[0].module.module.disable_adapter():
+                        output, batch = self.actor_hybrid.compute_log_prob(batch_data)
+                else:
+                    output, batch = self.actor_hybrid.compute_log_prob(batch_data)
                 if self.parallel_state.is_pipeline_last_stage(ignore_virtual=True):
                     log_probs = torch.cat(output, dim=0)
                     log_probs = log_probs.to(torch.float32)
                     log_probs = truncate_rows(log_probs, batch['response_length'])
-                    output = {'old_log_prob': log_probs}
+                    output = {'old_log_prob' if not lora_ref else 'ref_log_prob': log_probs}
                     self.collect_transfer_dock_data(output, index)
                 end_time = time.time()
                 ray.get(
                         self.td.update_metrics.remote(
-                            "timing/old_log_p",
+                            timing_key,
                             value=[round(end_time, 4), round(start_time, 4)],
                             cumulate=True
                         )
                 )
                 ray.get(
                         self.td.update_metrics.remote(
-                            "end_time/old_log_p",
+                            end_time_key,
                             value=[round(end_time, 4)],
                             cumulate=True
                         )
@@ -689,6 +703,12 @@ class ActorHybridWorkerBase(BaseWorker):
     def _build_rollout(self):
         self.actor_model_config = AutoConfig.from_pretrained(
             self.megatron_config.tokenizer_name_or_path, trust_remote_code=self.generate_config.trust_remote_code)
+        if hasattr(self.megatron_config, "lora_r"):
+            self.actor_model_config.lora_r = self.megatron_config.lora_r
+        if hasattr(self.megatron_config, "lora_alpha"):
+            self.actor_model_config.lora_alpha = self.megatron_config.lora_alpha
+        if hasattr(self.megatron_config, "lora_target_modules"):
+            self.actor_model_config.lora_target_modules = self.megatron_config.lora_target_modules
 
         sampling_config = {"num_completions": self.rl_config.n_samples_per_prompt,
                            **self.generate_config.sampling_config}

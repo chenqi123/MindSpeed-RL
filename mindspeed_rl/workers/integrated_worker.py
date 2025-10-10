@@ -18,8 +18,8 @@ from mindspeed_rl.utils.utils import mstx_timer_decorator, profiler_start, profi
 from mindspeed_rl.utils.utils import MsProbe
 
 from mindspeed_rl.workers.actor_hybrid_worker import ActorHybridWorkerBase
-from mindspeed_rl.workers.reference_worker import ReferenceWorkerBase
-from mindspeed_rl.workers.reward_worker import RewardWorkerBase
+from mindspeed_rl.workers.reference_woker import ReferenceWorkerBase
+from mindspeed_rl.workers.reward_woker import RewardWorkerBase
 from mindspeed_rl.models.reference import Reference
 from mindspeed_rl.models.reward import Reward
 
@@ -119,41 +119,52 @@ class IntegratedWorker(ActorHybridWorkerBase, ReferenceWorkerBase, RewardWorkerB
 
     @mstx_timer_decorator
     def compute_ref_log_prob(self):
-        start_onload_time = time.time()
-        self.ref_manager.onload_param()
-        end_onload_time = time.time()
-        ray.get(
-            self.td.update_metrics.remote(
-                "timing/ref_onload",
-                value=[round(end_onload_time, 4), round(start_onload_time, 4)],
-                cumulate=True
-            )
-        )
-        compute_log_prob_profiler = profiler_start(self.profiler_config, role="reference_compute_log_prob",
-                                            profiler_iteration=self.prof_iteration)
-        MsProbe.debugger_start(model=self.ref_model, tag="reference_compute_log_prob")
-        if self.ref_forward_micro_batch_size is not None:
-            with temporary_micro_batch_size(
-                    worker=self.reference,
-                    args=self.get_args(),
-                    new_mbs=self.ref_forward_micro_batch_size
-            ):
-                ReferenceWorkerBase.compute_ref_log_prob(self)
+        if self.megatron_config.lora_target_modules:
+            if self.actor_forward_micro_batch_size is not None:
+                with temporary_micro_batch_size(
+                        worker=self.actor_hybrid.train_actor,
+                        args=self.get_args(),
+                        new_mbs=self.actor_forward_micro_batch_size
+                ):
+                    ActorHybridWorkerBase.compute_log_prob(self, lora_ref=True)
+            else:
+                ActorHybridWorkerBase.compute_log_prob(self, lora_ref=True)
         else:
-            ReferenceWorkerBase.compute_ref_log_prob(self)
-        profiler_step(compute_log_prob_profiler)
-        MsProbe.debugger_stop("reference_compute_log_prob")
-        start_offload_time = time.time()
-        self.ref_manager.offload_param()
-        torch.cuda.empty_cache()
-        end_offload_time = time.time()
-        ray.get(
-            self.td.update_metrics.remote(
-                "timing/ref_offload",
-                value=[round(end_offload_time, 4), round(start_offload_time, 4)],
-                cumulate=True
+            start_onload_time = time.time()
+            self.ref_manager.onload_param()
+            end_onload_time = time.time()
+            ray.get(
+                self.td.update_metrics.remote(
+                    "timing/ref_onload",
+                    value=[round(end_onload_time, 4), round(start_onload_time, 4)],
+                    cumulate=True
+                )
             )
-        )
+            compute_log_prob_profiler = profiler_start(self.profiler_config, role="reference_compute_log_prob",
+                                                profiler_iteration=self.prof_iteration)
+            MsProbe.debugger_start(model=self.ref_model, tag="reference_compute_log_prob")
+            if self.ref_forward_micro_batch_size is not None:
+                with temporary_micro_batch_size(
+                        worker=self.reference,
+                        args=self.get_args(),
+                        new_mbs=self.ref_forward_micro_batch_size
+                ):
+                    ReferenceWorkerBase.compute_ref_log_prob(self)
+            else:
+                ReferenceWorkerBase.compute_ref_log_prob(self)
+            profiler_step(compute_log_prob_profiler)
+            MsProbe.debugger_stop("reference_compute_log_prob")
+            start_offload_time = time.time()
+            self.ref_manager.offload_param()
+            torch.cuda.empty_cache()
+            end_offload_time = time.time()
+            ray.get(
+                self.td.update_metrics.remote(
+                    "timing/ref_offload",
+                    value=[round(end_offload_time, 4), round(start_offload_time, 4)],
+                    cumulate=True
+                )
+            )
 
     def compute_log_prob(self):
         if self.actor_forward_micro_batch_size is not None:

@@ -230,7 +230,9 @@ class MegatronOffLoader:
                         for model in self.model:
                             for _, param in model.named_parameters():
                                 self.swap_tensors_to_host(param)
-
+                if self.megatron_config.lora_target_modules:
+                    for _, param in model.named_parameters():
+                        self.swap_tensors_to_host(param)
         else:
             for item in self.model:
                 item.to('cpu')
@@ -266,7 +268,9 @@ class MegatronOffLoader:
                         for model in self.model:
                             for _, param in model.named_parameters():
                                 self.swap_tensors_to_device(param)
-
+                if self.megatron_config.lora_target_modules:
+                    for _, param in model.named_parameters():
+                        self.swap_tensors_to_device(param)
         else:
             for item in self.model:
                 item.to(torch.cuda.current_device())
