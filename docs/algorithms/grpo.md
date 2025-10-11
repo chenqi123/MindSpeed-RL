@@ -127,7 +127,7 @@ rl_config:
 | `timing/ref_onload`                  | reference model计算logp过程中，onload耗时             |
 | `timing/ref_offload`                 | reference model计算logp过程中，offload耗时            |
 
-* 全共卡方案下总时间分布
+* 全共卡方案下总时间分布(理论意义是等于，大于考虑实际情况的通信开销、系统开销等方面)
 
 `timing/all` >= `timing/rollout` +`timing/old_log_p` + `timing/update`  +  `timing/reference` + `timing/reshard_to_train` + `timing/reshard_to_infer`  + `max(timing/non_overlap_rule_reward, timing/non_overlap_reference_model)`
 

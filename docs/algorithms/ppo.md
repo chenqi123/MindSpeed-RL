@@ -149,7 +149,7 @@ rl_config:
 | `timing/critic_model`                 | 一次迭代中critic model计算values耗时               |
 | `timing/update_critic`                 | 一次迭代中critic model进行update耗时              |
 
-* 全共卡方案下总时间计算方式
+* 全共卡方案下总时间计算方式(理论意义是等于，大于考虑实际情况的通信开销、系统开销等方面)
 
 `timing/all` >= `timing/rollout` +`timing/old_log_p` + `timing/update`  +  `timing/reference` + `timing/reshard_to_train` + `timing/reshard_to_infer`  + `max(timing/non_overlap_rule_reward, timing/non_overlap_reference_model)`+`timing/critic_model` +`timing/update_critic`
 
