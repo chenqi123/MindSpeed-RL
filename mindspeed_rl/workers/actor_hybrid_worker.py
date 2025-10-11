@@ -548,7 +548,7 @@ class ActorHybridWorkerBase(BaseWorker):
         self.actor_hybrid.inference_actor.free_cache_engine()
 
     @mstx_timer_decorator
-    def compute_log_prob(self):
+    def compute_log_prob(self, lora_ref=False):
         self.sharding_manager.enter_forward_mode()
 
         if lora_ref:
@@ -595,6 +595,14 @@ class ActorHybridWorkerBase(BaseWorker):
             if not start_time_defined:
                 start_time = time.time()
                 start_time_defined = True
+                if lora_ref:
+                    ray.get(
+                        self.td.update_metrics.remote(
+                            "start_time/reference_model",
+                            value=[round(start_time, 4)],
+                            cumulate=True
+                        )
+                    )
             if batch_data and index:
                 if lora_ref:
                     with self.actor_hybrid.train_actor.model[0].module.module.disable_adapter():
