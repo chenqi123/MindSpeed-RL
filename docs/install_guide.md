@@ -93,6 +93,7 @@ cd ..
 ```
 
 ### vllm_ascend安装
+（注：若机器为x86架构，需要先进行[PyTorch框架安装](#PyTorch框架安装)中的torch和torch_npu安装，安装vllm_ascend时，注释requirements.txt和pyproject.toml中torch和torch_npu的安装）
 ```shell
 git clone -b v0.9.1-dev https://github.com/vllm-project/vllm-ascend.git
 cd vllm-ascend
@@ -109,11 +110,11 @@ pip install ray==2.42.1
 
 
 ### PyTorch框架安装
-
+（注：可从[PTA官方代码仓](https://gitcode.com/Ascend/pytorch/releases)获取对应版本torch和torch_npu的whl包）
 ```shell
 # 安装torch和torch_npu
 pip install torch-2.5.1-cp310-cp310-*.whl
-pip install torch_npu-2.5.1.*.manylinux2014_aarch64.whl
+pip install torch_npu-2.5.1.*.manylinux2014_*.whl
 
 # apex for Ascend 构建参考 https://gitcode.com/Ascend/apex
 pip install apex-0.1.dev*.whl
@@ -175,7 +176,7 @@ git checkout core_r0.8.0
 cp -r megatron ../MindSpeed-RL/
 cd ..
 
-git clone https://gitee.com/ascend/MindSpeed-LLM.git -b 2.1.0
+git clone https://gitcode.com/Ascend/MindSpeed-LLM.git -b 2.1.0
 cd MindSpeed-LLM
 git checkout bf1e61f
 cp -r mindspeed_llm ../MindSpeed-RL/
@@ -183,7 +184,8 @@ cd ..
 
 cd ./MindSpeed-RL
 pip install -r requirements.txt
-pip install antlr4-python3-runtime==4.7.2 --no-deps 
+
+pip install antlr4-python3-runtime==4.9.3 --no-deps 
 ```
 
 
@@ -191,3 +193,4 @@ pip install antlr4-python3-runtime==4.7.2 --no-deps
 Q：安装过程中出现的软件依赖冲突，是否会影响正常运行？
 
 A：建议软件安装顺序严格按照安装指南从上到下进行，此时遇到依赖冲突不会影响正常运行
+
