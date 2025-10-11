@@ -65,6 +65,7 @@ MindSpeed RL支持Atlas 800T A2等昇腾训练硬件形态。软件版本配套�
 </table>
 
 ### 驱动固件安装
+下载参考：[Ascend资源下载中心](https://www.hiascend.com/developer/download/community)
 
 ```shell
 bash Ascend-hdk-*-npu-firmware_*.run --full
@@ -100,6 +101,13 @@ git checkout 8c7bc45
 pip install -r requirements.txt
 pip install -e .
 ```
+
+### ray安装
+
+```shell
+pip install ray==2.42.1
+```
+
 
 ### PyTorch框架安装
 （注：可从[PTA官方代码仓](https://gitcode.com/Ascend/pytorch/releases)获取对应版本torch和torch_npu的whl包）
@@ -176,5 +184,13 @@ cd ..
 
 cd ./MindSpeed-RL
 pip install -r requirements.txt
+
 pip install antlr4-python3-runtime==4.9.3 --no-deps 
 ```
+
+
+## FAQ
+Q：安装过程中出现的软件依赖冲突，是否会影响正常运行？
+
+A：建议软件安装顺序严格按照安装指南从上到下进行，此时遇到依赖冲突不会影响正常运行
+
