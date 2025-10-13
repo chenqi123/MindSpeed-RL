@@ -69,6 +69,7 @@ bash examples/data/preprocess_data.sh deepscaler
 
 ***3、Moe模型开启mc2暂不支持EP跨超节点***
 
+
 ### mcore 转 hf（可选）
 
 训练结束后，如果需要将生成的 Mcore 格式权重转换回 Hugging Face 格式,具体权重转换方式可见[安装指南](../install_guide.md)中对应 commit id 的 [MindSpeed-LLM](https://gitcode.com/Ascend/MindSpeed-LLM) 权重转换部分 。

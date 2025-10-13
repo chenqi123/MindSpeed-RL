@@ -1,0 +1,4066 @@
+diff --git a/OWNERS b/OWNERS
+index e961c00..c70f1dc 100644
+--- a/OWNERS
++++ b/OWNERS
+@@ -1,14 +1,6 @@
+ approvers:
+ - fengliangjun
+-- wujianping996
+-- leizhenzhen23
+-- Ginray1
+-- wangjiangben_hw
+-- ningbenzhe1
+-- RyanAlexander
+-- QsingHuan
+ - zhoubeirong
+-- htwang
+ reviewers:
+ - fengliangjun
+ - QsingHuan
+diff --git a/README.md b/README.md
+index 09a6eb9..fc21d07 100644
+--- a/README.md
++++ b/README.md
+@@ -12,9 +12,7 @@ MindSpeed RL：基于昇腾生态的强化学习加速框架，旨在为华为 [
+ 
+ ---
+ 
+-
+-
+-  已支持Partial Rollout功能
++🚀🚀🚀 2025.10 MindSpeed RL 已支持[VeRL昇腾训练](./rl-plugin/README.MD) ！！！🚀🚀🚀
+ 
+ # 版本说明
+ 
+@@ -66,7 +64,6 @@ MindSpeed RL依赖配套如下表：
+ 
+ 更多详情请参考[版本配套表](https://gitcode.com/ascend/MindSpeed-RL/blob/master/docs/install_guide.md#%E7%89%88%E6%9C%AC%E9%85%8D%E5%A5%97%E8%A1%A8)。
+ 
+-注意：本版本为**预览非正式发布**版本。
+ 
+ # 安装
+ 
+diff --git a/cli/eplb_generate_map_ds.py b/cli/eplb_generate_map_ds.py
+index 24514fa..2451c7f 100644
+--- a/cli/eplb_generate_map_ds.py
++++ b/cli/eplb_generate_map_ds.py
+@@ -20,6 +20,7 @@ def find_replacement(current_group, expert_idx, weight, used_experts):
+ 
+ 
+ def tensor_to_json(tensor: torch.Tensor, num_gpus: int, output_path):
++    # 数据格式转换 Tensor -> Json 目标格式
+     num_layers, num_replicas = tensor.shape
+     experts_per_device = num_replicas // num_gpus
+ 
+@@ -58,38 +59,38 @@ def tensor_to_json(tensor: torch.Tensor, num_gpus: int, output_path):
+ 
+ 
+ def load_and_aggregate(json_folder: str) -> torch.Tensor:
+-    # 构造单一文件路径
+-    filepath = os.path.join(json_folder, "token_collects_all.json")
+-    if not os.path.exists(filepath):
+-        raise FileNotFoundError(f"File not found: {filepath}")
+-
+-    # 读取并规范化键为 int，同时统计最大 layer / expert
+-    with open(filepath, "r") as f:
+-        raw = json.load(f)
+-
+-    norm: Dict[int, Dict[int, int]] = {}
++    # 读取并统计所有热点数据
++    files: List[str] = [
++        os.path.join(json_folder, f)
++        for f in os.listdir(json_folder)
++        if f.endswith(".json")
++    ]
++    if not files:
++        raise FileNotFoundError(f"No .json files found in: {json_folder}")
++    loaded: List[Dict[int, Dict[int, int]]] = []
+     max_layer = -1
+     max_expert = -1
+-
+-    for layer_id_str, experts_map in raw.items():
+-        layer_id = int(layer_id_str)
+-        expert_dict = {int(eid): int(cnt) for eid, cnt in experts_map.items()}
+-        norm[layer_id] = expert_dict
+-
+-        if expert_dict:
+-            max_expert = max(max_expert, max(expert_dict.keys()))
+-        max_layer = max(max_layer, layer_id)
+-
++    for path in files:
++        with open(path, "r") as f:
++            raw = json.load(f)
++        norm: Dict[int, Dict[int, int]] = {}
++        for layer_id_str, experts_map in raw.items():
++            layer_id = int(layer_id_str)
++            expert_dict = {int(eid): int(cnt) for eid, cnt in experts_map.items()}
++            norm[layer_id] = expert_dict
++            if expert_dict:
++                max_expert = max(max_expert, max(expert_dict.keys()))
++            max_layer = max(max_layer, layer_id)
++        loaded.append(norm)
+     # 初始化 [num_layers, num_experts] 矩阵
+     num_layers = max_layer + 1 if max_layer >= 0 else 0
+     num_experts = max_expert + 1 if max_expert >= 0 else 0
+     mat = torch.zeros((num_layers, num_experts), dtype=torch.long)
+-
+-    # 累加到矩阵
+-    for layer_id, experts in norm.items():
+-        for eid, cnt in experts.items():
+-            mat[layer_id, eid] += cnt
+-
++    # 累加
++    for data in loaded:
++        for layer_id, experts in data.items():
++            for eid, cnt in experts.items():
++                mat[layer_id, eid] += cnt
+     return mat
+ 
+ 
+@@ -109,23 +110,21 @@ if __name__ == "__main__":
+     num_nodes = args.num_nodes
+     num_gpus = args.num_gpus
+     output_path = args.output_path
+-
++    # 计算冗余专家
+     phy2log, log2phy, logcnt = eplb.rebalance_experts(weight, num_replicas, num_groups, num_nodes, num_gpus)
+-    #一张卡上的冗余专家数
+     experts_per_gpu = num_replicas // num_gpus 
+-    #总本地专家数
+     num_experts = weight.size(1)
+-
++    # 冗余专家去重
+     for layer in range(weight.size(0)):
+         weight_layer = weight[layer]
+         for gpu in range(num_gpus):
+             start = gpu * experts_per_gpu
+             end = start + experts_per_gpu
+-            #遍历当前层 当前gpu上的专家列表
++            # 遍历当前层的专家列表
+             group = phy2log[layer, start:end] 
+-            #用于记录当前组中已经出现过的专家
++            # 用于记录当前组中已经出现过的专家
+             seen = set() 
+-            #用于记录已经尝试替换但不合适的专家，避免重复尝试
++            # 用于记录已经尝试替换但不合适的专家
+             used_experts = set() 
+             for j in range(experts_per_gpu):
+                 expert = group[j].item()
+@@ -136,5 +135,4 @@ if __name__ == "__main__":
+                         replacement = find_replacement(group.tolist(), expert, weight_layer, used_experts)
+                     phy2log[layer, start + j] = replacement
+                 seen.add(phy2log[layer, start + j].item())
+-
+     tensor_to_json(phy2log, num_gpus, output_path)
+\ No newline at end of file
+diff --git a/cli/train_dpo.py b/cli/train_dpo.py
+index 9f821b4..8d9e45a 100644
+--- a/cli/train_dpo.py
++++ b/cli/train_dpo.py
+@@ -218,13 +218,13 @@ def initialize_megatron(
+     def finish_mpu_init():
+         args = get_args()
+         # Pytorch distributed.
+-        _initialize_distributed(get_embedding_ranks, get_position_embedding_ranks)
++        _initialize_distributed()
+ 
+         # Random seeds for reproducibility.
+         if args.rank == 0:
+             logger.info("> setting random seeds to {} ...".format(args.seed))
+         _set_random_seed(args.seed, args.data_parallel_random_init)
+-        if args.use_ascend_mc2:
++        if args.use_mc2:
+             initialize_cfg_from_args(args)
+ 
+     if skip_mpu_initialization:
+diff --git a/configs/dpo_qwen3_30b_a3b_A3.yaml b/configs/dpo_qwen3_30b_a3b_A3.yaml
+index c30b5fe..1a51e01 100644
+--- a/configs/dpo_qwen3_30b_a3b_A3.yaml
++++ b/configs/dpo_qwen3_30b_a3b_A3.yaml
+@@ -48,9 +48,9 @@ megatron_training:
+   use_rotary_position_embeddings: true
+   use_fused_swiglu: true
+   use_fused_rmsnorm: true
+-  swap_attention: true
++  swap_attention: false
+   no_shuffle: true
+-  attention_mask_type: general
++  cp_attention_mask_type: general
+ 
+   # data_args:
+   data_path: ./dataset/dpo
+@@ -66,7 +66,7 @@ megatron_training:
+   save: ./ckpt
+   model: qwen3_30b_a3b
+   ref_model: ./model_weights/Qwen3-30B-TP2-PP8-EP1/
+-  ref_model_iter: 1
++  refer_model_iter: 1
+ 
+   # output_args:
+   log_interval: 1
+diff --git a/docs/algorithms/ppo.md b/docs/algorithms/ppo.md
+index 109c3d4..27fadf4 100644
+--- a/docs/algorithms/ppo.md
++++ b/docs/algorithms/ppo.md
+@@ -69,6 +69,7 @@ bash examples/data/preprocess_data.sh deepscaler
+ 
+ ***3、Moe模型开启mc2暂不支持EP跨超节点***
+ 
++
+ ### mcore 转 hf（可选）
+ 
+ 训练结束后，如果需要将生成的 Mcore 格式权重转换回 Hugging Face 格式,具体权重转换方式可见[安装指南](../install_guide.md)中对应 commit id 的 [MindSpeed-LLM](https://gitcode.com/Ascend/MindSpeed-LLM) 权重转换部分 。
+diff --git a/docs/features/EPLB.md b/docs/features/EPLB.md
+index 14c845f..835c02f 100644
+--- a/docs/features/EPLB.md
++++ b/docs/features/EPLB.md
+@@ -31,7 +31,7 @@
+ 
+ * 在 MoE 前向计算时，系统会拦截 `AscendUnquantizedFusedMoEMethod.apply` 调用。
+ * 自动统计 `topk_ids`（即每个 token 被路由到的 expert ID），并按 layer 累计。
+-* 所有数据会收集到 **rank0** 所在的节点上，统一写入一个 JSON 文件。
++* 每个**rank**的数据会收集各自所在的节点上，并保存各自对应的 JSON 文件。
+ * JSON 文件格式如下：
+ 
+ ```json
+@@ -56,6 +56,7 @@
+   * 内层 key 表示 expert ID
+   * 值为该 expert 被分配的 token 数
+ 
++* 收集每个节点上的json文件到主节点上
+ ---
+ 
+ ### 2. 配置方法
+@@ -65,7 +66,7 @@
+ ```yaml
+ generate:
+   token_collects: true                # 是否开启 token 收集
+-  token_save_path: "/path/to/save"    # JSON 文件保存目录
++  token_save_path: "/path/to/save"    # JSON 文件保存目录, 默认为json_file
+ ```
+ 
+ 参数说明：
+@@ -77,33 +78,49 @@ generate:
+ * `token_save_path`:
+ 
+   * 必填，指定 JSON 文件存储目录
+-  * 最终只会生成 **一个汇总文件**：
++  * 最终每个rank收集到的数据会保存在其所在节点上：
+ 
+     ```
+-    token_collects_all.json
++    "eplb_token_collects_{rank}.json" 
+     ```
+ 
++
++在 `examples\eplb\collect_json_file.sh` 中修改以下参数：
++```yaml
++# 远程服务器列表（格式：user@ip）
++SERVERS = (
++      "root@IP"
++      "root@IP"
++      )            
++```
++参数说明：
++
++* `SERVERS`:
++
++  * 必填，指定远程服务器列表
++
+ ---
+ 
+ ### 3. 运行效果
+ 
+-1. 运行推理或训练后，各 rank 会先本地统计数据，再通过分布式通信汇总到 rank0。
++1. 运行推理或训练后，各 rank 会本地统计数据，并存储在当前节点的`token_save_path`目录下。
+ 
+-2. rank0 会在 `token_save_path` 下生成一个 JSON 文件：
++2.  `token_save_path` 下会生成多个 JSON 文件：
+ 
+    ```bash
+-   $ ls /mnt/data2/MindSpeed-RL
+-   token_collects_all.json
++   eplb_token_collects_{rank}.json
+    ```
+ 
+-3. 文件中保存了 **所有 rank 的统计结果**，包含每层每个 expert 的 token 数。
++3. 文件中保存了 **各个 rank 的统计结果**，包含每层每个 expert 的 token 数。
++
++4. 在主节点运行`examples\eplb\collect_json_file.sh`后，各个节点上的 JSON 文件会被统一收集到主节点上。
+ 
+ ---
+ 
+ ### 4. 注意事项
+ 
+ * **性能开销**：开启采集后会增加统计与 JSON I/O，建议在 profiling 或 debug 时使用。
+-* **多机环境**：数据会自动聚合，用户只需查看 rank0 生成的 `token_collects_all.json` 文件。
++* **多机环境**：共享存储场景下，不需要在主节点运行`examples\eplb\collect_json_file.sh` 所有 JSON 文件会被统一收集到共享存储中。
+ * **文件写入安全**：采用临时文件 + 原子替换，避免因进程异常退出导致 JSON 文件损坏。
+ * **配置优先级**：`yaml` 中的配置会覆盖代码默认值。
+ ---
+@@ -185,7 +202,7 @@ python  mindspeed_rl/workers/eplb/eplb_generate_map_ds.py \
+ 
+ * 其中：
+ 
+-  * json_folder 表示 `token_collects_all.json` 所在目录，与 `Step1 MOE Token Collect` 中的 `token_save_path` 一致
++  * json_folder 表示 主节点上 `eplb_token_collects_{rank}.json` 所在目录，与 `Step1 MOE Token Collect` 中的 `token_save_path` 一致
+   * num_replicas 表示冗余专家总数（含原始专家）
+   * num_groups 表示负载均衡策略中的专家分组数, 要求能被num_gpus整除
+   * num_nodes 表示机器数
+diff --git a/docs/install_guide.md b/docs/install_guide.md
+index 95647c2..9284e1a 100644
+--- a/docs/install_guide.md
++++ b/docs/install_guide.md
+@@ -6,11 +6,12 @@ MindSpeed RL支持Atlas 800T A2等昇腾训练硬件形态。软件版本配套
+ 
+ | MindSpeed RL版本 | Megatron版本 | PyTorch版本 | torch_npu版本 | CANN版本  | Python版本 |
+ | ---------------- | ------------ |-----------|-------------|---------| ---------- |
+-| master（主线）   | Core 0.8.0   | 2.5.1     | 2.5.1       | 8.2.RC1 | Python3.10 |
++| master（主线）   | Core 0.8.0   | 2.5.1     | 2.5.1       | 8.3.RC1 | Python3.10 |
++| 2.2.0（商分）    | Core 0.8.0   | 2.5.1     | 2.5.1       | 8.3.RC1 | Python3.10 |
+ | 2.1.0（商分）    | Core 0.8.0   | 2.5.1     | 2.5.1       | 8.2.RC1 | Python3.10 |
+ | 2.0.0（预览）    | Core 0.8.0   | 2.5.1     | 2.5.1       | 8.1.RC1 | Python3.10 |
+ 
+-[昇腾辅助软件](https://gitcode.com/Ascend/pytorch#昇腾辅助软件)中有更多关于PyTorch和CANN的版本信息。
++[昇腾辅助软件](https://gitcode.com/Ascend/pytorch/tree/master#%E6%98%87%E8%85%BE%E8%BE%85%E5%8A%A9%E8%BD%AF%E4%BB%B6)中有更多关于PyTorch和CANN的版本信息。
+ 
+ ## 安装依赖的软件
+ 
+@@ -23,13 +24,13 @@ MindSpeed RL支持Atlas 800T A2等昇腾训练硬件形态。软件版本配套
+   </tr>
+   <tr>
+     <td>昇腾NPU驱动</td>
+-    <td rowspan="2">25.2.0</td>
++    <td rowspan="2">25.3.0</td>
+   <tr>
+     <td>昇腾NPU固件</td>
+   </tr>
+   <tr>
+     <td>Toolkit（开发套件）</td>
+-      <td rowspan="3">8.2.RC1</td>
++      <td rowspan="3">8.3.RC1</td>
+   </tr>
+   <tr>
+     <td>Kernels（算子包）</td>
+@@ -74,10 +75,10 @@ bash Ascend-hdk-*-npu-driver_*.run --full
+ ### CANN安装
+ 
+ ```shell
+-bash Ascend-cann-toolkit_8.2.RC1_linux-aarch64.run --install
+-bash Atlas-A3-cann-kernels_8.2.RC1_linux-aarch64.run --install
++bash Ascend-cann-toolkit_*_linux-aarch64.run --install
++bash Atlas-A3-cann-kernels_*_linux-aarch64.run --install
+ source /usr/local/Ascend/ascend-toolkit/set_env.sh
+-bash Ascend-cann-nnal_8.2.RC1_linux-aarch64.run --install
++bash Ascend-cann-nnal_*_linux-aarch64.run --install
+ source /usr/local/Ascend/nnal/atb/set_env.sh
+ ```
+ 
+@@ -152,9 +153,9 @@ export LD_PRELOAD=/usr/lib/aarch64-linux-gnu/libjemalloc.so.2
+ 
+ ## 准备源码
+ ```shell
+-git clone https://gitcode.com/Ascend/MindSpeed-RL.git 
++git clone https://gitcode.com/Ascend/MindSpeed-RL.git
+ 
+-git clone https://gitcode.com/Ascend/MindSpeed.git 
++git clone https://gitcode.com/Ascend/MindSpeed.git
+ cd MindSpeed
+ git checkout ca70c1338f1b3d1ce46a0ea426e5779ae1312e2e  # 参考MindSpeed-LLM依赖版本
+ pip install -r requirements.txt 
+diff --git a/examples/eplb/collect_json_file.sh b/examples/eplb/collect_json_file.sh
+new file mode 100644
+index 0000000..61f7585
+--- /dev/null
++++ b/examples/eplb/collect_json_file.sh
+@@ -0,0 +1,24 @@
++# 本地保存路径
++LOCAL_DIR="./MindSpeed-RL/json_file"
++
++# 远程服务器列表（格式：user@ip）
++SERVERS=(
++    "root@IP"
++    "root@IP"
++)
++
++# 远程 json_file 文件夹路径
++REMOTE_DIR="./MindSpeed-RL/json_file"
++
++# 遍历每台服务器并同步文件
++for SERVER in "${SERVERS[@]}"; do
++    scp "$SERVER:$REMOTE_DIR/*.json" "$LOCAL_DIR/"
++    if [ $? -ne 0 ]; then
++        echo " 从 $SERVER 同步失败，请检查 SSH 连接或路径是否正确"
++    else
++        echo " $SERVER 同步完成"
++    fi
++done
++
++echo " 所有文件已同步到 $LOCAL_DIR"
++echo " 当前目录中 JSON 文件数量：$(ls -1 "$LOCAL_DIR"/*.json 2>/dev/null | wc -l)"
+\ No newline at end of file
+diff --git a/examples/eplb/grpo_trainer_deepseek_r1_671b_eplb.sh b/examples/eplb/grpo_trainer_deepseek_r1_671b_eplb.sh
+index 2d017e9..48983e2 100644
+--- a/examples/eplb/grpo_trainer_deepseek_r1_671b_eplb.sh
++++ b/examples/eplb/grpo_trainer_deepseek_r1_671b_eplb.sh
+@@ -10,6 +10,7 @@ echo "Use $YAML"
+ 
+ ulimit -n 32768
+ mkdir logs
++mkdir json_file
+ 
+ export TASK_QUEUE_ENABLE=2
+ export HCCL_IF_BASE_PORT=24703
+diff --git a/mindspeed_rl/models/rollout/vllm_adapter/engine_core.py b/mindspeed_rl/models/rollout/vllm_adapter/engine_core.py
+index 4eb99b2..858c1c6 100644
+--- a/mindspeed_rl/models/rollout/vllm_adapter/engine_core.py
++++ b/mindspeed_rl/models/rollout/vllm_adapter/engine_core.py
+@@ -20,7 +20,8 @@ def _initialize_kv_caches(
+     # memory can be allocated for kv cache.
+     available_gpu_memory = self.model_executor.determine_available_memory()
+ 
+-    assert len(kv_cache_specs) == len(available_gpu_memory)
++    if len(kv_cache_specs) != len(available_gpu_memory):
++        raise ValueError("not match the number")
+     # Get the kv cache tensor size
+     self.kv_cache_configs = [
+         get_kv_cache_config(vllm_config, kv_cache_spec_one_worker,
+@@ -36,10 +37,9 @@ def _initialize_kv_caches(
+ 
+     # All workers have the same kv_cache_config except layer names, so use
+     # an arbitrary one to initialize the scheduler.
+-    assert all([
+-        cfg.num_blocks == self.kv_cache_configs[0].num_blocks
+-        for cfg in self.kv_cache_configs
+-    ])
++
++    if not all(cfg.num_blocks == self.kv_cache_configs[0].num_blocksfor cfg in self.kv_cache_configs):
++        raise ValueError("not have the same blocks")
+     num_gpu_blocks = self.kv_cache_configs[0].num_blocks
+     num_cpu_blocks = 0
+     scheduler_kv_cache_config = self.kv_cache_configs[0]
+diff --git a/mindspeed_rl/models/rollout/vllm_adapter/fused_moe.py b/mindspeed_rl/models/rollout/vllm_adapter/fused_moe.py
+index b9b92cb..43b0801 100644
+--- a/mindspeed_rl/models/rollout/vllm_adapter/fused_moe.py
++++ b/mindspeed_rl/models/rollout/vllm_adapter/fused_moe.py
+@@ -251,7 +251,6 @@ def fused_experts_with_all2all(
+     num_tokens, _ = hidden_states.shape
+     num_experts = w1.shape[0]
+     device = hidden_states.device
+-
+     # EPLB update global_num_experts
+     if expert_map is not None:
+         global_num_experts = len(expert_map) + global_redundant_expert_num
+@@ -273,6 +272,7 @@ def fused_experts_with_all2all(
+ 
+         global_expert_tokens = torch.bincount(expanded_expert_idx,
+                                               minlength=global_num_experts)
++
+         scatter_sizes = global_expert_tokens.view(ep_group.world_size,
+                                                   -1).sum(-1)
+ 
+@@ -462,50 +462,25 @@ class AscendUnquantizedFusedMoEMethod(UnquantizedFusedMoEMethod):
+         eplb_token_collects, eplb_token_save_path = get_EPLB_args()
+         if eplb_token_collects:
+             self.layers = layer.moe_instance_id
+-            rank = dist.get_rank()
+-            world_size = dist.get_world_size()
+-
+-            # cur_rank
+-            local_stats = {self.layers: {eid: 0 for eid in range(global_num_experts)}}
++            filepath = os.path.join(eplb_token_save_path, f"eplb_token_collects_{torch.distributed.get_rank()}.json")
++
++            if os.path.exists(filepath):
++                with open(filepath, "r") as f:
++                    experts_loads = json.load(f)
++                # key 转 int
++                experts_loads = {int(k): {int(e): v for e, v in vdict.items()} for k, vdict in experts_loads.items()}
++            else:
++                experts_loads = {}
++
++            # 当前层的统计
++            if self.layers not in experts_loads:
++                experts_loads[self.layers] = {eid: 0 for eid in range(global_num_experts)}
++            
+             unique_ids, counts = torch.unique(topk_ids, return_counts=True)
+-            for uid, cnt in zip(unique_ids.tolist(), counts.tolist()):
+-                local_stats[self.layers][uid] += cnt
+-                
+-            all_stats = [None for _ in range(world_size)]
+-            dist.all_gather_object(all_stats, local_stats)
+-
+-            # all ranks
+-            if rank == 0:
+-                # merge
+-                merged_stats = {}
+-                for rank_stats in all_stats:
+-                    for layer_id, e_dict in rank_stats.items():
+-                        if layer_id not in merged_stats:
+-                            merged_stats[layer_id] = {eid: 0 for eid in range(global_num_experts)}
+-                        for eid, cnt in e_dict.items():
+-                            merged_stats[layer_id][eid] += cnt
+-
+-                filepath = os.path.join(eplb_token_save_path, f"token_collects_all.json")
+-                if os.path.exists(filepath):
+-                    with open(filepath, "r") as f:
+-                        old_stats = json.load(f)
+-                    old_stats = {int(k): {int(e): v for e, v in vdict.items()} for k, vdict in old_stats.items()}
+-                else:
+-                    old_stats = {}
+-
+-                # merge old_stats
+-                for layer_id, e_dict in merged_stats.items():
+-                    if layer_id not in old_stats:
+-                        old_stats[layer_id] = {eid: 0 for eid in range(global_num_experts)}
+-                    for eid, cnt in e_dict.items():
+-                        old_stats[layer_id][eid] += int(cnt)
+-
+-                with tempfile.NamedTemporaryFile("w", delete=False, dir=os.path.dirname(filepath)) as tmpfile:
+-                    json.dump(old_stats, tmpfile, indent=2)
+-                    tmpfile.flush()
+-                    os.fsync(tmpfile.fileno())
+-                    temp_name = tmpfile.name
+-                shutil.move(temp_name, filepath)
++            for eid, cnt in zip(unique_ids.tolist(), counts.tolist()):
++                experts_loads[self.layers][eid] += cnt
++            with open(filepath, "w") as f:
++                json.dump(experts_loads, f, indent=2)
+ 
+         topk_weights = topk_weights.to(x.dtype)
+ 
+diff --git a/mindspeed_rl/models/rollout/vllm_adapter/vllm_parallel_state.py b/mindspeed_rl/models/rollout/vllm_adapter/vllm_parallel_state.py
+index 44f7b1e..2508af6 100644
+--- a/mindspeed_rl/models/rollout/vllm_adapter/vllm_parallel_state.py
++++ b/mindspeed_rl/models/rollout/vllm_adapter/vllm_parallel_state.py
+@@ -223,7 +223,8 @@ def initialize_model_parallel_for_vllm(
+     num_expert_tensor_parallel_groups: int = world_size // infer_expert_tensor_parallel_size
+ 
+     global _EP
+-    assert _EP is None, ("expert parallel group is already initialized")
++    if _EP is not None:
++        raise ValueError("expert parallel group is already initialized")
+ 
+     if rebulid_EP_group:
+         # 重新建组
+@@ -284,7 +285,8 @@ def initialize_model_parallel_for_vllm(
+                                        group_name="mc2")
+     
+     global _DP
+-    assert _DP is None, ("data parallel group is already initialized")
++    if _DP is not None:
++        raise ValueError("data parallel group is already initialized")
+     dp_group_ranks = torch.tensor(tp_group_ranks).transpose(0, 1).reshape(-1, data_parallel_size).unbind(0)
+     group_ranks = [x.tolist() for x in dp_group_ranks]
+     logger.info(f"DP rank: {group_ranks}")
+diff --git a/mindspeed_rl/workers/base_worker.py b/mindspeed_rl/workers/base_worker.py
+index 07e118b..4bae253 100644
+--- a/mindspeed_rl/workers/base_worker.py
++++ b/mindspeed_rl/workers/base_worker.py
+@@ -104,7 +104,7 @@ class BaseRayWorker:
+     @staticmethod
+     def _get_free_port():
+         with socket.socket() as sock:
+-            sock.bind(("", 0))
++            sock.bind((get_current_node_ip(), 0))
+             return sock.getsockname()[1]
+ 
+     def get_master_addr_port(self):
+diff --git a/mindspeed_rl/workers/resharding/vllm_weight_container.py b/mindspeed_rl/workers/resharding/vllm_weight_container.py
+index c8fcf8d..c2ae144 100644
+--- a/mindspeed_rl/workers/resharding/vllm_weight_container.py
++++ b/mindspeed_rl/workers/resharding/vllm_weight_container.py
+@@ -191,17 +191,16 @@ class MegatronStyleVllmWeightContainer:
+             self._update_weight_buffers_ep() 
+             self._send_receive_experts() 
+ 
+-            # 复用TP-EP建组部分
+-            # 获得初始化映射表 eplb_map_initial
++            # EPLB
+             if self.eplb_map is not None:
+                 tensor_model_parallel_size = self._infer_tp_size
+                 expert_model_parallel_size = self._infer_ep_size_raw
+                 tensor_and_expert_group_size = tensor_model_parallel_size * expert_model_parallel_size  
+-                # npu数量，总专家数，一个卡上的专家数，专家层数
+                 eplb_map_initial = self.create_initial_map(self._world_size, self.num_experts, int(self.num_experts / tensor_and_expert_group_size), self._moe_layers)
+-                cur_rank = dist.get_rank()
+                 eplb_map_initial = eplb_map_initial.to(self.eplb_map.device)
+-                self._send_receive_redundancy_experts(eplb_map_initial, self.eplb_map, tensor_and_expert_group_size)
++                #根据EP-TP建组组数，扩展单实例的eplb_map为多实例的eplb_map_expanded
++                eplb_map_expanded = self.eplb_map.repeat(1, self._world_size // tensor_and_expert_group_size, 1)
++                self._send_receive_redundancy_experts(eplb_map_initial, eplb_map_expanded, tensor_and_expert_group_size)
+ 
+ 
+         params = self._get_all_params()
+@@ -225,11 +224,8 @@ class MegatronStyleVllmWeightContainer:
+         return eplb_map_initial
+     
+     def _send_receive_redundancy_experts(self, eplb_map_initial, eplb_map, tensor_and_expert_group_size):
+-        # 当前进程的 rank（全局编号），用于决定收发信息的节点。 作为目标节点
+         cur_rank = dist.get_rank()  
+-        # 一个npu上有几个ep
+         ep_group = int(self.num_experts / tensor_and_expert_group_size)
+-        
+         for layer_id in range(eplb_map.size(0)): 
+             for cur_pp_rank in range(self._pp_size):
+                 for memory_buffer in self.weight_buffers[cur_pp_rank].memory_buffers.values():
+diff --git a/mindspeed_rl/workers/scheduler/launcher_ms.py b/mindspeed_rl/workers/scheduler/launcher_ms.py
+index 8a49bc3..1245c5c 100644
+--- a/mindspeed_rl/workers/scheduler/launcher_ms.py
++++ b/mindspeed_rl/workers/scheduler/launcher_ms.py
+@@ -155,7 +155,7 @@ class RayActorGroupMs:
+     @staticmethod
+     def _get_free_port():
+         with socket.socket() as sock:
+-            sock.bind(("", 0))
++            sock.bind((self._get_current_node_ip(), 0))
+             return sock.getsockname()[1]
+ 
+     @staticmethod
+diff --git a/mindspeed_rl/workers/scheduler/scheduler_ms.py b/mindspeed_rl/workers/scheduler/scheduler_ms.py
+index b51ce0f..64a2088 100644
+--- a/mindspeed_rl/workers/scheduler/scheduler_ms.py
++++ b/mindspeed_rl/workers/scheduler/scheduler_ms.py
+@@ -134,10 +134,10 @@ class WorkerGroupSchedulerMS(WorkerMS):
+     def __init__(self):
+         super().__init__()
+         self.success = False
++        self.host_ = ray._private.services.get_node_ip_address()
+         with socket.socket() as sock:
+-            sock.bind(("", 0))
++            sock.bind((self.host_, 0))
+             self.port_ = sock.getsockname()[1]
+-        self.host_ = ray._private.services.get_node_ip_address()
+         rank_zero_info = {
+                 "MS_SCHED_HOST": str(self.host_),
+                 "MS_SCHED_PORT": str(self.port_),
+diff --git a/requirements.txt b/requirements.txt
+index 304fe10..2584751 100644
+--- a/requirements.txt
++++ b/requirements.txt
+@@ -21,4 +21,5 @@ pylatexenc==2.10
+ numba==0.61.2
+ torchvision==0.20.1
+ cloudpickle==3.1.1
++click==8.2.1
+ math_verify
+\ No newline at end of file
+diff --git a/rl-plugin/README.MD b/rl-plugin/README.MD
+index 5f9e1c3..3959da8 100644
+--- a/rl-plugin/README.MD
++++ b/rl-plugin/README.MD
+@@ -40,6 +40,7 @@ pip install -e .
+ # MindSpeed
+ git clone https://gitcode.com/Ascend/MindSpeed.git
+ cd MindSpeed
++git checkout 1cdd0abd75e40936ad31721c092f57c695dd72c4
+ pip install -e .
+ cd ..
+ 
+@@ -77,4 +78,35 @@ VERL_PATH=path_to_verl pip install -e .
+ 
+ `configs` 目录提供具体模型及算法配置
+ 
+-`dapo`及`grpo`目录提供与 `configs` 对应的执行脚本，运行时配置好该脚本中的 `DEFAULT_SH` 即可拉起
+\ No newline at end of file
++`dapo`及`grpo`目录提供与 `configs` 对应的执行脚本，运行时配置好该脚本中的 `DEFAULT_SH` 即可拉起
++
++
++# 插件开发
++
++## 插件框架特性
++
++本插件框架提供下述特性来实现无侵入式的NPU集成：
++
++1. **Module Patch 特性** - 动态扩展现有类和模块的功能
++
++2. **Variable Patch 特性** - 运行时修改外部模块中的字典和列表变量
++
++3. **Module Alias 特性** - 注入模块别名，实现透明的模块替换
++
++## 开发指南
++
++### 快速开始
++
++如果您需要为新的NPU硬件或新的verl版本开发插件，请参考：
++
++- **[快速开始指南](docs/quick_start.md)** - 快速了解框架概览
++
++- **[Module Patch特性](docs/module_patch_feature.md)** - 详细的模块扩展修改特性文档
++
++- **[Variable Patch特性](docs/variable_patch_feature.md)** - 详细的变量修改特性文档
++
++- **[Module Alias特性](docs/module_alias_feature.md)** - 详细的模块别名修改特性文档
++
++### 验证开发结果
++
++插件开发完成后，按照上述安装步骤重新安装插件.
+diff --git a/rl-plugin/docs/module_alias_feature.md b/rl-plugin/docs/module_alias_feature.md
+new file mode 100644
+index 0000000..28bb4da
+--- /dev/null
++++ b/rl-plugin/docs/module_alias_feature.md
+@@ -0,0 +1,221 @@
++# Module Alias 特性
++
++Module Alias 是 NPU 插件框架的一个核心特性，提供了在运行时对注入模块别名alias替换的能力。该特性允许您将本地模块映射到外部包的命名空间中，使得上游包能够透明地访问您的本地实现，而无需修改其源代码。
++
++## 特性概述
++
++Module Alias 特性解决了在集成 NPU 支持时需要提供缺失模块或替换现有模块的问题。通过这个特性，您可以：
++
++- **透明模块替换**：将本地模块注入到外部包命名空间
++- **依赖解耦**：避免修改上游包的导入语句
++- **动态注入**：运行时决定模块映射关系
++- **批量处理**：支持批量注入多个模块别名
++
++## 核心组件
++
++### 模块别名注入函数
++
++```python
++from verl_npu.core import inject_module_alias
++
++# 注入单个模块别名
++success = inject_module_alias(
++    source_module_name="verl_npu.workers.custom_worker",
++    target_module_name="verl.workers.custom_worker"
++)
++```
++
++### 批量注入函数
++
++```python
++from verl_npu.core import inject_module_aliases_batch
++
++# 批量注入多个模块别名
++module_pairs = [
++    ("verl_npu.models.npu_model", "verl.models.npu_model"),
++    ("verl_npu.optimizers.npu_optimizer", "verl.optimizers.npu_optimizer"),
++]
++inject_module_aliases_batch(module_pairs)
++```
++
++### bootstrap函数
++
++```python
++from verl_npu.core import bootstrap_default_aliases
++
++# 自动引导默认的模块别名
++bootstrap_default_aliases()
++```
++
++## 快速开始
++
++### 基本用法 - 单个模块别名
++
++```python
++from verl_npu.core import inject_module_alias
++
++# 场景：上游包期望 verl.workers.npu_worker 模块存在
++# 但我们的实现在 verl_npu.workers.npu_worker
++
++# 注入模块别名
++success = inject_module_alias(
++    source_module_name="verl_npu.workers.npu_worker",
++    target_module_name="verl.workers.npu_worker"
++)
++
++if success:
++    print("Module alias injected successfully")
++    
++    # 现在上游包可以正常导入
++    from verl.workers.npu_worker import NPUWorker  # 实际来自 verl_npu
++    
++    worker = NPUWorker()
++    worker.start()
++```
++
++### 批量模块别名注入
++
++```python
++from verl_npu.core import inject_module_aliases_batch
++
++# 定义多个模块映射关系
++module_mappings = [
++    # (源模块, 目标模块)
++    ("verl_npu.workers.sharding_manager.hybrid_tp_config", 
++     "verl.workers.sharding_manager.hybrid_tp_config"),
++    
++    ("verl_npu.models.npu_models", 
++     "verl.models.npu_models"),
++     
++    ("verl_npu.optimizers.npu_optimizers", 
++     "verl.optimizers.npu_optimizers"),
++     
++    ("verl_npu.utils.npu_utils", 
++     "verl.utils.npu_utils"),
++]
++
++# 批量注入
++try:
++    inject_module_aliases_batch(module_mappings)
++    print("All module aliases injected successfully")
++except RuntimeError as e:
++    print(f"Failed to inject module aliases: {e}")
++```
++
++## 如何进行别名替换
++
++### 在`bootstrap_default_aliases`添加
++
++```python
++# verl_npu/module_injection.py 中的实现
++def bootstrap_default_aliases():
++    """引导默认的模块别名"""
++    
++    package_root = __name__.split('.')[0]  # 'verl_npu'
++    
++    # 定义所有默认的模块别名对
++    module_pairs = [
++        # 核心工作组件
++        (f"{package_root}.workers.sharding_manager.hybrid_tp_config", 
++         "verl.workers.sharding_manager.hybrid_tp_config"),
++        
++        # NPU特定模块
++        (f"{package_root}.models.npu_models",
++         "verl.models.npu_models"),
++         
++        # 添加更多默认映射...
++    ]
++    
++    inject_module_aliases_batch(module_pairs)
++```
++
++## 与插件系统集成
++
++### 在`__init__`中提早初始化
++
++```python
++# verl_npu/__init__.py
++from verl_npu.core import bootstrap_default_aliases
++
++def _initialize_npu_plugin():
++    """初始化NPU插件"""
++    
++    # 第一步：引导模块别名替换（必须最早执行）
++    bootstrap_default_aliases()
++    
++    # 第二步：应用其他patch
++    from verl_npu.plugin import apply_npu_plugin
++    apply_npu_plugin()
++
++# 模块导入时立即初始化，防止patch模块加载的时候冲突
++_initialize_npu_plugin()
++```
++
++## 最佳实践
++
++### 1. 命名约定
++
++```python
++# 保持一致的命名模式
++source_pattern = "verl_npu.{category}.{module_name}"
++target_pattern = "verl.{category}.{module_name}"
++
++# 例如：
++# verl_npu.models.transformer_model -> verl.models.transformer_model
++# verl_npu.workers.npu_worker -> verl.workers.npu_worker
++```
++
++### 2. 模块组织
++
++```python
++# 按功能分组模块别名
++def setup_feature_based_aliases():
++    """按功能分组设置模块别名"""
++    
++    feature_groups = {
++        "core": [
++            ("verl_npu.core.context", "verl.core.context"),
++            ("verl_npu.core.device", "verl.core.device"),
++        ],
++        "models": [
++            ("verl_npu.models.base", "verl.models.base"),
++            ("verl_npu.models.transformer", "verl.models.transformer"),
++        ],
++        "training": [
++            ("verl_npu.training.trainer", "verl.training.trainer"),
++            ("verl_npu.training.optimizer", "verl.training.optimizer"),
++        ]
++    }
++    
++    for feature, modules in feature_groups.items():
++        print(f"Setting up {feature} module aliases...")
++        try:
++            inject_module_aliases_batch(modules)
++            print(f"✓ {feature} aliases completed")
++        except RuntimeError as e:
++            print(f"✗ {feature} aliases failed: {e}")
++```
++
++## 故障排除
++
++### 常见问题
++
++1. **模块已存在错误**：
++```python
++# 如果目标模块已存在，inject_module_alias 会直接返回 True
++# 这是正常行为，不是错误
++```
++
++2. **导入顺序问题**：
++```python
++# 确保在任何使用别名的导入之前注入别名
++bootstrap_default_aliases()  # 必须在这之前
++from verl.workers.something import Something  # 这之后
++```
++
++3. **符号不存在**：
++```python
++# 检查源模块是否真的包含指定的符号
++import verl_npu.source_module
++print(dir(verl_npu.source_module))  # 查看可用符号
++```
+diff --git a/rl-plugin/docs/module_patch_feature.md b/rl-plugin/docs/module_patch_feature.md
+new file mode 100644
+index 0000000..a899c3b
+--- /dev/null
++++ b/rl-plugin/docs/module_patch_feature.md
+@@ -0,0 +1,511 @@
++# Module Patch 特性
++
++Module Patch 是 NPU 插件框架的一个核心特性，提供了一种干净的机制来动态扩展或修改现有的类和模块。该特性允许您在运行时向目标类或模块添加新的方法、属性和功能，而无需修改原始源代码。
++
++## 特性概述
++
++Module Patch 特性解决了在集成 NPU 支持时需要扩展外部类和模块功能的问题。通过这个特性，您可以：
++
++- **无侵入式扩展**：向现有类添加新方法和属性，无需修改原始代码
++- **条件patch**：支持类级别和方法级别的条件装饰器
++- **类型安全**：使用订阅语法指定目标，编译时类型检查
++- **冲突检测**：自动检测重复patch，避免意外覆盖
++- **完整追踪**：详细的patch摘要和日志记录
++- **灵活应用**：支持类方法、静态方法、实例方法和属性
++
++## 核心组件
++
++### NPUPatchHelper 基类
++
++```python
++from verl_npu.core import NPUPatchHelper
++
++class MyPatch(NPUPatchHelper[TargetClass]):
++    # 添加新的属性和方法
++    new_field = "This will be added to TargetClass"
++    
++    def new_method(self):
++        return "This method will be added to TargetClass"
++    
++    @classmethod
++    def new_classmethod(cls):
++        return "This classmethod will be added to TargetClass"
++    
++    @staticmethod
++    def new_staticmethod():
++        return "This staticmethod will be added to TargetClass"
++```
++
++### 条件patch装饰器
++
++```python
++from verl_npu.core import conditional, is_torch_npu_available
++
++# 类级别条件patch
++@conditional(is_torch_npu_available)
++class NPUPatch(NPUPatchHelper[TargetClass]):
++    def npu_method(self):
++        return "Only patched when NPU is available"
++
++# 方法级别条件patch
++class MixedPatch(NPUPatchHelper[TargetClass]):
++    def always_patched(self):
++        return "Always patched"
++    
++    @conditional(lambda: os.environ.get("DEBUG", "0") == "1")
++    def debug_method(self):
++        return "Only patched in debug mode"
++```
++
++## 快速开始
++
++### 基本用法 - 扩展类
++
++```python
++from verl_npu.core import NPUPatchHelper
++
++# 假设我们要扩展一个现有的模型类
++from some_library import ModelClass
++
++class NPUModelPatch(NPUPatchHelper[ModelClass]):
++    """为ModelClass添加NPU支持"""
++    
++    # 添加NPU相关属性
++    npu_enabled = True
++    npu_device_count = 8
++    
++    def enable_npu(self):
++        """启用NPU加速"""
++        self.npu_enabled = True
++        print("NPU acceleration enabled")
++    
++    def get_npu_info(self):
++        """获取NPU信息"""
++        return {
++            "enabled": self.npu_enabled,
++            "device_count": self.npu_device_count
++        }
++    
++    @classmethod
++    def create_npu_model(cls, config):
++        """创建NPU优化的模型实例"""
++        instance = cls(config)
++        instance.enable_npu()
++        return instance
++
++# 应用patch
++NPUModelPatch.apply_patch()
++
++# 现在可以使用新功能
++model = ModelClass()
++model.enable_npu()  # 新方法可用
++print(model.get_npu_info())  # 新方法可用
++npu_model = ModelClass.create_npu_model(config)  # 新类方法可用
++```
++
++### 扩展模块
++
++```python
++import some_module
++from verl_npu.core import NPUPatchHelper
++
++class NPUModulePatch(NPUPatchHelper[some_module]):
++    """为模块添加NPU相关功能"""
++    
++    # 添加新常量
++    NPU_BACKEND = "ascend"
++    NPU_PRECISION = "fp16"
++    
++    @staticmethod
++    def get_npu_devices():
++        """获取可用的NPU设备"""
++        return list(range(8))  # 假设有8个NPU设备
++    
++    @staticmethod
++    def init_npu_context():
++        """初始化NPU上下文"""
++        print("Initializing NPU context...")
++        return True
++
++# 应用patch
++NPUModulePatch.apply_patch()
++
++# 现在可以使用新功能
++print(some_module.NPU_BACKEND)  # 新常量可用
++devices = some_module.get_npu_devices()  # 新函数可用
++some_module.init_npu_context()  # 新函数可用
++```
++
++## 高级特性
++
++### 1. 方法替换和扩展
++
++```python
++class AdvancedPatch(NPUPatchHelper[TargetClass]):
++    """高级patch示例：替换和扩展现有方法"""
++    
++    def __init__(self, *args, **kwargs):
++        """扩展构造函数"""
++        super().__init__(*args, **kwargs)
++        self.npu_initialized = False
++    
++    def forward(self, x):
++        """替换forward方法以支持NPU"""
++        if hasattr(self, 'npu_enabled') and self.npu_enabled:
++            # NPU加速的forward实现
++            return self._npu_forward(x)
++        else:
++            # 原始实现
++            return self._original_forward(x)
++    
++    def _npu_forward(self, x):
++        """NPU优化的forward实现"""
++        print("Using NPU accelerated forward")
++        return x  # 简化实现
++```
++
++### 2. 条件patch - 默认NPU检查
++
++```python
++# NPUPatchHelper默认包含NPU可用性检查
++class AutoNPUPatch(NPUPatchHelper[TargetClass]):
++    """自动使用NPU可用性检查"""
++    
++    def enable_npu_training(self):
++        """只有NPU可用时才会被patch"""
++        return "NPU training enabled"
++    
++    def optimize_npu_memory(self):
++        """NPU内存优化"""
++        return "NPU memory optimized"
++```
++
++### 3. 条件patch - 显式条件
++
++```python
++from verl_npu.core import conditional, is_torch_npu_available
++
++@conditional(is_torch_npu_available)
++class ExplicitNPUPatch(NPUPatchHelper[TargetClass]):
++    """显式指定NPU条件"""
++    
++    def advanced_npu_feature(self):
++        return "Advanced NPU functionality"
++
++# 复杂条件组合
++@conditional.all(
++    is_torch_npu_available,
++    lambda: os.environ.get("LARGE_MEMORY", "0") == "1"
++)
++class AdvancedNPUPatch(NPUPatchHelper[TargetClass]):
++    """需要NPU可用且大内存"""
++    
++    def train_large_model(self):
++        return "Training large model on NPU"
++
++# 方法级别条件
++class MixedConditionalPatch(NPUPatchHelper[TargetClass]):
++    """混合条件patch"""
++    
++    def basic_npu_method(self):
++        """使用默认NPU条件"""
++        return "Basic NPU method"
++    
++    @conditional(lambda: os.environ.get("EXPERIMENTAL", "0") == "1")
++    def experimental_method(self):
++        """实验性功能"""
++        return "Experimental feature"
++    
++    @conditional(lambda: True)  # 总是patch
++    def always_available(self):
++        """无条件patch"""
++        return "Always available"
++```
++
++## 条件patch特性
++
++### 概述
++
++条件patch允许您根据运行时条件决定是否应用patch，提供更灵活的NPU集成策略。
++
++### 默认NPU条件
++
++所有 `NPUPatchHelper` 子类默认包含NPU可用性检查：
++
++```python
++class AutoNPUPatch(NPUPatchHelper[TargetClass]):
++    """默认只在NPU可用时应用"""
++    
++    def npu_method(self):
++        return "NPU功能"
++```
++
++### 条件装饰器语法
++
++#### 1. 额外条件（默认行为）
++
++```python
++from verl_npu.core import conditional, is_torch_npu_available
++
++# 显式NPU条件
++@conditional(is_torch_npu_available)
++class ExplicitNPUPatch(NPUPatchHelper[TargetClass]):
++    """显式指定NPU条件 - NPU可用 AND 显式条件"""
++    def npu_feature(self):
++        return "NPU feature"
++
++# 自定义条件
++@conditional(lambda: os.environ.get("ENABLE_EXPERIMENTAL", "0") == "1")
++class ExperimentalPatch(NPUPatchHelper[TargetClass]):
++    """实验性功能 - NPU可用 AND 实验性功能启用"""
++    def experimental_feature(self):
++        return "Experimental feature"
++
++# 条件组合
++@conditional.all(
++    is_torch_npu_available,
++    lambda: os.environ.get("LARGE_MEMORY", "0") == "1"
++)
++class AdvancedPatch(NPUPatchHelper[TargetClass]):
++    """高级功能 - NPU可用 AND 大内存"""
++    def advanced_feature(self):
++        return "Advanced feature"
++```
++
++#### 2. 替换默认条件
++
++```python
++# 替换默认NPU条件，只用自定义条件
++@conditional.only(lambda: os.environ.get("TEST_MODE", "0") == "1")
++class TestModePatch(NPUPatchHelper[TargetClass]):
++    """测试模式patch - 替换默认NPU条件"""
++    
++    def test_method(self):
++        return "Only added when TEST_MODE=1, ignoring NPU check"
++    
++    def mock_npu_method(self):
++        return "Mock NPU method for testing"
++
++# 强制应用，忽略所有条件
++@conditional.only(lambda: True)
++class ForceApplyPatch(NPUPatchHelper[TargetClass]):
++    """强制应用，忽略所有条件"""
++    
++    def force_method(self):
++        return "Always available, no conditions"
++```
++
++#### 3. 条件类型对比
++
++| 装饰器 | 检查逻辑 | 使用场景 |
++|--------|----------|----------|
++| 无装饰器 | 默认NPU条件 | 基本NPU依赖patch |
++| `@conditional` | 默认NPU条件 AND 额外条件 | 添加额外要求 |
++| `@conditional.only` | 只用自定义条件 | 替换NPU要求 |
++
++#### 方法级别条件
++
++```python
++class MixedPatch(NPUPatchHelper[TargetClass]):
++    """混合条件patch示例"""
++    
++    def default_npu_method(self):
++        """使用默认NPU条件"""
++        return "Default NPU method"
++    
++    @conditional(lambda: os.environ.get("DEBUG", "0") == "1")
++    def debug_method(self):
++        """调试模式专用"""
++        return "Debug method"
++    
++    @conditional.any(
++        lambda: os.environ.get("DEV", "0") == "1",
++        lambda: os.environ.get("TEST", "0") == "1"
++    )
++    def dev_test_method(self):
++        """开发或测试环境"""
++        return "Dev/Test method"
++    
++    @conditional.not_(lambda: os.environ.get("PRODUCTION", "0") == "1")
++    def non_production_method(self):
++        """非生产环境"""
++        return "Non-production method"
++    
++    @conditional(lambda: True)  # 总是应用
++    def always_method(self):
++        """无条件应用"""
++        return "Always available"
++```
++
++### 条件组合语法
++
++| 语法 | 说明 | 示例 |
++|------|------|------|
++| `@conditional(func)` | 单个额外条件 | `@conditional(is_torch_npu_available)` |
++| `@conditional.only(func)` | 替换默认条件 | `@conditional.only(test_mode)` |
++| `@conditional.all(f1, f2)` | 所有条件都满足 | `@conditional.all(npu_available, large_memory)` |
++| `@conditional.any(f1, f2)` | 任一条件满足 | `@conditional.any(debug_mode, test_mode)` |
++| `@conditional.not_(func)` | 条件不满足 | `@conditional.not_(production_mode)` |
++| `@conditional.only.all(f1, f2)` | 替换默认条件，所有条件满足 | `@conditional.only.all(test_mode, skip_npu)` |
++
++### 条件优先级
++
++1. **方法级别条件** > **类级别条件** > **默认条件**
++2. 方法级别条件会覆盖类级别和默认条件
++3. **`@conditional.only`** 会完全替换默认条件，而不是添加额外条件
++
++### 条件patch日志
++
++条件patch会在摘要中显示详细信息：
++
++```python
++from verl_npu.core import print_patch_summary
++
++print_patch_summary()
++
++# 输出示例：
++# ================ NPU Patch Summary ================
++# 1. Target: some_library.ModelClass
++#    Patch : MyConditionalPatch
++#    Class Condition: ConditionalPatch.all(is_torch_npu_available, <lambda>)
++#    Changes:
++#      - added    callable    npu_method
++#      - added    callable    advanced_feature
++#    Skipped Methods: ['debug_method', 'experimental_method']
++# ===================================================
++```
++
++## Patch 摘要和日志
++
++### 查看Patch摘要
++
++```python
++from verl_npu.core import print_patch_summary, get_patch_summary
++
++# 应用所有patch后，查看摘要
++print_patch_summary()
++
++# 输出示例：
++# ================ NPU Patch Summary ================
++# 1. Target: some_library.ModelClass
++#    Patch : __main__.NPUModelPatch
++#    Changes:
++#      - added    attribute   npu_enabled
++#      - added    callable    enable_npu
++#      - added    callable    get_npu_info
++#      - added    classmethod create_npu_model
++# ===================================================
++```
++
++
++## 与插件系统集成
++
++### 1. 创建Module Patch文件
++
++```python
++# npu_model_patches.py
++from verl_npu.core import NPUPatchHelper
++from target_library import ModelClass, TrainerClass
++
++class ModelNPUPatch(NPUPatchHelper[ModelClass]):
++    def enable_npu_acceleration(self):
++        self.use_npu = True
++
++class TrainerNPUPatch(NPUPatchHelper[TrainerClass]):
++    def setup_npu_training(self):
++        print("Setting up NPU training environment")
++```
++
++### 2. 在插件中注册
++
++```python
++# verl_npu/plugin.py
++def apply_npu_plugin():
++    # 应用module patch
++    from .npu_model_patches import ModelNPUPatch, TrainerNPUPatch
++    
++    ModelNPUPatch.apply_patch()
++    TrainerNPUPatch.apply_patch()
++```
++
++## 最佳实践
++
++### 1. 命名约定
++
++- Patch类使用描述性名称：`ModelNPUPatch`、`OptimizerNPUPatch`
++- 方法名使用清晰的前缀：`npu_*`、`enable_*`、`setup_*`
++- 避免与原有方法名冲突
++
++### 2. 组织结构
++
++```python
++# 按功能组织patch
++class BaseNPUPatch(NPUPatchHelper):
++    """基础NPU功能"""
++    
++    def _init_npu_base(self):
++        self.npu_initialized = True
++
++class ModelNPUPatch(BaseNPUPatch[ModelClass]):
++    """模型特定的NPU功能"""
++    
++    def enable_model_npu(self):
++        self._init_npu_base()
++        # 模型特定的NPU初始化
++```
++
++
++### 4. 测试和验证
++
++```python
++# 验证patch是否正确应用
++def verify_patches():
++    from verl_npu.core import get_patch_summary
++    
++    summary = get_patch_summary()
++    expected_patches = ["ModelNPUPatch", "TrainerNPUPatch"]
++    
++    applied_patches = [entry["patch_class"] for entry in summary]
++    
++    for expected in expected_patches:
++        if not any(expected in patch for patch in applied_patches):
++            print(f"Warning: {expected} not found in applied patches")
++```
++
++## 故障排除
++
++### 常见问题
++
++1. **重复Patch错误**：
++```python
++# 错误：ValueError: TargetClass.method_name is already patched
++# 解决：检查是否重复应用patch或方法名冲突
++```
++
++2. **目标类型错误**：
++```python
++# 错误：TypeError: NPUPatchHelper can only target a class or module
++# 解决：确保目标是类或模块，不是实例
++```
++
++3. **导入顺序问题**：
++```python
++# 确保在使用前导入目标类
++from target_library import TargetClass  # 必须在patch定义前
++class MyPatch(NPUPatchHelper[TargetClass]):
++    pass
++```
++
++## 总结
++
++Module Patch 特性提供了一个安全的机制来扩展现有的类和模块。通过类型安全的语法、条件patch支持、自动冲突检测和详细的运行时summary报告，简化了各种修改场景和验证。
++
++- ✅ **类型安全**：校验语法和编译时检查
++- ✅ **条件patch**：支持类级别和方法级别的条件装饰器
++- ✅ **默认NPU检查**：自动检查NPU可用性，避免无效patch
++- ✅ **灵活条件组合**：支持 all、any、not 逻辑组合
++- ✅ **冲突防护**：自动检测重复patch
++- ✅ **完整追踪**：详细的patch摘要和日志，包含条件信息
++- ✅ **灵活扩展**：支持各种类型的方法和属性
++- ✅ **无侵入式**：不修改原始源代码，运行时自动注入
++- ✅ **易于调试**：丰富的错误信息和调试工具
+diff --git a/rl-plugin/docs/quick_start.md b/rl-plugin/docs/quick_start.md
+new file mode 100644
+index 0000000..2c4aee1
+--- /dev/null
++++ b/rl-plugin/docs/quick_start.md
+@@ -0,0 +1,183 @@
++# NPU 插件框架 - 快速开始
++
++## 简介
++
++NPU 插件框架提供了一套完整的运行时修改和扩展外部模块的特性。该框架包含三个核心特性，专为 NPU 集成场景设计：
++
++1. **Variable Patch 特性** - 运行时修改变量（字典和列表）
++2. **Module Patch 特性** - 动态扩展类和模块功能  
++3. **Module Alias 特性** - 注入模块别名和符号
++
++## 框架优势
++
++- **无侵入式集成**：无需修改外部库源码即可添加 NPU 支持
++- **类型安全**：完整的类型检查和 Enum 支持
++- **智能推断**：自动变量名推断和有意义的日志
++- **完整追踪**：详细的操作摘要和错误处理
++- **IDE友好**：完整的自动完成和类型检查支持
++
++## 特性概览
++
++### 1. Variable Patch 特性 - 修改变量
++
++```python
++from verl_npu.core import NPUVariablePatcher, D, L
++
++# 定义NPU数据
++npu_config = {"npu_enabled": True, "device_count": 8}
++npu_models = ["qwen-npu", "deepseek-npu"]
++
++class MyVariablePatch(NPUVariablePatcher):
++    D(npu_config) >> CONFIG_DICT    # 合并字典
++    L(npu_models) >> MODEL_LIST     # 扩展列表
++
++MyVariablePatch.apply_patch()
++```
++
++### 2. Module Patch 特性 - 扩展类/模块
++
++```python
++from verl_npu.core import NPUPatchHelper
++from some_library import ModelClass
++
++class MyModulePatch(NPUPatchHelper[ModelClass]):
++    # 添加NPU方法
++    def enable_npu(self):
++        self.npu_enabled = True
++    
++    @classmethod
++    def create_npu_model(cls, config):
++        return cls(config)
++
++MyModulePatch.apply_patch()
++```
++
++### 3. Module Alias 特性 - 注入模块别名
++
++```python
++from verl_npu.core import inject_module_alias
++
++# 将本地模块映射到外部包命名空间
++inject_module_alias(
++    source_module_name="verl_npu.workers.npu_worker",
++    target_module_name="verl.workers.npu_worker"
++)
++
++# 现在可以透明导入
++from verl.workers.npu_worker import NPUWorker
++```
++
++## 特性对比
++
++| 特性 | 用途 | 目标 | 示例场景 |
++|------|------|------|----------|
++| Variable Patch | 修改变量内容 | 字典、列表变量 | 添加NPU配置到现有配置字典 |
++| Module Patch | 扩展功能 | 类、模块 | 为模型类添加NPU训练方法 |
++| Module Alias | 模块映射 | 模块命名空间 | 让上游包透明使用本地NPU实现 |
++
++## 日志和摘要
++
++框架会自动生成清晰的日志和摘要：
++
++### Variable Patch 日志
++```
++Applying MyVariablePatch...
++✓ Merge npu_config -> CONFIG_DICT
++✓ Extend npu_models -> MODEL_LIST
++✓ MyVariablePatch completed (2 operations)
++```
++
++### Module Patch 摘要
++```
++================ NPU Patch Summary ================
++1. Target: some_library.ModelClass
++   Patch : MyModulePatch
++   Changes:
++     - added    callable    enable_npu
++     - added    classmethod create_npu_model
++===================================================
++```
++
++## 完整集成示例
++
++```python
++# 完整的NPU插件集成示例
++from verl_npu.core import NPUVariablePatcher, D, L, NPUPatchHelper, inject_module_alias
++
++# 1. Module Alias - 注入必要的模块别名
++inject_module_alias(
++    "verl_npu.workers.hybrid_tp_config",
++    "verl.workers.sharding_manager.hybrid_tp_config"
++)
++
++# 2. Module Patch - 扩展模型类功能
++class ModelNPUPatch(NPUPatchHelper[ModelClass]):
++    def enable_npu_training(self):
++        self.use_npu = True
++        return self
++
++# 3. Variable Patch - 修改配置变量
++class ConfigNPUPatch(NPUVariablePatcher):
++    npu_config = {"npu_enabled": True, "device_count": 8}
++    npu_models = ["qwen2-npu", "deepseek-npu"]
++    
++    D(npu_config) >> TRAINING_CONFIG
++    L(npu_models) >> SUPPORTED_MODELS
++
++# 应用所有patch
++ModelNPUPatch.apply_patch()
++ConfigNPUPatch.apply_patch()
++```
++
++## 目录结构
++
++```
++rl-plugin/
++├── verl_npu/
++│   ├── core/                        # 核心功能模块
++│   │   ├── __init__.py              
++│   │   ├── variable_patcher.py      # Variable Patch 特性
++│   │   ├── module_patcher.py        # Module Patch 特性
++│   │   ├── module_injection.py      # Module Alias 特性
++│   │   └── conditional_patch.py     # 条件patch支持
++│   ├── plugin.py                    # 插件集成点
++└── docs/                           # 特性文档
++    ├── variable_patch_feature.md   # Variable Patch 特性
++    ├── module_patch_feature.md     # Module Patch 特性
++    ├── module_alias_feature.md     # Module Alias 特性
++    └── quick_start.md              # 本文档
++```
++
++## 下一步
++
++### 了解各特性
++1. **Variable Patch**: 阅读 `docs/variable_patch_feature.md`
++2. **Module Patch**: 阅读 `docs/module_patch_feature.md`
++3. **Module Alias**: 阅读 `docs/module_alias_feature.md`
++
++### 实践和测试
++1. 在 `plugin.py` 中注册你的 patch 类
++
++### 集成到插件
++
++```python
++# verl_npu/plugin.py
++def apply_npu_plugin():
++    # 1. Module Alias (最早执行)
++    from .module_injection import bootstrap_default_aliases
++    bootstrap_default_aliases()
++    
++    # 2. Module Patch
++    from .my_module_patches import ModelPatch
++    ModelPatch.apply_patch()
++    
++    # 3. Variable Patch
++    from .my_variable_patches import ConfigPatch
++    ConfigPatch.apply_patch()
++    
++    # 4. 查看摘要
++    from .patch_util import print_patch_summary
++    print_patch_summary()
++```
++
++修改完毕后，按照`README.MD`中的指引进行`pip install -e .`源码安装插件即可生效（需要提前源码安装`verl` package），如果patch成功，执行`verl`的训练行为时会在日志中打屏幕输出对应的patch详细信息。
+diff --git a/rl-plugin/docs/variable_patch_feature.md b/rl-plugin/docs/variable_patch_feature.md
+new file mode 100644
+index 0000000..15b02e5
+--- /dev/null
++++ b/rl-plugin/docs/variable_patch_feature.md
+@@ -0,0 +1,567 @@
++# Variable Patch 特性
++
++Variable Patch 是 NPU 插件框架的一个核心特性，提供了一种优雅且类型安全的方式来在运行时修改外部模块中的变量（字典和列表）。在用户需要的场景下，可以修改第三方库中的配置字典或模型列表。
++
++## 特性概述
++
++Variable Patch 特性解决了在集成 NPU 支持时需要动态修改外部库配置的问题。通过这个特性，您可以：
++
++- **无侵入式集成**：无需修改外部库源码即可添加 NPU 支持
++- **条件patch支持**：支持类级别条件装饰器，默认检查NPU可用性
++- **类型安全**：为字典和列表操作提供独立的 API 和 Enum 支持
++- **变量推断**：自动推断变量名称，生成有意义的运行时修改日志信息
++- **双重语法支持**：既支持简洁的运算符语法，也支持明确的方法调用
++
++## 核心组件
++
++### 操作模式 Enum
++
++```python
++from verl_npu.core import DictMode, ListMode
++
++# 字典操作模式
++class DictMode(Enum):
++    MERGE = "merge"      # 合并所有key（覆盖已存在的）
++    ADD = "add"          # 只添加新key（跳过已存在的）
++    UPDATE = "update"    # 只更新已存在的key（跳过新的）
++    DELETE = "delete"    # 删除指定的key
++    REPLACE = "replace"  # 替换整个字典内容
++
++# 列表操作模式  
++class ListMode(Enum):
++    EXTEND = "extend"    # 添加项目到末尾（最常用）
++    APPEND = "append"    # 追加项目到末尾（与extend相同）
++    PREPEND = "prepend"  # 添加项目到开头
++    INSERT = "insert"    # 在指定位置插入
++    REMOVE = "remove"    # 移除指定项目
++    REPLACE = "replace"  # 替换整个列表内容
++```
++
++### Patch 构建器
++
++```python
++from verl_npu.core import NPUVariablePatcher, D, L
++
++# D() - 字典patch构建器
++# L() - 列表patch构建器  
++```
++
++## 快速开始
++
++### 基本用法 - 默认NPU条件
++
++```python
++from verl_npu.core import NPUVariablePatcher, D, L
++
++# 从外部模块导入目标变量
++from some_module import CONFIG_DICT, MODEL_LIST
++
++# 定义NPU数据
++npu_config = {"npu_enabled": True, "device_count": 8}
++npu_models = ["qwen-npu", "deepseek-npu"]
++
++class MyNPUPatch(NPUVariablePatcher):
++    """默认只在NPU可用时应用patch"""
++    # 运算符语法 - 最简洁
++    D(npu_config) >> CONFIG_DICT    # 合并字典
++    L(npu_models) >> MODEL_LIST     # 扩展列表
++
++# 应用patch（只有NPU可用时才会实际修改变量）
++MyNPUPatch.apply_patch()
++```
++
++### 条件patch用法
++
++```python
++from verl_npu.core import conditional, is_torch_npu_available
++
++# 显式NPU条件
++@conditional(is_torch_npu_available)
++class ExplicitNPUPatch(NPUVariablePatcher):
++    npu_config = {"advanced_npu": True}
++    D(npu_config) >> CONFIG_DICT
++
++# 自定义条件
++@conditional(lambda: os.environ.get("EXPERIMENTAL", "0") == "1")
++class ExperimentalPatch(NPUVariablePatcher):
++    experimental_config = {"experimental_features": True}
++    D(experimental_config) >> CONFIG_DICT
++
++# 复杂条件组合
++@conditional.all(
++    is_torch_npu_available,
++    lambda: os.environ.get("LARGE_MEMORY", "0") == "1"
++)
++class AdvancedPatch(NPUVariablePatcher):
++    advanced_config = {"large_model_support": True}
++    D(advanced_config) >> CONFIG_DICT
++```
++
++### 显式方法调用
++
++```python
++class MyNPUPatch(NPUVariablePatcher):
++    # 显式方法 - 更具描述性
++    D(npu_config, "NPU配置").merge_into(CONFIG_DICT)
++    L(npu_models, "NPU模型").extend_to(MODEL_LIST)
++```
++
++## API 参考
++
++### 字典操作
++
++| 方法 | 运算符 | Enum | 描述 |
++|------|--------|------|------|
++| `.merge_into(target)` | `>>` | `DictMode.MERGE` | 合并所有key（覆盖已存在的） |
++| `.add_to(target)` | `+` | `DictMode.ADD` | 只添加新key（跳过已存在的） |
++| `.update_in(target)` | `\|` | `DictMode.UPDATE` | 只更新已存在的key（跳过新的） |
++| `.replace_in(target)` | `<<` | `DictMode.REPLACE` | 替换整个字典内容 |
++
++### 列表操作
++
++| 方法 | 运算符 | Enum | 描述 |
++|------|--------|------|------|
++| `.extend_to(target)` | `>>` | `ListMode.EXTEND` | 添加项目到末尾（最常用） |
++| `.append_to(target)` | `+` | `ListMode.APPEND` | 追加项目到末尾 |
++| `.prepend_to(target)` | `*` | `ListMode.PREPEND` | 添加项目到开头 |
++| `.insert_at(target, index)` | - | `ListMode.INSERT` | 在指定位置插入 |
++| `.remove_from(target)` | `-` | `ListMode.REMOVE` | 从列表中移除项目 |
++| `.replace_in(target)` | `<<` | `ListMode.REPLACE` | 替换整个列表内容 |
++
++
++## 高级特性
++
++### 1. 链式操作
++
++将相同数据应用到多个目标：
++
++```python
++class ChainedPatch(NPUVariablePatcher):
++    base_config = {"use_npu": True}
++    
++    # 链式多个操作
++    D(base_config) \
++        .merge_into(CONFIG_DICT) \
++        .add_to(FEATURE_FLAGS) \
++        .update_in(OPTIMIZER_CONFIG)
++```
++
++### 2. 类型安全的 Enum 使用
++
++```python
++from verl_npu.core import DictMode, ListMode, PatchOperation
++
++# 直接使用Enum获得最佳类型安全
++op = PatchOperation(npu_config, target_dict, DictMode.MERGE)
++op.apply()
++```
++
++### 3. 智能变量名推断
++
++Variable Patch 特性会自动推断变量名称并生成有意义的日志：
++
++```python
++npu_configuration = {"npu_enabled": True}
++model_list = ["qwen-npu"]
++
++class SmartPatch(NPUVariablePatcher):
++    D(npu_configuration) >> DEFAULT_CONFIG
++    L(model_list) >> SUPPORTED_MODELS
++
++# 自动生成的日志：
++# ✓ Merge npu_configuration -> DEFAULT_CONFIG
++# ✓ Extend model_list -> SUPPORTED_MODELS
++```
++
++## 条件patch特性
++
++### 概述
++
++Variable Patch 支持类级别的条件patch，允许您根据运行时条件决定是否应用整个变量patch类。这为NPU集成提供了更灵活的策略。
++
++### 默认NPU条件
++
++所有 `NPUVariablePatcher` 子类默认包含NPU可用性检查：
++
++```python
++class AutoNPUPatch(NPUVariablePatcher):
++    """默认只在NPU可用时应用"""
++    
++    npu_config = {"npu_enabled": True, "device_count": 8}
++    npu_models = ["qwen2-npu", "deepseek-npu"]
++    
++    D(npu_config) >> CONFIG_DICT
++    L(npu_models) >> MODEL_LIST
++
++# 只有NPU可用时才会应用这些变量修改
++AutoNPUPatch.apply_patch()
++```
++
++### 条件装饰器语法
++
++#### 1. 额外条件（默认行为）
++
++```python
++from verl_npu.core import conditional, is_torch_npu_available
++
++@conditional(is_torch_npu_available)
++class ExplicitNPUPatch(NPUVariablePatcher):
++    """显式指定NPU条件 - NPU可用 AND 显式条件"""
++    
++    advanced_npu_config = {
++        "npu_optimization_level": 2,
++        "npu_memory_pool": "large"
++    }
++    
++    D(advanced_npu_config) >> CONFIG_DICT
++```
++
++#### 2. 替换默认条件
++
++```python
++@conditional.only(lambda: os.environ.get("TEST_MODE", "0") == "1")
++class TestModePatch(NPUVariablePatcher):
++    """替换默认NPU条件 - 只用测试模式条件"""
++    
++    test_config = {
++        "test_mode": True,
++        "mock_npu": True,
++        "skip_npu_check": True
++    }
++    
++    D(test_config) >> CONFIG_DICT
++```
++
++#### 3. 条件类型对比
++
++| 装饰器 | 检查逻辑 | 使用场景 |
++|--------|----------|----------|
++| 无装饰器 | 默认NPU条件 | 基本NPU依赖patch |
++| `@conditional` | 默认NPU条件 AND 额外条件 | 添加额外要求 |
++| `@conditional.only` | 只用自定义条件 | 替换NPU要求 |
++
++#### 自定义条件
++
++```python
++@conditional(lambda: os.environ.get("ENABLE_EXPERIMENTAL", "0") == "1")
++class ExperimentalPatch(NPUVariablePatcher):
++    """实验性功能patch"""
++    
++    experimental_features = {
++        "flash_attention": True,
++        "gradient_checkpointing": True
++    }
++    
++    experimental_models = ["experimental-model-v1", "beta-model"]
++    
++    D(experimental_features) >> CONFIG_DICT
++    L(experimental_models) >> MODEL_LIST
++```
++
++#### 条件组合
++
++```python
++@conditional.all(
++    is_torch_npu_available,
++    lambda: os.environ.get("LARGE_MEMORY", "0") == "1"
++)
++class LargeModelPatch(NPUVariablePatcher):
++    """大模型支持patch - 需要NPU且大内存"""
++    
++    large_model_config = {
++        "model_parallel": True,
++        "pipeline_parallel": True,
++        "memory_efficient_attention": True
++    }
++    
++    large_models = ["qwen2-72b-npu", "deepseek-67b-npu"]
++    
++    D(large_model_config) >> CONFIG_DICT
++    L(large_models) >> MODEL_LIST
++
++@conditional.any(
++    lambda: os.environ.get("DEBUG", "0") == "1",
++    lambda: os.environ.get("DEV_MODE", "0") == "1"
++)
++class DevPatch(NPUVariablePatcher):
++    """开发模式patch - NPU可用 AND (DEBUG=1 OR DEV_MODE=1)"""
++    
++    dev_config = {
++        "debug_mode": True,
++        "verbose_logging": True
++    }
++    
++    D(dev_config) >> CONFIG_DICT
++
++# 替换默认条件的开发模式patch
++@conditional.only(lambda: os.environ.get("DEV_MODE", "0") == "1")
++class DevOnlyPatch(NPUVariablePatcher):
++    """开发模式patch - 只用DEV_MODE条件，忽略NPU检查"""
++    
++    dev_only_config = {
++        "dev_mode": True,
++        "assume_npu_available": True,
++        "skip_npu_check": True
++    }
++    
++    D(dev_only_config) >> CONFIG_DICT
++
++@conditional.not_(lambda: os.environ.get("PRODUCTION", "0") == "1")
++class NonProductionPatch(NPUVariablePatcher):
++    """非生产环境patch"""
++    
++    test_config = {
++        "test_mode": True,
++        "mock_data": True
++    }
++    
++    D(test_config) >> CONFIG_DICT
++```
++
++### 条件组合语法
++
++| 语法 | 说明 | 示例 |
++|------|------|------|
++| `@conditional(func)` | 单个条件 | `@conditional(is_torch_npu_available)` |
++| `@conditional.all(f1, f2)` | 所有条件都满足 | `@conditional.all(npu_available, large_memory)` |
++| `@conditional.any(f1, f2)` | 任一条件满足 | `@conditional.any(debug_mode, dev_mode)` |
++| `@conditional.not_(func)` | 条件不满足 | `@conditional.not_(production_mode)` |
++
++### 替换默认条件
++
++#### 使用 @conditional.only
++
++`@conditional.only` 允许您完全替换默认的NPU条件检查，而不是添加额外条件：
++
++```python
++# 替换默认NPU条件，只用自定义条件
++@conditional.only(lambda: os.environ.get("TEST_MODE", "0") == "1")
++class TestModePatch(NPUVariablePatcher):
++    """测试模式patch - 替换默认NPU条件"""
++    
++    test_config = {
++        "test_mode": True,
++        "mock_npu": True,
++        "skip_npu_check": True
++    }
++    
++    D(test_config) >> CONFIG_DICT
++```
++
++#### 条件类型对比
++
++| 装饰器 | 检查逻辑 | 使用场景 |
++|--------|----------|----------|
++| 无装饰器 | 默认NPU条件 | 基本NPU依赖patch |
++| `@conditional` | 默认NPU条件 AND 额外条件 | 添加额外要求 |
++| `@conditional.only` | 只用自定义条件 | 替换NPU要求 |
++
++#### 实际应用示例
++
++```python
++# 1. 测试环境：替换NPU检查
++@conditional.only(lambda: os.environ.get("TEST_MODE") == "1")
++class TestingNPUPatch(NPUVariablePatcher):
++    """测试时替换NPU检查"""
++    
++    test_npu_config = {
++        "npu_enabled": True,      # 测试时模拟NPU可用
++        "npu_device_count": 1,    # 测试环境使用较少设备
++        "test_mode": True
++    }
++    
++    D(test_npu_config) >> CONFIG_DICT
++
++# 2. 开发环境：替换NPU检查
++@conditional.only(lambda: os.environ.get("DEV_MODE") == "1")
++class DevelopmentNPUPatch(NPUVariablePatcher):
++    """开发时替换NPU检查"""
++    
++    dev_npu_config = {
++        "npu_enabled": True,      # 开发时假设NPU可用
++        "dev_mode": True,
++        "assume_npu_available": True
++    }
++    
++    D(dev_npu_config) >> CONFIG_DICT
++
++# 3. 强制应用：总是应用
++@conditional.only(lambda: True)
++class ForceApplyPatch(NPUVariablePatcher):
++    """强制应用，忽略所有条件"""
++    
++    force_config = {
++        "force_applied": True,
++        "ignore_all_conditions": True
++    }
++    
++    D(force_config) >> CONFIG_DICT
++```
++
++#### 组合条件替换
++
++```python
++# 替换默认条件，使用复杂条件组合
++@conditional.only.all(
++    lambda: os.environ.get("TEST_MODE") == "1",
++    lambda: os.environ.get("SKIP_NPU_CHECK") == "1"
++)
++class ComplexTestPatch(NPUVariablePatcher):
++    """复杂测试条件，替换默认NPU检查"""
++    
++    complex_config = {
++        "test_mode": True,
++        "skip_npu_check": True,
++        "complex_condition": True
++    }
++    
++    D(complex_config) >> CONFIG_DICT
++```
++
++### 实际应用场景
++
++#### 环境相关patch
++
++```python
++@conditional(lambda: os.environ.get("ENV", "") == "development")
++class DevelopmentPatch(NPUVariablePatcher):
++    dev_config = {"debug_logging": True}
++    D(dev_config) >> CONFIG_DICT
++
++@conditional(lambda: os.environ.get("ENV", "") == "production")
++class ProductionPatch(NPUVariablePatcher):
++    prod_config = {"performance_monitoring": True}
++    D(prod_config) >> CONFIG_DICT
++```
++
++#### 功能开关patch
++
++```python
++class FeatureFlagPatch(NPUVariablePatcher):
++    """基于功能开关的条件patch"""
++    
++    # 基础NPU配置（使用默认NPU条件）
++    base_npu_config = {"npu_enabled": True}
++    D(base_npu_config) >> CONFIG_DICT
++
++@conditional(lambda: os.environ.get("ENABLE_MIXED_PRECISION", "0") == "1")
++class MixedPrecisionPatch(NPUVariablePatcher):
++    mixed_precision_config = {"mixed_precision": True}
++    D(mixed_precision_config) >> CONFIG_DICT
++
++@conditional(lambda: os.environ.get("ENABLE_FLASH_ATTENTION", "0") == "1")
++class FlashAttentionPatch(NPUVariablePatcher):
++    flash_attention_config = {"flash_attention": True}
++    D(flash_attention_config) >> CONFIG_DICT
++```
++
++### 条件patch日志
++
++条件patch会提供清晰的日志输出：
++
++```python
++# NPU不可用时
++MyNPUPatch.apply_patch()
++# 输出: ⚠️  Skipped MyNPUPatch (conditions not met)
++
++# NPU可用时
++MyNPUPatch.apply_patch()
++# 输出: 
++# Applying MyNPUPatch...
++# ✓ MyNPUPatch completed (2 operations)
++```
++
++## 与插件系统集成
++
++### 1. 创建 patch 文件
++
++```python
++# my_npu_patch.py
++from verl_npu.core import NPUVariablePatcher, D, L
++from target_module import TARGET_CONFIG
++
++class MyNPUPatch(NPUVariablePatcher):
++    npu_config = {"npu_enabled": True}
++    D(npu_config) >> TARGET_CONFIG
++```
++
++### 2. 在插件中注册
++
++```python
++# verl_npu/plugin.py
++def apply_npu_plugin():
++    # 现有的模块级patch...
++    
++    # 应用variable patch特性
++    from .my_npu_patch import MyNPUPatch
++    MyNPUPatch.apply_patch()
++```
++
++## 运算符语义表
++
++### 字典操作语义
++
++```python
++# 合并操作（最常用）
++D({"new_key": "value"}) >> target_dict
++# 等同于: target_dict.update({"new_key": "value"})
++
++# 添加新key（跳过已存在）
++D({"new_key": "value"}) + target_dict
++# 等同于: 只添加target_dict中不存在的key
++
++# 更新已存在key（跳过新的）
++D({"existing_key": "new_value"}) | target_dict
++# 等同于: 只更新target_dict中已存在的key
++
++# 完全替换
++D({"replace": "all"}) << target_dict
++# 等同于: target_dict.clear(); target_dict.update(...)
++```
++
++### 列表操作语义
++
++```python
++# 扩展到末尾（最常用）
++L(["item1", "item2"]) >> target_list
++# 等同于: target_list.extend(["item1", "item2"])
++
++# 追加到末尾
++L(["item1", "item2"]) + target_list
++# 等同于: target_list.extend(["item1", "item2"])
++
++# 添加到开头
++L(["item1", "item2"]) * target_list
++# 等同于: target_list[:0] = ["item1", "item2"]
++
++# 从列表移除
++L(["item1", "item2"]) - target_list
++# 等同于: 从target_list中移除所有匹配的项目
++```
++
++## 类型安全和 IDE 支持
++
++### Enum 的优势
++
++1. **编译时类型检查**：IDE 可以在开发时检查类型错误
++2. **自动完成**：输入 `DictMode.` 后 IDE 显示所有可用选项
++3. **重构安全**：重命名 enum 值时 IDE 可以自动更新引用
++4. **自文档化**：每个 enum 值都有清晰的注释说明
++5. **更好的错误信息**：显示所有有效的模式选项
++
++### 向后兼容
++
++```python
++# 字符串模式仍然有效（向后兼容）
++D(data) >> target  # 内部使用 DictMode.MERGE
++
++# 新的 Enum 模式（更好的类型安全）
++from verl_npu.core import DictMode
++PatchOperation(data, target, DictMode.MERGE)
++```
++
++## 常见问题
++
++1. **导入错误**: 确保在 patch 之前导入目标模块
++2. **类型错误**: 始终为字典使用 `D()`，为列表使用 `L()`
++3. **无效果**: 检查目标变量是否是实际使用的对象
+\ No newline at end of file
+diff --git a/rl-plugin/verl_npu/__init__.py b/rl-plugin/verl_npu/__init__.py
+index 57f3d84..fb343ca 100644
+--- a/rl-plugin/verl_npu/__init__.py
++++ b/rl-plugin/verl_npu/__init__.py
+@@ -1,4 +1,4 @@
+-from verl_npu.module_injection import bootstrap_default_aliases
++from verl_npu.core import bootstrap_default_aliases
+ 
+ 
+ def _initialize_npu_plugin():
+diff --git a/rl-plugin/verl_npu/core/__init__.py b/rl-plugin/verl_npu/core/__init__.py
+new file mode 100644
+index 0000000..488bfe1
+--- /dev/null
++++ b/rl-plugin/verl_npu/core/__init__.py
+@@ -0,0 +1,54 @@
++# Copyright (c) 2025, HUAWEI CORPORATION.  All rights reserved.
++
++"""
++Core module for NPU plugin framework.
++
++This module provides:
++1. Variable-level patching framework for dicts and lists
++2. Module-level patching framework for classes and modules  
++3. Module injection utilities for aliases and symbols
++4. Conditional patching support for all patch types
++"""
++
++from .variable_patcher import (
++    # Core classes
++    NPUVariablePatcher,
++    PatchOperation,
++    DictPatch,
++    ListPatch,
++    # Enums
++    DictMode,
++    ListMode,
++    # Main interface
++    D,
++    L,
++)
++
++from .module_patcher import (
++    # Module patch main classes
++    NPUPatchHelper,
++)
++
++from .module_injection import (
++    # Module injection utilities
++    inject_module_alias,
++    bootstrap_default_aliases,
++)
++
++from .conditional_patch import (
++    # Conditional patch main classes
++    conditional,
++    ConditionalPatch,
++    # Utility functions
++    should_patch_method,
++    get_class_condition,
++)
++
++from .patch_utils import (
++    # Patch utility functions
++    get_patch_summary,
++    print_patch_summary,
++    record_patch_entry,
++    # NPU condition functions
++    is_torch_npu_available,
++)
+\ No newline at end of file
+diff --git a/rl-plugin/verl_npu/core/conditional_patch.py b/rl-plugin/verl_npu/core/conditional_patch.py
+new file mode 100644
+index 0000000..df3bdcf
+--- /dev/null
++++ b/rl-plugin/verl_npu/core/conditional_patch.py
+@@ -0,0 +1,242 @@
++# Copyright (c) 2025, HUAWEI CORPORATION.  All rights reserved.
++
++"""
++Conditional patch utilities for NPU plugin framework.
++
++This module provides conditional patching capabilities that allow users to apply
++patches only when certain conditions are met, supporting both method-level and
++class-level conditional decorators.
++"""
++
++import logging
++from typing import Callable, Any, List, Union, Type
++from functools import wraps
++
++logger = logging.getLogger(__name__)
++
++
++class ConditionalPatch:
++    """
++    A decorator class that provides conditional patching functionality.
++    
++    Supports multiple syntax forms:
++    - @conditional(condition_func) - Additional condition (AND with default)
++    - @conditional.only(condition_func) - Replace default condition
++    - @conditional.all(cond1, cond2, ...) - All conditions must be true
++    - @conditional.any(cond1, cond2, ...) - Any condition must be true
++    - @conditional.not_(condition_func) - Condition must be false
++    """
++    
++    def __init__(self, *conditions: Callable[[], bool], replace_default=False):
++        """
++        Initialize conditional patch with conditions.
++        
++        Args:
++            *conditions: Callable functions that return boolean values
++            replace_default: If True, replace default conditions instead of adding to them
++        """
++        self.conditions = conditions
++        self.mode = 'all'  # Default mode is AND (all conditions must be true)
++        self.replace_default = replace_default
++    
++    @classmethod
++    def all(cls, *conditions: Callable[[], bool]) -> 'ConditionalPatch':
++        """
++        Create a conditional patch that requires ALL conditions to be true.
++        
++        Args:
++            *conditions: Callable functions that return boolean values
++            
++        Returns:
++            ConditionalPatch instance with 'all' mode
++        """
++        instance = cls(*conditions)
++        instance.mode = 'all'
++        return instance
++    
++    @classmethod
++    def any(cls, *conditions: Callable[[], bool]) -> 'ConditionalPatch':
++        """
++        Create a conditional patch that requires ANY condition to be true.
++        
++        Args:
++            *conditions: Callable functions that return boolean values
++            
++        Returns:
++            ConditionalPatch instance with 'any' mode
++        """
++        instance = cls(*conditions)
++        instance.mode = 'any'
++        return instance
++    
++    @classmethod
++    def only(cls, *conditions: Callable[[], bool]) -> 'ConditionalPatch':
++        """
++        Create a conditional patch that replaces default conditions.
++        
++        Args:
++            *conditions: Callable functions that return boolean values
++            
++        Returns:
++            ConditionalPatch instance that replaces default conditions
++        """
++        instance = cls(*conditions, replace_default=True)
++        instance.mode = 'all'  # Default to AND mode for only
++        return instance
++    
++    @classmethod
++    def not_(cls, condition: Callable[[], bool]) -> 'ConditionalPatch':
++        """
++        Create a conditional patch that requires the condition to be false.
++        
++        Args:
++            condition: Callable function that returns boolean value
++            
++        Returns:
++            ConditionalPatch instance with 'not' mode
++        """
++        instance = cls(condition)
++        instance.mode = 'not'
++        return instance
++    
++    def evaluate(self) -> bool:
++        """
++        Evaluate the conditions based on the mode.
++        
++        Returns:
++            True if conditions are satisfied, False otherwise
++        """
++        try:
++            if self.mode == 'all':
++                return all(condition() for condition in self.conditions)
++            elif self.mode == 'any':
++                return any(condition() for condition in self.conditions)
++            elif self.mode == 'not':
++                if len(self.conditions) != 1:
++                    raise ValueError("not_ mode requires exactly one condition")
++                return not self.conditions[0]()
++            else:
++                raise ValueError(f"Unknown condition mode: {self.mode}")
++        except Exception as e:
++            logger.warning("Error evaluating patch condition: %s", e)
++            return False
++    
++    def __call__(self, target: Union[Type, Callable]) -> Union[Type, Callable]:
++        """
++        Apply the conditional decorator to a class or method.
++        
++        Args:
++            target: The class or method to be conditionally patched
++            
++        Returns:
++            The decorated class or method
++        """
++        if isinstance(target, type):
++            # Class decorator
++            target.__patch_condition__ = self
++            target.__replace_default__ = self.replace_default
++            if self.replace_default:
++                logger.debug("Applied replace_default condition to %s", target.__name__)
++            else:
++                logger.debug("Applied additional condition to %s", target.__name__)
++            return target
++        else:
++            # Method decorator
++            target.__method_condition__ = self
++            logger.debug("Applied method-level condition to %s", target.__name__)
++            return target
++    
++    def __repr__(self) -> str:
++        """String representation for debugging."""
++        condition_names = []
++        for condition in self.conditions:
++            if hasattr(condition, '__name__'):
++                condition_names.append(condition.__name__)
++            else:
++                condition_names.append('<lambda>')
++        
++        prefix = "ConditionalPatch.only" if self.replace_default else "ConditionalPatch"
++        
++        if self.mode == 'all':
++            if self.replace_default:
++                return f"{prefix}({', '.join(condition_names)})"
++            else:
++                return f"{prefix}.all({', '.join(condition_names)})"
++        elif self.mode == 'any':
++            return f"{prefix}.any({', '.join(condition_names)})"
++        elif self.mode == 'not':
++            return f"{prefix}.not_({condition_names[0]})"
++        else:
++            return f"{prefix}({', '.join(condition_names)})"
++
++
++# Create the main conditional decorator instance
++conditional = ConditionalPatch
++
++
++def should_patch_method(method: Callable, class_condition: ConditionalPatch = None) -> bool:
++    """
++    Determine if a method should be patched based on its conditions.
++    
++    Args:
++        method: The method to check
++        class_condition: Class-level condition (if any)
++        
++    Returns:
++        True if the method should be patched, False otherwise
++    """
++    # Check for method-level condition first (takes precedence)
++    if hasattr(method, '__method_condition__'):
++        method_condition = method.__method_condition__
++        result = method_condition.evaluate()
++        logger.debug("Method %s condition %s evaluated to %s", method.__name__, method_condition, result)
++        return result
++    
++    # Fall back to class-level condition
++    if class_condition is not None:
++        result = class_condition.evaluate()
++        logger.debug("Method %s using class condition %s evaluated to %s", method.__name__, class_condition, result)
++        return result
++    
++    # No conditions, always patch
++    logger.debug("Method %s has no conditions, will be patched", method.__name__)
++    return True
++
++
++def get_class_condition(patch_class: Type) -> ConditionalPatch:
++    """
++    Extract the class-level condition from a patch class.
++    
++    Args:
++        patch_class: The patch class to examine
++        
++    Returns:
++        ConditionalPatch instance if found, None otherwise
++    """
++    return getattr(patch_class, '__patch_condition__', None)
++
++
++def filter_methods_by_condition(patch_class: Type, methods: List[str]) -> List[str]:
++    """
++    Filter methods based on their conditions.
++    
++    Args:
++        patch_class: The patch class
++        methods: List of method names to filter
++        
++    Returns:
++        List of method names that should be patched
++    """
++    class_condition = get_class_condition(patch_class)
++    filtered_methods = []
++    
++    for method_name in methods:
++        method = getattr(patch_class, method_name)
++        if should_patch_method(method, class_condition):
++            filtered_methods.append(method_name)
++        else:
++            logger.info("Skipping method %s due to unmet conditions", method_name)
++    
++    return filtered_methods
++
++
+diff --git a/rl-plugin/verl_npu/module_injection.py b/rl-plugin/verl_npu/core/module_injection.py
+similarity index 86%
+rename from rl-plugin/verl_npu/module_injection.py
+rename to rl-plugin/verl_npu/core/module_injection.py
+index d1157b5..4b1de76 100644
+--- a/rl-plugin/verl_npu/module_injection.py
++++ b/rl-plugin/verl_npu/core/module_injection.py
+@@ -1,18 +1,4 @@
+ # Copyright (c) 2025, HUAWEI CORPORATION.  All rights reserved.
+-# Copyright 2025 Snowflake Inc.
+-# SPDX-License-Identifier: Apache-2.0
+-#
+-# Licensed under the Apache License, Version 2.0 (the "License");
+-# you may not use this file except in compliance with the License.
+-# You may obtain a copy of the License at
+-#
+-# http://www.apache.org/licenses/LICENSE-2.0
+-#
+-# Unless required by applicable law or agreed to in writing, software
+-# distributed under the License is distributed on an "AS IS" BASIS,
+-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-# See the License for the specific language governing permissions and
+-# limitations under the License.
+ 
+ """
+ Utilities to inject (alias) local modules into external package namespaces at runtime.
+@@ -29,7 +15,7 @@ import logging
+ from types import ModuleType
+ from typing import Iterable, Optional
+ 
+-from .patch_util import record_patch_entry
++from .patch_utils import record_patch_entry
+ 
+ logger = logging.getLogger(__name__)
+ 
+diff --git a/rl-plugin/verl_npu/core/module_patcher.py b/rl-plugin/verl_npu/core/module_patcher.py
+new file mode 100644
+index 0000000..5ae8df6
+--- /dev/null
++++ b/rl-plugin/verl_npu/core/module_patcher.py
+@@ -0,0 +1,210 @@
++# Copyright (c) 2025, HUAWEI CORPORATION.  All rights reserved.
++
++"""
++Module-level patching framework for NPU plugin.
++
++This module provides NPUPatchHelper class for dynamically extending
++existing classes and modules with conditional support.
++"""
++
++import logging
++from types import MethodType, ModuleType
++from typing import Type, Union, List, Dict, List
++
++from .conditional_patch import get_class_condition
++from .patch_utils import record_patch_entry, _is_primary_rank, is_torch_npu_available
++
++logger = logging.getLogger(__name__)
++
++Patchable = Union[Type, ModuleType]
++
++
++# Copy from ArcticInference to allow patch existing classes or modules.
++class NPUPatchHelper:
++    """
++    NPUPatchHelper provides a mechanism for cleanly patching (extending or
++    modifying) existing classes or modules with conditional support.
++
++    This class uses a subscription syntax to specify the target class or
++    module to be patched. Subclasses of NPUPatchHelper should define new or
++    replacement attributes and methods that will be applied in-place to the
++    target when `apply_patch()` is called.
++
++    Conditional patching is supported through decorators:
++    - Class-level: @conditional decorates the entire patch class
++    - Method-level: @conditional decorates individual methods
++
++    Example 1: Basic patching
++
++    ```python
++    class ExamplePatch(NPUPatchHelper[SomeClass]):
++        def new_method(self):
++            return "This method will be added to SomeClass"
++
++    ExamplePatch.apply_patch()
++    ```
++
++    Example 2: Conditional patching
++
++    ```python
++    from verl_npu.core import conditional, is_torch_npu_available
++
++    @conditional(is_torch_npu_available)
++    class NPUPatch(NPUPatchHelper[SomeClass]):
++        def npu_method(self):
++            return "Only added when NPU is available"
++
++    class MixedPatch(NPUPatchHelper[SomeClass]):
++        def always_added(self):
++            return "Always added"
++        
++        @conditional(lambda: os.getenv("DEBUG") == "1")
++        def debug_method(self):
++            return "Only added in debug mode"
++
++    NPUPatch.apply_patch()
++    MixedPatch.apply_patch()
++    ```
++    
++    The class includes a default NPU condition that can be overridden.
++    """
++    
++    # Default condition: NPU must be available
++    __default_patch_condition__ = is_torch_npu_available
++
++    def __init_subclass__(cls, **kwargs):
++        super().__init_subclass__(**kwargs)
++        # Ensure that subclasses are created using the subscript syntax.
++        if not hasattr(cls, '_npu_patch_target'):
++            raise TypeError("Subclasses of NPUPatchHelper must be defined as "
++                            "NPUPatchHelper[Target] to specify a patch target")
++
++    @classmethod
++    def __class_getitem__(cls, target: Patchable) -> Type:
++        # The dynamic type created here will carry the target class as
++        # _npu_patch_target.
++        if not isinstance(target, Patchable):
++            raise TypeError(f"NPUPatchHelper can only target a class or module, "
++                            f"not {type(target)}")
++        return type(f"{cls.__name__}[{target.__name__}]", (cls,),
++                    {'_npu_patch_target': target})
++
++    @classmethod
++    def apply_patch(cls):
++        """
++        Patches the target class or module by replacing its attributes with
++        those defined on the NPUPatchHelper subclass. Attributes are directly
++        assigned to the target, and classmethods are re-bound to the target
++        class before assignment.
++
++        Supports conditional patching through class-level and method-level
++        decorators. Methods that don't meet their conditions will be skipped.
++
++        Raises:
++            TypeError: If the NPUPatchHelper subclass is not defined with a target
++                class or module.
++            ValueError: If an attribute is already patched on the target.
++        """
++        if cls is NPUPatchHelper or not issubclass(cls, NPUPatchHelper):
++            raise TypeError("apply_patch() must be called on a subclass of "
++                            "NPUPatchHelper")
++
++        target = cls._npu_patch_target
++
++        if "_npu_patches" not in target.__dict__:
++            target._npu_patches = {}
++
++        # Get class-level condition (if any)
++        class_condition = get_class_condition(cls)
++        replace_default = getattr(cls, '__replace_default__', False)
++        
++        if replace_default:
++            # User explicitly replaced default condition, only check user condition
++            if class_condition is not None and not class_condition.evaluate():
++                if _is_primary_rank():
++                    logger.info(f"Skipping patch class {cls.__name__} due to unmet replace_default condition")
++                return
++        else:
++            # Check default condition first, then user condition
++            if not cls.__default_patch_condition__():
++                if _is_primary_rank():
++                    logger.info(f"Skipping patch class {cls.__name__} due to unmet default NPU condition")
++                return
++            
++            # Check user additional condition (if any)
++            if class_condition is not None and not class_condition.evaluate():
++                if _is_primary_rank():
++                    logger.info(f"Skipping patch class {cls.__name__} due to unmet additional condition")
++                return
++
++        changes: List[Dict[str, str]] = []
++        skipped_methods: List[str] = []
++        
++        for name, attr in cls.__dict__.items():
++
++            # Skip special names and the '_npu_patch_target' itself
++            if name in ("_npu_patch_target", "__dict__", "__weakref__",
++                        "__module__", "__doc__", "__parameters__", 
++                        "__patch_condition__", "__default_patch_condition__"):
++                continue
++
++            # Check method-level conditions for callable attributes
++            if callable(attr) and hasattr(attr, '__method_condition__'):
++                method_condition = attr.__method_condition__
++                if not method_condition.evaluate():
++                    skipped_methods.append(name)
++                    if _is_primary_rank():
++                        logger.info(f"Skipping method {name} due to unmet method-level conditions")
++                    continue
++            
++            # Check if the attribute has already been patched
++            if name in target._npu_patches:
++                patch = target._npu_patches[name]
++                raise ValueError(f"{target.__name__}.{name} is already "
++                                 f"patched by {patch.__name__}")
++            target._npu_patches[name] = cls
++
++            # If classmethod, re-bind it to the target
++            if isinstance(attr, MethodType):
++                attr = MethodType(attr.__func__, target)
++
++            # Patch the target with the new attribute
++            replace = hasattr(target, name)
++            setattr(target, name, attr)
++            action = "replaced" if replace else "added"
++            if _is_primary_rank():
++                logger.info(f"{cls.__name__} {action} {target.__name__}.{name}")
++            
++            # Classify the kind of change for summary
++            if isinstance(attr, classmethod):
++                kind = "classmethod"
++            elif isinstance(attr, staticmethod):
++                kind = "staticmethod"
++            elif callable(attr):
++                kind = "callable"
++            else:
++                kind = "attribute"
++            changes.append({"name": name, "action": action, "kind": kind})
++
++        # Record a summary entry for this patch class
++        summary_entry = {
++            "target": f"{target.__module__}.{target.__name__}" if hasattr(target, '__module__') else str(target),
++            "patch_class": f"{cls.__module__}.{cls.__name__}",
++            "changes": changes,
++        }
++        
++        # Add information about skipped methods
++        if skipped_methods:
++            summary_entry["skipped_methods"] = skipped_methods
++            
++        # Add condition information
++        if class_condition is not None:
++            summary_entry["class_condition"] = str(class_condition)
++            if replace_default:
++                summary_entry["condition_type"] = "replace_default"
++            else:
++                summary_entry["condition_type"] = "additional"
++        else:
++            summary_entry["condition_type"] = "default_only"
++            
++        record_patch_entry(target, cls, changes)
+diff --git a/rl-plugin/verl_npu/core/patch_utils.py b/rl-plugin/verl_npu/core/patch_utils.py
+new file mode 100644
+index 0000000..0a9eaa9
+--- /dev/null
++++ b/rl-plugin/verl_npu/core/patch_utils.py
+@@ -0,0 +1,152 @@
++# Copyright (c) 2025, HUAWEI CORPORATION.  All rights reserved.
++
++"""
++Patch utility functions for NPU plugin framework.
++
++This module contains common utility functions used by various patch components
++to avoid circular imports and provide centralized functionality.
++"""
++
++import os
++import importlib
++from importlib import metadata
++import logging
++from typing import List, Dict, Any
++from functools import lru_cache
++
++logger = logging.getLogger(__name__)
++
++logger.setLevel(logging.INFO)
++
++# Global in-memory summary for applied patches
++_PATCH_SUMMARY: List[Dict[str, Any]] = []
++
++
++def _qualname(obj: Any) -> str:
++    """Return fully-qualified name for a class or module."""
++    module_name = getattr(obj, "__module__", None)
++    obj_name = getattr(obj, "__name__", repr(obj))
++    return f"{module_name}.{obj_name}" if module_name else obj_name
++
++
++def get_patch_summary() -> List[Dict[str, Any]]:
++    """Get a copy of the applied patch summary."""
++    return list(_PATCH_SUMMARY)
++
++
++def print_patch_summary() -> None:
++    """Print a well-formatted summary of all applied patches (rank0 only)."""
++    if not _is_primary_rank():
++        return
++    if not _PATCH_SUMMARY:
++        msg = "[NPU Patch] No patches applied."
++        logger.info(msg)
++        return
++
++    lines: List[str] = []
++    lines.append("\n================ NPU Patch Summary ================")
++    for index, record in enumerate(_PATCH_SUMMARY, start=1):
++        target = record.get("target", "<unknown>")
++        patch_cls = record.get("patch_class", "<unknown>")
++        lines.append(f"{index}. Target: {target}")
++        lines.append(f"   Patch : {patch_cls}")
++        changes: List[Dict[str, str]] = record.get("changes", [])
++        if changes:
++            lines.append("   Changes:")
++            for change in changes:
++                action = change.get("action", "?")
++                kind = change.get("kind", "attr")
++                name = change.get("name", "?")
++                lines.append(f"     - {action:<8} {kind:<11} {name}")
++        else:
++            lines.append("   Changes: <none>")
++        
++        # Add condition information if available
++        if "condition_type" in record:
++            condition_type = record.get("condition_type", "unknown")
++            lines.append(f"   Condition Type: {condition_type}")
++            
++        if "class_condition" in record:
++            class_condition = record.get("class_condition", "unknown")
++            lines.append(f"   Class Condition: {class_condition}")
++            
++        if "skipped_methods" in record:
++            skipped_methods = record.get("skipped_methods", [])
++            if skipped_methods:
++                lines.append(f"   Skipped Methods: {skipped_methods}")
++    
++    lines.append("===================================================\n")
++
++    msg = "\n".join(lines)
++    #log for visibility in various environments
++    logger.info(msg)
++
++
++def record_patch_entry(target_obj: Any, patch_obj: Any, changes: List[Dict[str, str]]) -> None:
++    """Record a custom patch entry (for non-NPUPatchHelper operations).
++
++    This is useful when we inject modules or symbols that are not handled by
++    NPUPatchHelper.apply_patch but still want to show in the patch summary.
++    """
++    _PATCH_SUMMARY.append({
++        "target": _qualname(target_obj) if not isinstance(target_obj, str) else target_obj,
++        "patch_class": _qualname(patch_obj) if not isinstance(patch_obj, str) else target_obj,
++        "changes": changes,
++    })
++
++
++def _is_primary_rank() -> bool:
++    """Return True if this process is the primary (rank 0) process.
++
++    Tries torch.distributed first; falls back to environment variables commonly
++    used in distributed launchers. Defaults to True for single-process runs.
++    """
++    # Try PyTorch distributed
++    try:
++        import torch.distributed as dist
++
++        if dist.is_available() and dist.is_initialized():
++            return dist.get_rank() == 0
++    except ImportError:
++        logger.warning("torch.distributed not available, falling back to environment variables")
++    except Exception as e:
++        logger.warning(f"Unexpected error checking torch.distributed rank: {e}, falling back to environment variables")
++
++    # Fallback to common env vars
++    for var in ("RANK", "SLURM_PROCID", "LOCAL_RANK"):
++        if var in os.environ:
++            try:
++                return int(os.environ.get(var, "0")) == 0
++            except ValueError as e:
++                logger.warning(f"Invalid value for environment variable {var}: {os.environ[var]}, error: {e}")
++                return True
++
++    # Single-process default
++    return True
++
++
++def _is_package_available(pkg_name: str) -> bool:
++    # Check we're not importing a "pkg_name" directory somewhere but the actual library by trying to grab the version
++    package_exists = importlib.util.find_spec(pkg_name) is not None
++    if package_exists:
++        try:
++            _ = metadata.metadata(pkg_name)
++            return True
++        except metadata.PackageNotFoundError:
++            return False
++    return False
++
++
++_torch_available = _is_package_available("torch")
++
++
++@lru_cache
++def is_torch_npu_available() -> bool:
++    "Checks if `torch_npu` is installed and potentially if a NPU is in the environment"
++    if not _torch_available or importlib.util.find_spec("torch_npu") is None:
++        return False
++
++    import torch
++    import torch_npu  # noqa: F401
++
++    return hasattr(torch, "npu") and torch.npu.is_available()
+\ No newline at end of file
+diff --git a/rl-plugin/verl_npu/core/variable_patcher.py b/rl-plugin/verl_npu/core/variable_patcher.py
+new file mode 100644
+index 0000000..ca0f010
+--- /dev/null
++++ b/rl-plugin/verl_npu/core/variable_patcher.py
+@@ -0,0 +1,391 @@
++# Copyright (c) 2025, HUAWEI CORPORATION.  All rights reserved.
++
++"""
++Elegant variable-level patching framework for runtime modification of dicts and lists.
++
++This module provides a type-safe, IDE-friendly way to patch variables in external 
++modules. It supports both operator overloading for concise syntax and explicit 
++method calls for clarity.
++
++Example usage:
++    from verl_npu.core import NPUVariablePatcher, D, L
++    
++    npu_config = {"npu_enabled": True, "device_count": 8}
++    npu_models = ["qwen-npu", "deepseek-npu"]
++    
++    class MyPatch(NPUVariablePatcher):
++        # Operator syntax (concise)
++        D(npu_config) >> DEFAULT_MODEL_CONFIG
++        L(npu_models) >> SUPPORTED_MODELS
++        
++        # Method syntax (explicit)
++        D(npu_config).merge_into(DEFAULT_MODEL_CONFIG)
++        L(npu_models).extend_to(SUPPORTED_MODELS)
++"""
++
++from typing import Any, List, Union, Optional
++import logging
++from enum import Enum
++
++from .conditional_patch import get_class_condition
++from .patch_utils import is_torch_npu_available
++
++logger = logging.getLogger(__name__)
++
++
++class DictMode(Enum):
++    """Dictionary patch operation modes."""
++    MERGE = "merge"      # Merge all keys (overwrites existing)
++    ADD = "add"          # Add new keys only (skip existing)
++    UPDATE = "update"    # Update existing keys only (skip new)
++    DELETE = "delete"    # Delete specified keys
++    REPLACE = "replace"  # Replace entire dict content
++
++
++class ListMode(Enum):
++    """List patch operation modes."""
++    EXTEND = "extend"    # Add items to end (most common)
++    APPEND = "append"    # Append items to end (same as extend)
++    PREPEND = "prepend"  # Add items to beginning
++    INSERT = "insert"    # Insert at specific position
++    REMOVE = "remove"    # Remove specified items
++    REPLACE = "replace"  # Replace entire list content
++
++
++class PatchOperation:
++    """Represents a single patch operation to be applied."""
++    
++    def __init__(self, source: Any, target_obj: Any, mode: Union[str, DictMode, ListMode], description: Optional[str] = None):
++        self.source = source
++        self.target = target_obj
++        self.mode = self._normalize_mode(mode)
++        self.description = description or self._generate_description()
++    
++    def _normalize_mode(self, mode: Union[str, DictMode, ListMode]) -> str:
++        """Convert enum mode to string for internal use."""
++        if isinstance(mode, (DictMode, ListMode)):
++            return mode.value
++        return mode
++    
++    def _generate_description(self) -> str:
++        """Generate simple description based on mode and target type."""
++        target_type = type(self.target).__name__
++        return f"{self.mode.capitalize()} operation on {target_type}"
++    
++    def apply(self):
++        """Apply the patch operation."""
++        try:
++            if isinstance(self.target, dict):
++                self._apply_dict_patch()
++            elif isinstance(self.target, list):
++                self._apply_list_patch()
++            else:
++                raise TypeError(f"Unsupported target type: {type(self.target)}")
++            
++            logger.info(f"✓ {self.description}")
++        except Exception as e:
++            logger.error(f"✗ {self.description} failed: {e}")
++            raise
++    
++    def _ensure_list(self, data: Any) -> List[Any]:
++        """Convert data to list format for consistent processing."""
++        return data if isinstance(data, (list, tuple)) else [data]
++    
++    # Removed _validate_mode - validation now handled in handlers
++    
++    def _apply_dict_patch(self):
++        """Apply patch to dictionary target."""
++        handlers = {
++            DictMode.MERGE.value: lambda: self.target.update(self.source),
++            DictMode.ADD.value: lambda: self._add_new_keys(),
++            DictMode.UPDATE.value: lambda: self._update_existing_keys(),
++            DictMode.DELETE.value: lambda: self._delete_keys(),
++            DictMode.REPLACE.value: lambda: self._replace_dict()
++        }
++        
++        handler = handlers.get(self.mode)
++        if handler is None:
++            raise ValueError(f"Unsupported dict operation mode: {self.mode}. Valid modes: {list(handlers.keys())}")
++        handler()
++    
++    def _add_new_keys(self):
++        """Add only new keys to target dict."""
++        for k, v in self.source.items():
++            if k not in self.target:
++                self.target[k] = v
++    
++    def _update_existing_keys(self):
++        """Update only existing keys in target dict."""
++        for k, v in self.source.items():
++            if k in self.target:
++                self.target[k] = v
++    
++    def _delete_keys(self):
++        """Delete specified keys from target dict."""
++        keys_to_delete = self._ensure_list(self.source)
++        for k in keys_to_delete:
++            self.target.pop(k, None)
++    
++    def _replace_dict(self):
++        """Replace entire dict content."""
++        self.target.clear()
++        self.target.update(self.source)
++    
++    def _apply_list_patch(self):
++        """Apply patch to list target."""
++        handlers = {
++            ListMode.EXTEND.value: lambda: self._extend_list(),
++            ListMode.APPEND.value: lambda: self._extend_list(),  # Same as extend for lists
++            ListMode.PREPEND.value: lambda: self._prepend_list(),
++            ListMode.INSERT.value: lambda: self._insert_list(),
++            ListMode.REMOVE.value: lambda: self._remove_items(),
++            ListMode.REPLACE.value: lambda: self._replace_list()
++        }
++        
++        handler = handlers.get(self.mode)
++        if handler is None:
++            raise ValueError(f"Unsupported list operation mode: {self.mode}. Valid modes: {list(handlers.keys())}")
++        handler()
++    
++    def _extend_list(self):
++        """Extend target list with items."""
++        items = self._ensure_list(self.source)
++        self.target.extend(items)
++    
++    def _prepend_list(self):
++        """Prepend items to target list."""
++        items = self._ensure_list(self.source)
++        self.target[:0] = items
++    
++    def _insert_list(self):
++        """Insert items at specific position."""
++        index, items = self.source
++        items_list = self._ensure_list(items)
++        for i, item in enumerate(items_list):
++            self.target.insert(index + i, item)
++    
++    def _remove_items(self):
++        """Remove items from target list."""
++        items = self._ensure_list(self.source)
++        for item in items:
++            while item in self.target:
++                self.target.remove(item)
++    
++    def _replace_list(self):
++        """Replace entire list content."""
++        self.target.clear()
++        items = self._ensure_list(self.source)
++        self.target.extend(items)
++
++
++class DictPatch:
++    """Type-safe patch builder for dictionary operations."""
++    
++    def __init__(self, data: dict, description: Optional[str] = None):
++        if not isinstance(data, dict):
++            raise TypeError(f"DictPatch requires dict data, got {type(data)}")
++        self.data = data
++        self.description = description
++        self._operations = []
++    
++    def _add_operation(self, target_obj: dict, mode: DictMode, source_data: Any = None) -> 'DictPatch':
++        """Helper method to create and add operations."""
++        data = source_data if source_data is not None else self.data
++        op = PatchOperation(data, target_obj, mode, self.description)
++        self._operations.append(op)
++        return self
++    
++    # === Dictionary-specific methods ===
++    def merge_into(self, target_obj: dict) -> 'DictPatch':
++        """Merge into target dict (overwrites existing keys)."""
++        return self._add_operation(target_obj, DictMode.MERGE)
++    
++    def add_to(self, target_obj: dict) -> 'DictPatch':
++        """Add to target dict (skip existing keys)."""
++        return self._add_operation(target_obj, DictMode.ADD)
++    
++    def update_in(self, target_obj: dict) -> 'DictPatch':
++        """Update target dict (only update existing keys)."""
++        return self._add_operation(target_obj, DictMode.UPDATE)
++    
++    def replace_in(self, target_obj: dict) -> 'DictPatch':
++        """Completely replace target dict content."""
++        return self._add_operation(target_obj, DictMode.REPLACE)
++    
++    def delete_keys_from(self, target_obj: dict, keys: List[str]) -> 'DictPatch':
++        """Delete specified keys from target dict."""
++        return self._add_operation(target_obj, DictMode.DELETE, keys)
++    
++    # === Operator overloading ===
++    def __rshift__(self, target_obj: dict) -> 'DictPatch':
++        """>> merge operation (most common)."""
++        return self.merge_into(target_obj)
++    
++    def __add__(self, target_obj: dict) -> 'DictPatch':
++        """+  add new keys only."""
++        return self.add_to(target_obj)
++    
++    def __or__(self, target_obj: dict) -> 'DictPatch':
++        """|  update existing keys only."""
++        return self.update_in(target_obj)
++    
++    def __lshift__(self, target_obj: dict) -> 'DictPatch':
++        """<< replace entire dict."""
++        return self.replace_in(target_obj)
++    
++    def get_operations(self) -> List[PatchOperation]:
++        """Get all registered operations."""
++        return self._operations.copy()
++
++
++class ListPatch:
++    """Type-safe patch builder for list operations."""
++    
++    def __init__(self, data: Union[list, Any], description: Optional[str] = None):
++        self.data = data
++        self.description = description
++        self._operations = []
++    
++    def _add_operation(self, target_obj: list, mode: ListMode, source_data: Any = None) -> 'ListPatch':
++        """Helper method to create and add operations."""
++        data = source_data if source_data is not None else self.data
++        op = PatchOperation(data, target_obj, mode, self.description)
++        self._operations.append(op)
++        return self
++    
++    # === List-specific methods ===
++    def extend_to(self, target_obj: list) -> 'ListPatch':
++        """Extend target list with items."""
++        return self._add_operation(target_obj, ListMode.EXTEND)
++    
++    def append_to(self, target_obj: list) -> 'ListPatch':
++        """Append items to target list."""
++        return self._add_operation(target_obj, ListMode.APPEND)
++    
++    def prepend_to(self, target_obj: list) -> 'ListPatch':
++        """Prepend items to target list."""
++        return self._add_operation(target_obj, ListMode.PREPEND)
++    
++    def insert_at(self, target_obj: list, index: int) -> 'ListPatch':
++        """Insert items at specific position."""
++        return self._add_operation(target_obj, ListMode.INSERT, (index, self.data))
++    
++    def remove_from(self, target_obj: list) -> 'ListPatch':
++        """Remove items from target list."""
++        return self._add_operation(target_obj, ListMode.REMOVE)
++    
++    def replace_in(self, target_obj: list) -> 'ListPatch':
++        """Completely replace target list content."""
++        return self._add_operation(target_obj, ListMode.REPLACE)
++    
++    # === Operator overloading ===
++    def __rshift__(self, target_obj: list) -> 'ListPatch':
++        """>> extend operation (most common)."""
++        return self.extend_to(target_obj)
++    
++    def __add__(self, target_obj: list) -> 'ListPatch':
++        """+  append operation."""
++        return self.append_to(target_obj)
++    
++    def __mul__(self, target_obj: list) -> 'ListPatch':
++        """*  prepend operation."""
++        return self.prepend_to(target_obj)
++    
++    def __lshift__(self, target_obj: list) -> 'ListPatch':
++        """<< replace entire list."""
++        return self.replace_in(target_obj)
++    
++    def __sub__(self, target_obj: list) -> 'ListPatch':
++        """-  remove operation."""
++        return self.remove_from(target_obj)
++    
++    def get_operations(self) -> List[PatchOperation]:
++        """Get all registered operations."""
++        return self._operations.copy()
++
++
++# === Convenience aliases (main interface) ===
++def D(data: dict, desc: str = None) -> DictPatch:
++    """Create a dictionary patch builder."""
++    return DictPatch(data, desc)
++
++
++def L(data: Union[list, Any], desc: str = None) -> ListPatch:
++    """Create a list patch builder."""
++    return ListPatch(data, desc)
++
++
++# === Metaclass for automatic operation collection ===
++class PatchMeta(type):
++    """Metaclass that automatically collects patch operations from class body."""
++    
++    def __new__(cls, name, bases, namespace, **kwargs):
++        operations = []
++        
++        # Collect operations from patch builders
++        for key, value in list(namespace.items()):
++            if hasattr(value, 'get_operations'):
++                operations.extend(value.get_operations())
++                del namespace[key]  # Clean up class namespace
++            elif isinstance(value, PatchOperation):
++                operations.append(value)
++                del namespace[key]
++        
++        namespace['_patch_operations'] = operations
++        return super().__new__(cls, name, bases, namespace)
++
++
++class NPUVariablePatcher(metaclass=PatchMeta):
++    """
++    Base class for variable-level patching using elegant syntax.
++    
++    Supports conditional patching through class-level decorators.
++    By default, all variable patches require NPU to be available.
++    """
++    
++    # Default condition: NPU must be available
++    __default_patch_condition__ = is_torch_npu_available
++    
++    @classmethod
++    def apply_patch(cls):
++        """Apply all registered patch operations if conditions are met."""
++        if not hasattr(cls, '_patch_operations'):
++            logger.warning(f"{cls.__name__} has no patch operations to apply")
++            return 0
++        
++        # Get class-level condition (if any)
++        class_condition = get_class_condition(cls)
++        replace_default = getattr(cls, '__replace_default__', False)
++        
++        if replace_default:
++            # User explicitly replaced default condition, only check user condition
++            if class_condition is not None and not class_condition.evaluate():
++                logger.info(f"Skipping variable patch class {cls.__name__} due to unmet replace_default condition")
++                print(f"Skipped {cls.__name__} (replace_default condition not met)")
++                return 0
++        else:
++            # Check default condition first, then user condition
++            if not cls.__default_patch_condition__():
++                logger.info(f"Skipping variable patch class {cls.__name__} due to unmet default NPU condition")
++                print(f"Skipped {cls.__name__} (NPU not available)")
++                return 0
++            
++            # Check user additional condition (if any)
++            if class_condition is not None and not class_condition.evaluate():
++                logger.info(f"Skipping variable patch class {cls.__name__} due to unmet additional condition")
++                print(f"Skipped {cls.__name__} (additional condition not met)")
++                return 0
++        
++        print(f"Applying {cls.__name__}...")
++        
++        success_count = 0
++        for operation in cls._patch_operations:
++            try:
++                operation.apply()
++                success_count += 1
++            except Exception as e:
++                logger.error(f"Failed to apply operation in {cls.__name__}: {e}")
++                raise
++        
++        print(f"✓ {cls.__name__} completed ({success_count} operations)\n")
++        return success_count
+diff --git a/rl-plugin/verl_npu/patch_util.py b/rl-plugin/verl_npu/patch_util.py
+deleted file mode 100644
+index 8b457bb..0000000
+--- a/rl-plugin/verl_npu/patch_util.py
++++ /dev/null
+@@ -1,252 +0,0 @@
+-# Copyright (c) 2025, HUAWEI CORPORATION.  All rights reserved.
+-# Copyright 2025 Snowflake Inc.
+-# SPDX-License-Identifier: Apache-2.0
+-#
+-# Licensed under the Apache License, Version 2.0 (the "License");
+-# you may not use this file except in compliance with the License.
+-# You may obtain a copy of the License at
+-#
+-# http://www.apache.org/licenses/LICENSE-2.0
+-#
+-# Unless required by applicable law or agreed to in writing, software
+-# distributed under the License is distributed on an "AS IS" BASIS,
+-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-# See the License for the specific language governing permissions and
+-# limitations under the License.
+-
+-import os
+-import logging
+-from types import MethodType, ModuleType
+-from typing import Type, Union, List, Dict, List, Any
+-
+-logger = logging.getLogger(__name__)
+-
+-Patchable = Union[Type, ModuleType]
+-
+-# Global in-memory summary for applied patches
+-_PATCH_SUMMARY: List[Dict[str, Any]] = []
+-
+-
+-def _qualname(obj: Any) -> str:
+-    """Return fully-qualified name for a class or module."""
+-    module_name = getattr(obj, "__module__", None)
+-    obj_name = getattr(obj, "__name__", repr(obj))
+-    return f"{module_name}.{obj_name}" if module_name else obj_name
+-
+-
+-def get_patch_summary() -> List[Dict[str, Any]]:
+-    """Get a copy of the applied patch summary."""
+-    return list(_PATCH_SUMMARY)
+-
+-
+-def print_patch_summary() -> None:
+-    """Print a well-formatted summary of all applied patches (rank0 only)."""
+-    if not _is_primary_rank():
+-        return
+-    if not _PATCH_SUMMARY:
+-        msg = "[NPU Patch] No patches applied."
+-        logger.info(msg)
+-        return
+-
+-    lines: List[str] = []
+-    lines.append("\n================ NPU Patch Summary ================")
+-    for index, record in enumerate(_PATCH_SUMMARY, start=1):
+-        target = record.get("target", "<unknown>")
+-        patch_cls = record.get("patch_class", "<unknown>")
+-        lines.append(f"{index}. Target: {target}")
+-        lines.append(f"   Patch : {patch_cls}")
+-        changes: List[Dict[str, str]] = record.get("changes", [])
+-        if changes:
+-            lines.append("   Changes:")
+-            for change in changes:
+-                action = change.get("action", "?")
+-                kind = change.get("kind", "attr")
+-                name = change.get("name", "?")
+-                lines.append(f"     - {action:<8} {kind:<11} {name}")
+-        else:
+-            lines.append("   Changes: <none>")
+-    lines.append("===================================================\n")
+-
+-    msg = "\n".join(lines)
+-    #log for visibility in various environments
+-    logger.info(msg)
+-
+-
+-def record_patch_entry(target_obj: Any, patch_obj: Any, changes: List[Dict[str, str]]) -> None:
+-    """Record a custom patch entry (for non-NPUPatchHelper operations).
+-
+-    This is useful when we inject modules or symbols that are not handled by
+-    NPUPatchHelper.apply_patch but still want to show in the patch summary.
+-    """
+-    _PATCH_SUMMARY.append({
+-        "target": _qualname(target_obj) if not isinstance(target_obj, str) else target_obj,
+-        "patch_class": _qualname(patch_obj) if not isinstance(patch_obj, str) else patch_obj,
+-        "changes": changes,
+-    })
+-
+-
+-# Copy from ArcticInference to allow patch existing classes or modules.
+-class NPUPatchHelper:
+-    """
+-    NPUPatchHelper provides a mechanism for cleanly patching (extending or
+-    modifying) existing classes or modules.
+-
+-    This class uses a subscription syntax to specify the target class or
+-    module to be patched. Subclasses of NPUPatchHelper should define new or
+-    replacement attributes and methods that will be applied in-place to the
+-    target when `apply_patch()` is called.
+-
+-    Example 1: Patching a class
+-
+-    ```python
+-    # Define a class patch with new methods
+-    class ExamplePatch(NPUPatchHelper[SomeClass]):
+-
+-        new_field = "This field will be added to SomeClass"
+-
+-        def new_method(self):
+-            return "This method will be added to SomeClass"
+-
+-        @classmethod
+-        def new_classmethod(cls):
+-            return "This classmethod will be added to SomeClass"
+-
+-    # Apply the patch to the target class
+-    ExamplePatch.apply_patch()
+-
+-    # Now these methods are available on the original class
+-    instance = SomeClass()
+-    instance.new_method()  # Works!
+-    SomeClass.new_class_method()  # Works!
+-    ```
+-
+-    Example 2: Patching a module
+-
+-    ```python
+-    # Define a module patch
+-    class ModulePatch(NPUPatchHelper[some_module]):
+-        NEW_CONSTANT = "This will be added to some_module"
+-
+-        @staticmethod
+-        def new_function():
+-            return "This function will be added to some_module"
+-
+-    ModulePatch.apply_patch()
+-
+-    # The constant and function are now available in the module
+-    some_module.NEW_CONSTANT  # Works!
+-    some_module.new_function()  # Works!
+-    ```
+-    """
+-
+-    def __init_subclass__(cls, **kwargs):
+-        super().__init_subclass__(**kwargs)
+-        # Ensure that subclasses are created using the subscript syntax.
+-        if not hasattr(cls, '_npu_patch_target'):
+-            raise TypeError("Subclasses of NPUPatchHelper must be defined as "
+-                            "NPUPatchHelper[Target] to specify a patch target")
+-
+-    @classmethod
+-    def __class_getitem__(cls, target: Patchable) -> Type:
+-        # The dynamic type created here will carry the target class as
+-        # _npu_patch_target.
+-        if not isinstance(target, Patchable):
+-            raise TypeError(f"NPUPatchHelper can only target a class or module, "
+-                            f"not {type(target)}")
+-        return type(f"{cls.__name__}[{target.__name__}]", (cls,),
+-                    {'_npu_patch_target': target})
+-
+-    @classmethod
+-    def apply_patch(cls):
+-        """
+-        Patches the target class or module by replacing its attributes with
+-        those defined on the NPUPatchHelper subclass. Attributes are directly
+-        assigned to the target, and classmethods are re-bound to the target
+-        class before assignment.
+-
+-        Raises:
+-            TypeError: If the NPUPatchHelper subclass is not defined with a target
+-                class or module.
+-            ValueError: If an attribute is already patched on the target.
+-        """
+-        if cls is NPUPatchHelper or not issubclass(cls, NPUPatchHelper):
+-            raise TypeError("apply_patch() must be called on a subclass of "
+-                            "NPUPatchHelper")
+-
+-        target = cls._npu_patch_target
+-
+-        if "_npu_patches" not in target.__dict__:
+-            target._npu_patches = {}
+-
+-        changes: List[Dict[str, str]] = []
+-        for name, attr in cls.__dict__.items():
+-
+-            # Skip special names and the '_npu_patch_target' itself
+-            if name in ("_npu_patch_target", "__dict__", "__weakref__",
+-                        "__module__", "__doc__", "__parameters__",):
+-                continue
+-
+-            # Check if the attribute has already been patched
+-            if name in target._npu_patches:
+-                patch = target._npu_patches[name]
+-                raise ValueError(f"{target.__name__}.{name} is already "
+-                                 f"patched by {patch.__name__}")
+-            target._npu_patches[name] = cls
+-
+-            # If classmethod, re-bind it to the target
+-            if isinstance(attr, MethodType):
+-                attr = MethodType(attr.__func__, target)
+-
+-            # Patch the target with the new attribute
+-            replace = hasattr(target, name)
+-            setattr(target, name, attr)
+-            action = "replaced" if replace else "added"
+-            if _is_primary_rank():
+-                logger.info(f"{cls.__name__} {action} {target.__name__}.{name}")
+-            # Classify the kind of change for summary
+-            if isinstance(attr, classmethod):
+-                kind = "classmethod"
+-            elif isinstance(attr, staticmethod):
+-                kind = "staticmethod"
+-            elif callable(attr):
+-                kind = "callable"
+-            else:
+-                kind = "attribute"
+-            changes.append({"name": name, "action": action, "kind": kind})
+-
+-        # Record a summary entry for this patch class
+-        _PATCH_SUMMARY.append({
+-            "target": _qualname(target),
+-            "patch_class": _qualname(cls),
+-            "changes": changes,
+-        })
+-
+-
+-def _is_primary_rank() -> bool:
+-    """Return True if this process is the primary (rank 0) process.
+-
+-    Tries torch.distributed first; falls back to environment variables commonly
+-    used in distributed launchers. Defaults to True for single-process runs.
+-    """
+-    # Try PyTorch distributed
+-    try:
+-        import torch.distributed as dist
+-
+-        if dist.is_available() and dist.is_initialized():
+-            return dist.get_rank() == 0
+-    except ImportError:
+-        logger.warning("torch.distributed not available, falling back to environment variables")
+-    except Exception as e:
+-        logger.warning(f"Unexpected error checking torch.distributed rank: {e}, falling back to environment variables")
+-
+-    # Fallback to common env vars
+-    for var in ("RANK", "SLURM_PROCID", "LOCAL_RANK"):
+-        if var in os.environ:
+-            try:
+-                return int(os.environ.get(var, "0")) == 0
+-            except ValueError as e:
+-                logger.warning(f"Invalid value for environment variable {var}: {os.environ[var]}, error: {e}")
+-                return True
+-
+-    # Single-process default
+-    return True
+diff --git a/rl-plugin/verl_npu/plugin.py b/rl-plugin/verl_npu/plugin.py
+index 48daf01..852c1ee 100644
+--- a/rl-plugin/verl_npu/plugin.py
++++ b/rl-plugin/verl_npu/plugin.py
+@@ -5,6 +5,7 @@ from verl_npu.utils.seqlen_balancing import SeqlenBalancingPatch
+ from .transformers_npu.qwen2_patch import apply_qwen2_patch
+ from .transformers_npu.qwen3_moe_patch import apply_qwen3_moe_patch
+ from .transformers_npu.npu_flash_attention_patch import apply_npu_flash_attention_patch
++from .core import print_patch_summary
+ 
+ 
+ 
+@@ -17,6 +18,11 @@ def apply_npu_plugin():
+     apply_qwen2_patch()
+     apply_qwen3_moe_patch()
+     apply_npu_flash_attention_patch()
++
++    from verl_npu.workers.megatron_workers import ActorRolloutRefWorkerPatch
++    ActorRolloutRefWorkerPatch.apply_patch()
++
++    print_patch_summary()
+     
+     # In verl, the driver process aggregates the computation results of workers via Ray. 
+     # Therefore, after a worker completes its computation job, it will package the output 
+diff --git a/rl-plugin/verl_npu/utils/seqlen_balancing.py b/rl-plugin/verl_npu/utils/seqlen_balancing.py
+index 7d9083d..bc525ad 100644
+--- a/rl-plugin/verl_npu/utils/seqlen_balancing.py
++++ b/rl-plugin/verl_npu/utils/seqlen_balancing.py
+@@ -1,3 +1,18 @@
++# Copyright (c) 2025, HUAWEI CORPORATION.  All rights reserved.
++# Copyright 2024 Bytedance Ltd. and/or its affiliates
++#
++# Licensed under the Apache License, Version 2.0 (the "License");
++# you may not use this file except in compliance with the License.
++# You may obtain a copy of the License at
++#
++#     http://www.apache.org/licenses/LICENSE-2.0
++#
++# Unless required by applicable law or agreed to in writing, software
++# distributed under the License is distributed on an "AS IS" BASIS,
++# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++# See the License for the specific language governing permissions and
++# limitations under the License.
++
+ import copy
+ import heapq
+ from itertools import chain
+@@ -5,7 +20,7 @@ from typing import List
+ 
+ import torch
+ from torch import distributed as dist
+-from verl_npu.patch_util import NPUPatchHelper
++from verl_npu.core import NPUPatchHelper
+ from verl.utils import seqlen_balancing
+ from verl.utils.device import get_device_name
+ 
+@@ -125,8 +140,9 @@ def get_seqlen_balanced_partitions(seqlen_list: list[int], k_partitions: int, eq
+ 
+     if dist.is_initialized() and max_token_len is not None:
+         partitions = heapq_partition_with_max(seqlen_list=seqlen_list, k_partitions=k_partitions, max_token_len=max_token_len)
+-        k_partitions = torch.tensor(len(partitions))
++        k_partitions = torch.tensor(len(partitions), device=get_device_name())
+         dist.all_reduce(k_partitions, op=dist.ReduceOp.MAX, group=None)
++        k_partitions =  k_partitions.cpu().item()
+     partitions = heapq_partition(seqlen_list=seqlen_list, k_partitions=k_partitions, equal_size=equal_size)
+     return _check_and_sort_partitions(partitions)
+     
+diff --git a/rl-plugin/verl_npu/workers/megatron_workers.py b/rl-plugin/verl_npu/workers/megatron_workers.py
+new file mode 100644
+index 0000000..9ec5a4f
+--- /dev/null
++++ b/rl-plugin/verl_npu/workers/megatron_workers.py
+@@ -0,0 +1,110 @@
++# Copyright (c) 2025, HUAWEI CORPORATION.  All rights reserved.
++# Copyright 2024 Bytedance Ltd. and/or its affiliates
++#
++# Licensed under the Apache License, Version 2.0 (the "License");
++# you may not use this file except in compliance with the License.
++# You may obtain a copy of the License at
++#
++#     http://www.apache.org/licenses/LICENSE-2.0
++#
++# Unless required by applicable law or agreed to in writing, software
++# distributed under the License is distributed on an "AS IS" BASIS,
++# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++# See the License for the specific language governing permissions and
++# limitations under the License.
++
++import psutil
++from codetiming import Timer
++
++try:
++    from mindspeed.megatron_adaptor import repatch
++except ImportError:
++    repatch = None
++
++from verl import DataProto
++from verl.single_controller.base.decorator import make_nd_compute_dataproto_dispatch_fn, register
++from verl.utils.device import get_torch_device
++from verl.utils.megatron_utils import load_megatron_model_to_gpu, offload_megatron_model_to_cpu, \
++    load_megatron_optimizer, offload_megatron_optimizer
++from verl.utils.memory_utils import aggressive_empty_cache
++from verl.workers.megatron_workers import ActorRolloutRefWorker, logger
++from verl.utils.profiler import (
++    DistProfiler,
++    GPUMemoryLogger,
++    log_gpu_memory_usage
++)
++
++from verl_npu.core import NPUPatchHelper
++
++class ActorRolloutRefWorkerPatch(NPUPatchHelper[ActorRolloutRefWorker]):
++
++    @register(dispatch_mode=make_nd_compute_dataproto_dispatch_fn(mesh_name="train"))
++    @GPUMemoryLogger(role="compute_log_prob", logger=logger)
++    @DistProfiler.annotate(color="blue")
++    def compute_log_prob(self, data: DataProto):
++        if not self._is_actor:
++            raise ValueError("key error")
++        if self._is_offload_param:
++            load_megatron_model_to_gpu(self.actor_module, load_grad=False)
++            log_gpu_memory_usage("After load actor params and grad during compute_log_prob", logger=logger)
++        # we should always recompute old_log_probs when it is HybridEngine
++        data.meta_info["micro_batch_size"] = self.config.rollout.log_prob_micro_batch_size_per_gpu
++        data.meta_info["max_token_len"] = self.config.rollout.log_prob_max_token_len_per_gpu
++        data.meta_info["use_dynamic_bsz"] = self.config.rollout.log_prob_use_dynamic_bsz
++        data.meta_info["temperature"] = self.config.rollout.temperature
++        output, entropys = self.actor.compute_log_prob(data=data, calculate_entropy=True)
++        output = DataProto.from_dict(
++            tensors={"old_log_probs": output, "entropys": entropys},
++            meta_info={"temperature": self.config.rollout.temperature},
++        )
++        output = output.to("cpu")
++        # clear kv cache
++        if self._is_offload_param:
++            offload_megatron_model_to_cpu(self.actor_module)
++            log_gpu_memory_usage("After offload actor params and grad during compute_log_prob", logger=logger)
++        aggressive_empty_cache(force_sync=True)
++        return output
++
++    @register(dispatch_mode=make_nd_compute_dataproto_dispatch_fn(mesh_name="train"))
++    @GPUMemoryLogger(role="update_actor", logger=logger)
++    @DistProfiler.annotate(color="red")
++    def update_actor(self, data: DataProto):
++        if not self._is_actor:
++            raise ValueError("key error")
++        if self._is_offload_param:
++            load_megatron_model_to_gpu(self.actor_module)
++            log_gpu_memory_usage("After load actor params and grad during update_actor", logger=logger)
++        if self._is_offload_optimizer:
++            load_megatron_optimizer(self.actor_optimizer)
++            log_gpu_memory_usage("After load actor optimizer during update_actor", logger=logger)
++
++        micro_batch_size = self.config.actor.ppo_micro_batch_size_per_gpu
++        data.meta_info["micro_batch_size"] = micro_batch_size
++        dataloader = self.actor.make_minibatch_iterator(data=data)
++        with Timer(name="update_policy", logger=None) as timer:
++            metrics = self.actor.update_policy(dataloader=dataloader)
++        delta_time = timer.last
++        global_num_tokens = data.meta_info["global_token_num"]
++        estimated_flops, promised_flops = self.flops_counter.estimate_flops(global_num_tokens, delta_time)
++        metrics["perf/mfu/actor"] = estimated_flops * self.config.actor.ppo_epochs / promised_flops / self.world_size
++        metrics["perf/max_memory_allocated_gb"] = get_torch_device().max_memory_allocated() / (1024**3)
++        metrics["perf/max_memory_reserved_gb"] = get_torch_device().max_memory_reserved() / (1024**3)
++        metrics["perf/cpu_memory_used_gb"] = psutil.virtual_memory().used / (1024**3)
++        from verl.utils.megatron.optimizer import get_megatron_last_lr
++
++        metrics["actor/lr"] = get_megatron_last_lr(self.actor_optimizer)
++        self.actor_optimizer_scheduler.step(1)
++
++        # TODO: here, we should return all metrics
++        output = DataProto(meta_info={"metrics": metrics})
++        output = output.to("cpu")
++
++        if self._is_offload_param:
++            offload_megatron_model_to_cpu(self.actor_module)
++            log_gpu_memory_usage("After offload actor params and grad during update_actor", logger=logger)
++        if self._is_offload_optimizer:
++            offload_megatron_optimizer(self.actor_optimizer)
++            log_gpu_memory_usage("After offload actor optimizer during update_actor", logger=logger)
++
++        aggressive_empty_cache(force_sync=True)
++        return output
+\ No newline at end of file
+diff --git a/rl-plugin/verl_npu/workers/rollout/vllm_rollout/vllm_rollout_spmd.py b/rl-plugin/verl_npu/workers/rollout/vllm_rollout/vllm_rollout_spmd.py
+index 9d4a627..cb6cdca 100644
+--- a/rl-plugin/verl_npu/workers/rollout/vllm_rollout/vllm_rollout_spmd.py
++++ b/rl-plugin/verl_npu/workers/rollout/vllm_rollout/vllm_rollout_spmd.py
+@@ -28,7 +28,7 @@ from verl.workers.rollout.base import BaseRollout
+ from verl.workers.rollout.vllm_rollout.vllm_rollout_spmd import vLLMRollout
+ from verl.workers.sharding_manager.hybrid_tp_config import HybridTPConfig
+ 
+-from verl_npu.patch_util import NPUPatchHelper
++from verl_npu.core import NPUPatchHelper
+ 
+ 
+ class vLLMRolloutPatch(NPUPatchHelper[vLLMRollout]):
+diff --git a/tests/test_tools/dist_test.py b/tests/test_tools/dist_test.py
+index ae4116a..9736ce9 100644
+--- a/tests/test_tools/dist_test.py
++++ b/tests/test_tools/dist_test.py
+@@ -47,7 +47,7 @@ def get_master_port(base_port=29500, port_range_size=1000):
+     sock = socket.socket()
+     while port < max_port:
+         try:
+-            sock.bind(("", port))
++            sock.bind((os.environ.get("MASTER_ADDR", '127.0.0.1'), port))
+             sock.close()
+             return str(port)
+         except OSError:
+diff --git a/tests/verl_examples/configs/test_dapo_qwen3_235b_megatron_A3.sh b/tests/verl_examples/configs/test_dapo_qwen3_235b_megatron_A3.sh
+new file mode 100644
+index 0000000..691de0c
+--- /dev/null
++++ b/tests/verl_examples/configs/test_dapo_qwen3_235b_megatron_A3.sh
+@@ -0,0 +1,170 @@
++#!/usr/bin/env bash
++set -xeuo pipefail
++# 0. download the config
++# only need to download the configuration_deepseek.py and config.json
++# remove the `quantization_config` in the `config.json`
++# set `num_nextn_predict_layers=0` to disable MTP, which is not currently supported
++# huggingface-cli download deepseek-ai/DeepSeek-V3-0324 configuration_deepseek.py config.json
++
++project_name='DAPO'
++exp_name='DAPO-qwen3-235b-megatron'
++RUNTIME_ENV=verl/trainer/mc2_env.yaml
++
++adv_estimator=grpo
++
++use_kl_in_reward=False
++kl_coef=0.0
++use_kl_loss=False
++kl_loss_coef=0.0
++
++clip_ratio_low=0.2
++clip_ratio_high=0.28
++
++enable_filter_groups=True
++max_num_gen_batches=30
++filter_groups_metric=acc
++max_prompt_length=$((1024 * 1))
++max_response_length=$((1024 * 34))
++enable_overlong_buffer=True
++overlong_buffer_len=$((1024 * 4))
++overlong_penalty_factor=1.0
++
++loss_agg_mode="token-mean"
++
++train_prompt_bsz=256 # must be > n_gpus. need to fix
++gen_prompt_bsz=$((train_prompt_bsz * 1))
++n_resp_per_prompt=16
++train_prompt_mini_bsz=32 # mini_bsz * n >= micro_bsz * pp * dp
++
++NNODES=${NNODES:-16}
++
++MODEL_PATH="Qwen3-235B-A22B-Thinking-2507"
++# python scripts/converter_hf_to_mcore.py --hf_model_path ./Qwen3-235B-A22B-Thinking-2507 --output_path ./Qwen3-235B-A22B-Thinking-2507-Mcore --use_cpu_initialization  -> mcore weight
++MCORE_MODEL_PATH="Qwen3-235B-A22B-Thinking-2507 with mcore weight"
++CKPTS_DIR=".ckpt"
++TRAIN_FILE="BytedTsinghua-SIA/DAPO-Math-17k"
++TEST_FILE="BytedTsinghua-SIA/DAPO-Math-17k"
++
++# Algorithm
++temperature=1.0
++top_p=1.0
++top_k=-1 # 0 for HF rollout, -1 for vLLM rollout
++val_top_p=0.7
++
++# Performance Related Parameter
++use_dynamic_bsz=True
++# actor_ppo_max_token_len=$(((max_prompt_length + max_response_length) * 2))
++# infer_ppo_max_token_len=$(((max_prompt_length + max_response_length) * 3))
++offload=True
++
++gen_tp=4
++gen_dp=32
++rollout_max_num_seqs=2048
++max_num_batched_tokens=$((1024 * 2))
++train_tp=4
++train_ep=8
++train_pp=8
++train_cp=8
++
++actor_ppo_max_token_len=$((max_prompt_length + max_response_length))
++infer_ppo_max_token_len=$((max_prompt_length + max_response_length))
++actor_ppo_max_token_len=$((actor_ppo_max_token_len / train_cp))
++infer_ppo_max_token_len=$((infer_ppo_max_token_len / train_cp))
++
++python3 -m recipe.dapo.main_dapo --config-path=../../verl/trainer/config --config-name='ppo_megatron_trainer' \
++    data.train_files="${TRAIN_FILE}" \
++    data.val_files="${TEST_FILE}" \
++    data.prompt_key=prompt \
++    data.truncation='left' \
++    data.max_prompt_length=${max_prompt_length} \
++    data.max_response_length=${max_response_length} \
++    data.train_batch_size=${train_prompt_bsz} \
++    +data.gen_batch_size=${gen_prompt_bsz} \
++    actor_rollout_ref.rollout.n=${n_resp_per_prompt} \
++    algorithm.adv_estimator=${adv_estimator} \
++    algorithm.use_kl_in_reward=${use_kl_in_reward} \
++    algorithm.kl_ctrl.kl_coef=${kl_coef} \
++    actor_rollout_ref.actor.use_kl_loss=${use_kl_loss} \
++    actor_rollout_ref.actor.kl_loss_coef=${kl_loss_coef} \
++    actor_rollout_ref.actor.clip_ratio_low=${clip_ratio_low} \
++    actor_rollout_ref.actor.clip_ratio_high=${clip_ratio_high} \
++    actor_rollout_ref.actor.clip_ratio_c=10.0 \
++    actor_rollout_ref.actor.ppo_micro_batch_size_per_gpu=32 \
++    +algorithm.filter_groups.enable=${enable_filter_groups} \
++    +algorithm.filter_groups.max_num_gen_batches=${max_num_gen_batches} \
++    +algorithm.filter_groups.metric=${filter_groups_metric} \
++    actor_rollout_ref.ref.log_prob_micro_batch_size_per_gpu=32 \
++    actor_rollout_ref.rollout.log_prob_micro_batch_size_per_gpu=1 \
++    actor_rollout_ref.model.path="${MODEL_PATH}" \
++    actor_rollout_ref.actor.optim.lr=1e-6 \
++    actor_rollout_ref.actor.optim.weight_decay=0.1 \
++    actor_rollout_ref.actor.ppo_mini_batch_size=${train_prompt_mini_bsz} \
++    actor_rollout_ref.actor.megatron.param_offload=${offload} \
++    actor_rollout_ref.actor.megatron.optimizer_offload=${offload} \
++    actor_rollout_ref.actor.megatron.grad_offload=${offload} \
++    actor_rollout_ref.actor.megatron.pipeline_model_parallel_size=${train_pp} \
++    actor_rollout_ref.actor.megatron.tensor_model_parallel_size=${train_tp} \
++    actor_rollout_ref.actor.megatron.expert_model_parallel_size=${train_ep} \
++    actor_rollout_ref.actor.megatron.context_parallel_size=${train_cp} \
++    +actor_rollout_ref.actor.megatron.override_transformer_config.context_parallel_size=${train_cp} \
++    actor_rollout_ref.actor.megatron.dist_checkpointing_path=${MCORE_MODEL_PATH} \
++    actor_rollout_ref.actor.megatron.use_dist_checkpointing=True \
++    +actor_rollout_ref.actor.megatron.override_transformer_config.recompute_method=uniform \
++    +actor_rollout_ref.actor.megatron.override_transformer_config.recompute_granularity=full \
++    +actor_rollout_ref.actor.megatron.override_transformer_config.recompute_num_layers=1 \
++    +actor_rollout_ref.actor.megatron.override_transformer_config.num_layers_in_first_pipeline_stage=11 \
++    +actor_rollout_ref.actor.megatron.override_transformer_config.num_layers_in_last_pipeline_stage=11 \
++    actor_rollout_ref.actor.entropy_coeff=0 \
++    actor_rollout_ref.actor.use_dynamic_bsz=${use_dynamic_bsz} \
++    actor_rollout_ref.ref.log_prob_use_dynamic_bsz=${use_dynamic_bsz} \
++    actor_rollout_ref.rollout.log_prob_use_dynamic_bsz=${use_dynamic_bsz} \
++    +actor_rollout_ref.model.use_remove_padding=True \
++    actor_rollout_ref.actor.loss_agg_mode=${loss_agg_mode} \
++    actor_rollout_ref.rollout.gpu_memory_utilization=0.6 \
++    actor_rollout_ref.rollout.tensor_model_parallel_size=${gen_tp} \
++    +actor_rollout_ref.rollout.dp_model_parallel_size=${gen_dp} \
++    actor_rollout_ref.rollout.load_format="safetensors" \
++    actor_rollout_ref.rollout.enable_chunked_prefill=False \
++    actor_rollout_ref.rollout.max_num_batched_tokens=${max_num_batched_tokens} \
++    actor_rollout_ref.rollout.max_model_len=$((max_prompt_length + max_response_length)) \
++    actor_rollout_ref.rollout.max_num_seqs=${rollout_max_num_seqs} \
++    actor_rollout_ref.rollout.temperature=${temperature} \
++    actor_rollout_ref.rollout.top_p=${top_p} \
++    actor_rollout_ref.rollout.top_k=${top_k} \
++    actor_rollout_ref.rollout.val_kwargs.temperature=${temperature} \
++    actor_rollout_ref.rollout.val_kwargs.top_p=${val_top_p} \
++    actor_rollout_ref.rollout.val_kwargs.top_k=${top_k} \
++    actor_rollout_ref.rollout.val_kwargs.do_sample=True \
++    actor_rollout_ref.rollout.val_kwargs.n=1 \
++    actor_rollout_ref.ref.megatron.pipeline_model_parallel_size=${train_pp} \
++    actor_rollout_ref.ref.megatron.tensor_model_parallel_size=${train_tp} \
++    actor_rollout_ref.ref.megatron.expert_model_parallel_size=${train_ep} \
++    actor_rollout_ref.ref.megatron.param_offload=${offload} \
++    actor_rollout_ref.ref.megatron.dist_checkpointing_path=${MCORE_MODEL_PATH} \
++    reward_model.reward_manager=dapo \
++    +reward_model.overlong_buffer.enable=${enable_overlong_buffer} \
++    +reward_model.overlong_buffer.len=${overlong_buffer_len} \
++    +reward_model.overlong_buffer.penalty_factor=${overlong_penalty_factor} \
++    +reward_model.overlong_buffer.log=False \
++    +reward_model.max_resp_len=${max_response_length} \
++    trainer.logger=['console'] \
++    trainer.project_name="${project_name}" \
++    trainer.experiment_name="${exp_name}" \
++    trainer.n_gpus_per_node=16 \
++    trainer.nnodes="${NNODES}" \
++    trainer.device=npu \
++    trainer.val_before_train=False \
++    trainer.test_freq=-1 \
++    trainer.save_freq=100 \
++    trainer.total_epochs=1 \
++    trainer.total_training_steps=100 \
++    trainer.default_local_dir="${CKPTS_DIR}" \
++    trainer.resume_mode=auto \
++    trainer.log_val_generations=-1 \
++    actor_rollout_ref.rollout.name=vllm \
++    actor_rollout_ref.nccl_timeout=7200 \
++    actor_rollout_ref.actor.ppo_max_token_len_per_gpu=${actor_ppo_max_token_len} \
++    actor_rollout_ref.ref.log_prob_max_token_len_per_gpu=${infer_ppo_max_token_len} \
++    actor_rollout_ref.rollout.log_prob_max_token_len_per_gpu=${infer_ppo_max_token_len} \
++    +actor_rollout_ref.actor.megatron.override_transformer_config.use_flash_attn=True \
++    ++actor_rollout_ref.ref.megatron.override_transformer_config.use_flash_attn=True $@
+diff --git a/tests/verl_examples/configs/test_dapo_qwen3_30b_fsdp_A+X_6k.sh b/tests/verl_examples/configs/test_dapo_qwen3_30b_fsdp_A+X_6k.sh
+index f75d266..02fe6dd 100644
+--- a/tests/verl_examples/configs/test_dapo_qwen3_30b_fsdp_A+X_6k.sh
++++ b/tests/verl_examples/configs/test_dapo_qwen3_30b_fsdp_A+X_6k.sh
+@@ -147,4 +147,4 @@ python3 -m recipe.dapo.main_dapo \
+     actor_rollout_ref.actor.ppo_micro_batch_size_per_gpu=${ppo_micro_batch_size_per_gpu} \
+     ++actor_rollout_ref.nccl_timeout=7200 \
+     actor_rollout_ref.actor.use_torch_compile=False \
+-    actor_rollout_ref.ref.use_torch_compile=False $@
+\ No newline at end of file
++    actor_rollout_ref.ref.use_torch_compile=False $@
+diff --git a/tests/verl_examples/dapo/dapo_qwen3_235b_megatron_A3.sh b/tests/verl_examples/dapo/dapo_qwen3_235b_megatron_A3.sh
+new file mode 100644
+index 0000000..b2f4b79
+--- /dev/null
++++ b/tests/verl_examples/dapo/dapo_qwen3_235b_megatron_A3.sh
+@@ -0,0 +1,75 @@
++pkill -9 python
++ray stop --force
++rm -rf /tmp/ray
++
++#设置运行环境变量
++export RAY_DEDUP_LOGS=0
++export HCCL_EXEC_TIMEOUT=7200
++export HCCL_CONNECT_TIMEOUT=7200
++export VLLM_USE_V1=1
++export VLLM_VERSION=0.9.1
++export HCCL_IF_BASE_PORT=23999
++export VLLM_ASCEND_ENABLE_MOE_ALL2ALL_SEQ=1
++export HCCL_ASYNC_ERROR_HANDLING=0
++export P2P_HCCL_BUFFSIZE=20
++export HYDRA_FULL_ERROR=1
++
++#修改为当前需要跑的用例路径
++DEFAULT_SH="./test_dapo_qwen3_235b_megatron_A3.sh"
++echo "Use $DEFAULT_SH"
++
++ulimit -n 32768
++mkdir logs
++
++NNODES=16
++NPUS_PER_NODE=16
++#修改为对应主节点IP
++MASTER_ADDR="IP FOR MASTER NODE"
++#修改为当前节点的通信网卡
++SOCKET_IFNAME="Your SOCKET IFNAME"
++export TP_SOCKET_IFNAME="SOCKET IFNAME FOR CURRENT NODE"
++export HCCL_SOCKET_IFNAME="SOCKET IFNAME FOR CURRENT NODE"
++export GLOO_SOCKET_IFNAME="SOCKET IFNAME FOR CURRENT NODE"
++#获取当前节点IP
++CURRENT_IP=$(ifconfig $SOCKET_IFNAME | grep -Eo 'inet (addr:)?([0-9]{1,3}\.){3}[0-9]{1,3}' | awk '{print $NF}')
++
++if [ "$MASTER_ADDR" = "$CURRENT_IP" ]; then
++  # 主节点启动
++  ray start --head --port 6766 --dashboard-host=$MASTER_ADDR --node-ip-address=$CURRENT_IP --dashboard-port=8260 --resources='{"NPU": '$NPUS_PER_NODE'}'
++
++  while true; do
++      ray_status_output=$(ray status)
++      npu_count=$(echo "$ray_status_output" | grep -oP '(?<=/)\d+\.\d+(?=\s*NPU)' | head -n 1)
++      npu_count_int=$(echo "$npu_count" | awk '{print int($1)}')
++      device_count=$((npu_count_int / $NPUS_PER_NODE))
++
++      # 判断 device_count 是否与 NNODES 相等
++      if [ "$device_count" -eq "$NNODES" ]; then
++          echo "Ray cluster is ready with $device_count devices (from $npu_count NPU resources), starting Python script."
++          ray status
++          bash $DEFAULT_SH
++          break
++      else
++          echo "Waiting for Ray to allocate $NNODES devices. Current device count: $device_count"
++          sleep 5
++      fi
++  done
++else
++  # 子节点尝试往主节点注册ray直到成功
++  while true; do
++      # 尝试连接 Ray 集群
++      ray start --address="$MASTER_ADDR:6766" --resources='{"NPU": '$NPUS_PER_NODE'}' --node-ip-address=$CURRENT_IP
++
++      # 检查连接是否成功
++      ray status
++      if [ $? -eq 0 ]; then
++          echo "Successfully connected to the Ray cluster!"
++          break
++      else
++          echo "Failed to connect to the Ray cluster. Retrying in 5 seconds..."
++          sleep 5
++      fi
++  done
++fi
++
++sleep 600
+\ No newline at end of file
