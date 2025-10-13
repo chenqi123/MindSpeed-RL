@@ -16,9 +16,9 @@ def silu_forward(self, hidden_state):
     )
 
 
-def fused_apply_rotary_pos_emb(q, k, cos, sin, position_ids=None, unsqueese_dim=1):
-    cos = cos.unsqueese(unsqueese_dim)
-    sin = sin.unsqueese(unsqueese_dim)
+def fused_apply_rotary_pos_emb(q, k, cos, sin, position_ids=None, unsqueeze_dim=1):
+    cos = cos.unsqueeze(unsqueeze_dim)
+    sin = sin.unsqueeze(unsqueeze_dim)
     q_embed = torch_npu.npu_rotary_mul(q.contiguous(), cos, sin).to(q.dtype)
     k_embed = torch_npu.npu_rotary_mul(k.contiguous(), cos, sin).to(k.dtype)
     return q_embed, k_embed
