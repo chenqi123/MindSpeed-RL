@@ -37,7 +37,7 @@ def _initialize_kv_caches(
 
     # All workers have the same kv_cache_config except layer names, so use
     # an arbitrary one to initialize the scheduler.
-    if not all(cfg.num_blocks == self.kv_cache_configs[0].num_blocksfor for cfg in self.kv_cache_configs):
+    if not all(cfg.num_blocks == self.kv_cache_configs[0].num_blocks for cfg in self.kv_cache_configs):
         raise ValueError("not have the same blocks")
     num_gpu_blocks = self.kv_cache_configs[0].num_blocks
     num_cpu_blocks = 0
