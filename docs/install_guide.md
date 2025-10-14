@@ -1,4 +1,4 @@
-# 安装指南
+t# 安装指南
 
 ##  版本配套表
 
@@ -6,11 +6,12 @@ MindSpeed RL支持Atlas 800T A2等昇腾训练硬件形态。软件版本配套�
 
 | MindSpeed RL版本 | Megatron版本 | PyTorch版本 | torch_npu版本 | CANN版本  | Python版本 |
 | ---------------- | ------------ |-----------|-------------|---------| ---------- |
-| master（主线）   | Core 0.8.0   | 2.5.1     | 2.5.1       | 8.2.RC1 | Python3.10 |
+| master（主线）   | Core 0.8.0   | 2.5.1     | 2.5.1       | 8.3.RC1 | Python3.10 |
+| 2.2.0（商分）    | Core 0.8.0   | 2.5.1     | 2.5.1       | 8.3.RC1 | Python3.10 |
 | 2.1.0（商分）    | Core 0.8.0   | 2.5.1     | 2.5.1       | 8.2.RC1 | Python3.10 |
 | 2.0.0（预览）    | Core 0.8.0   | 2.5.1     | 2.5.1       | 8.1.RC1 | Python3.10 |
 
-[昇腾辅助软件](https://gitcode.com/Ascend/pytorch/tree/master#%E6%98%87%E8%85%BE%E8%BE%85%E5%8A%A9%E8%BD%AF%E4%BB%B6)中有更多关于PyTorch和CANN的版本信息。
+[昇腾辅助软件](https://gitcode.com/Ascend/pytorch#昇腾辅助软件)中有更多关于PyTorch和CANN的版本信息。
 
 ## 安装依赖的软件
 
@@ -23,13 +24,13 @@ MindSpeed RL支持Atlas 800T A2等昇腾训练硬件形态。软件版本配套�
   </tr>
   <tr>
     <td>昇腾NPU驱动</td>
-    <td rowspan="2">25.2.0</td>
+    <td rowspan="2">25.3.0</td>
   <tr>
     <td>昇腾NPU固件</td>
   </tr>
   <tr>
     <td>Toolkit（开发套件）</td>
-      <td rowspan="3">8.2.RC1</td>
+      <td rowspan="3">8.3.RC1</td>
   </tr>
   <tr>
     <td>Kernels（算子包）</td>
@@ -66,6 +67,8 @@ MindSpeed RL支持Atlas 800T A2等昇腾训练硬件形态。软件版本配套�
 
 ### 驱动固件安装
 
+下载参考：[Ascend资源下载中心](https://www.hiascend.com/developer/download/community)
+
 ```shell
 bash Ascend-hdk-*-npu-firmware_*.run --full
 bash Ascend-hdk-*-npu-driver_*.run --full
@@ -74,10 +77,10 @@ bash Ascend-hdk-*-npu-driver_*.run --full
 ### CANN安装
 
 ```shell
-bash Ascend-cann-toolkit_8.2.RC1_linux-aarch64.run --install
-bash Atlas-A3-cann-kernels_8.2.RC1_linux-aarch64.run --install
+bash Ascend-cann-toolkit_*_linux-aarch64.run --install
+bash Atlas-A3-cann-kernels_*_linux-aarch64.run --install
 source /usr/local/Ascend/ascend-toolkit/set_env.sh
-bash Ascend-cann-nnal_8.2.RC1_linux-aarch64.run --install
+bash Ascend-cann-nnal_*_linux-aarch64.run --install
 source /usr/local/Ascend/nnal/atb/set_env.sh
 ```
 
@@ -101,6 +104,12 @@ pip install -r requirements.txt
 pip install -e .
 ```
 
+### ray安装
+
+```shell
+pip install ray==2.42.1
+```
+
 ### PyTorch框架安装
 （注：可从[PTA官方代码仓](https://gitcode.com/Ascend/pytorch/releases)获取对应版本torch和torch_npu的whl包）
 ```shell
@@ -115,11 +124,11 @@ pip install apex-0.1.dev*.whl
 ### 高性能内存库 jemalloc 安装
 为了确保 Ray 进程能够正常回收内存，需要安装并使能 jemalloc 库进行内存管理。
 #### Ubuntu 操作系统
-通过操作系统源安装jemalloc（注意： 要求ubuntu版本>=20.04）：
+通过操作系统源安装jemalloc（注意： 要求Ubuntu版本>=20.04）。
 ```shell
 sudo apt install libjemalloc2
 ```
-在启动任务前执行如下命令通过环境变量导入jemalloc：
+在启动任务前执行如下命令通过环境变量导入jemalloc。
 ```shell
 # arm64架构(可通过 find /usr -name libjemalloc.so.2 确认文件是否存在) 
 export LD_PRELOAD=/usr/lib/aarch64-linux-gnu/libjemalloc.so.2
@@ -129,7 +138,7 @@ export LD_PRELOAD=/usr/lib/x86_64-linux-gnu/libjemalloc.so.2
 
 #### OpenEuler 操作系统
 
-执行如下命令重操作系统源安装jemalloc
+执行如下命令重操作系统源安装jemalloc。
 ```shell
 yum install jemalloc
 ```
@@ -142,19 +151,20 @@ cd jemalloc-{version}
 make
 make install
 ```
-在启动任务前执行如下命令通过环境变量导入jemalloc：
+在启动任务前执行如下命令通过环境变量导入jemalloc。
+
+根据实际安装路径设置环境变量，例如安装路径为：/usr/local/lib/libjemalloc.so.2，可通过以下命令来设置环境变量(通过 find /usr -name libjemalloc.so.2 确认文件是否存在)。
 ```shell
-#根据实际安装路径设置环境变量，例如安装路径为:/usr/local/lib/libjemalloc.so.2,可通过以下命令来设置环境变量(可通过 find /usr -name libjemalloc.so.2 确认文件是否存在)
 export LD_PRELOAD=/usr/lib/aarch64-linux-gnu/libjemalloc.so.2
 ```
 
-> 如以上安装过程出现错误，可以通过提出issue获得更多解决建议。
+> 如以上安装过程出现错误，可以通过提出[issue](https://gitcode.com/Ascend/MindSpeed-RL/issues)获得更多解决建议。
 
 ## 准备源码
 ```shell
-git clone https://gitcode.com/Ascend/MindSpeed-RL.git
+git clone https://gitcode.com/Ascend/MindSpeed-RL.git 
 
-git clone https://gitcode.com/Ascend/MindSpeed.git
+git clone https://gitcode.com/Ascend/MindSpeed.git 
 cd MindSpeed
 git checkout ca70c1338f1b3d1ce46a0ea426e5779ae1312e2e  # 参考MindSpeed-LLM依赖版本
 pip install -r requirements.txt 
@@ -178,3 +188,20 @@ cd ./MindSpeed-RL
 pip install -r requirements.txt
 pip install antlr4-python3-runtime==4.9.3 --no-deps 
 ```
+
+### 算子预编译
+训练开始前进行算子预编译可以大大节省训练时的初次编译时间，在多机训练时可在每个节点上提前执行如下预编译命令。
+```shell
+python -c "import mindspeed; from mindspeed.op_builder import RotaryPositionEmbeddingOpBuilder; RotaryPositionEmbeddingOpBuilder().load()" &
+python -c "import mindspeed; from mindspeed.op_builder import MoeTokenPermuteOpBuilder; MoeTokenPermuteOpBuilder().load()" &
+python -c "import mindspeed; from mindspeed.op_builder import GMMOpBuilder; GMMOpBuilder().load()" &
+python -c "import mindspeed; from mindspeed.op_builder import GMMV2OpBuilder; GMMV2OpBuilder().load()" &
+python -c "import mindspeed; from mindspeed.op_builder import MoeTokenUnpermuteOpBuilder; MoeTokenUnpermuteOpBuilder().load()" &
+python -c "import mindspeed; from mindspeed.op_builder import MatmulAddOpBuilder; MatmulAddOpBuilder().load()" &
+python -c "import mindspeed; from mindspeed.op_builder import GroupMatmulAddOpBuilder; GroupMatmulAddOpBuilder().load()"
+```
+
+## FAQ
+Q：安装过程中出现的软件依赖冲突，是否会影响正常运行？
+
+A：建议软件安装顺序严格按照安装指南从上到下进行，此时遇到依赖冲突不会影响正常运行。

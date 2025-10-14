@@ -12,7 +12,9 @@ MindSpeed RL：基于昇腾生态的强化学习加速框架，旨在为华为 [
 
 ---
 
-🚀🚀🚀 2025.10 MindSpeed RL 已支持[VeRL昇腾训练](./rl-plugin/README.MD) ！！！🚀🚀🚀
+
+
+  已支持Partial Rollout功能
 
 # 版本说明
 
@@ -64,6 +66,7 @@ MindSpeed RL依赖配套如下表：
 
 更多详情请参考[版本配套表](https://gitcode.com/ascend/MindSpeed-RL/blob/master/docs/install_guide.md#%E7%89%88%E6%9C%AC%E9%85%8D%E5%A5%97%E8%A1%A8)。
 
+注意：本版本为**预览非正式发布**版本。
 
 # 安装
 
@@ -79,7 +82,7 @@ MindSpeed RL具体的安装请参考[安装指南](https://gitcode.com/ascend/Mi
 
 
 
-  快速在昇腾训练设备上运行 MindSpeed RL可详见[快速入门](https://gitcode.com/ascend/MindSpeed-RL/blob/master/docs/algorithms/grpo.md#grpo)。
+  快速在昇腾训练设备上运行 MindSpeed RL可详见[快速入门](https://gitcode.com/ascend/MindSpeed-RL/blob/2.2.0/docs/algorithms/grpo.md#grpo)。
 
 # 使用指南
 
