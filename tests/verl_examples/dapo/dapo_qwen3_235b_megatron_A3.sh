@@ -4,7 +4,7 @@ rm -rf /tmp/ray
 
 #设置运行环境变量
 export RAY_DEDUP_LOGS=0
-export HCCL_EXEC_TIMEOUT=7200
+export HCCL_EXEC_TIMEOUT=17340
 export HCCL_CONNECT_TIMEOUT=7200
 export VLLM_USE_V1=1
 export VLLM_VERSION=0.9.1
@@ -18,7 +18,7 @@ export HYDRA_FULL_ERROR=1
 DEFAULT_SH="./test_dapo_qwen3_235b_megatron_A3.sh"
 echo "Use $DEFAULT_SH"
 
-ulimit -n 32768
+ulimit -n 65536
 mkdir logs
 
 NNODES=16
