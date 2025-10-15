@@ -47,17 +47,24 @@ bash examples/data/preprocess_data.sh deepscaler
 数据集处理配置可以根据需求自行配置，以下是数据集处理的yaml文件中基础参数的介绍：
 * `input`：数据集的路径，需指定具体文件，例如/datasets/deepscaler.json
 * `tokenizer_type`：指定分词器的类型，例如 HuggingFaceTokenizer 使用 Hugging Face 库提供的分词器来对文本进行分词处理;
-* `tokenizer_name_or_path`：指定分词器的名称或路径;
+* `tokenizer_name_or_path`：指定分词器的名称或路径，路径具体到分词器所在目录即可;
 * `output_prefix`：输出结果的前缀路径，例如 /datasets/data;
 * `workers`：设置处理数据时使用的 worker 数;
 * `prompt_type`: 用于指定对话模板，能够让 base 模型微调后能具备更好的对话能力，`prompt-type` 的可选项可以在 `configs/model/templates.json` 文件内查看;
 * `log_interval`：设置日志记录的间隔，每处理多少条数据时记录一次日志，用于监控数据处理的进度和状态;
 * `handler_name`：指定处理数据的处理器名称；
 * `seq_length`：设置数据预处理最大序列长度，超过了会过滤掉;
+* `map_keys`：指定数据处理时使用的映射字典，用于将原始数据中的字段映射到目标字段中；
+  - prompt：主指令/题目文本（Alpaca 格式里的 instruction）。例如把原始样本的 "problem" 作为指令。
+  - query：可选的补充输入/上下文（Alpaca 格式里的 input）。没有就设为空串 ""。
+  - response：目标答案/参考输出（训练时作为监督标签）。这里映射到原始样本的 "answer"。
+  - system：可选的系统提示（chat 模板的 system 角色，用于全局行为设定）。没有就设为空串 ""。
 
 ## 模型权重转换
 
 根据 GRPO 算法要求，Actor 和 Reference 模型应该使用 SFT 微调后的模型进行初始化，Reward 模型应该使用规则奖励。GRPO 算法模型权重均使用 Megatron-mcore 格式，其他格式的权重需要进行模型权重转换。
+
+权重转换需要安装MindSpeed-LLM，具体安装方法参考[安装指南](https://gitee.com/ascend/MindSpeed-LLM/blob/master/docs/pytorch/install_guide.md)，建议在新建虚拟环境中安装，避免和MindSpeed-RL 出现依赖冲突。
 
 接下来，以 Qwen25-7B 模型的权重转换脚本为参考，相应的权重转换步骤如下:
 
@@ -65,10 +72,10 @@ bash examples/data/preprocess_data.sh deepscaler
 权重文件可以从 Huggingface 网站上获取，可以根据模型的使用场景灵活选择，在这里以
 [Qwen2.5-7B](https://huggingface.co/Qwen/Qwen2.5-7B)  为参考。
 ### hf 转 mcore
-在训练前，需要将 Hugging Face 权重转换成 Mcore 格式，具体权重转换方式可见[安装指南](../install_guide.md)中对应 commit id 的 [MindSpeed-LLM](https://gitee.com/ascend/MindSpeed-LLM) 权重转换部分 。
+在训练前，需要将 Hugging Face 权重转换成 Mcore 格式，具体权重转换方式可见[安装指南](../install_guide.md)中对应 commit id 的 [MindSpeed-LLM](https://gitcode.com/Ascend/MindSpeed-LLM) 权重转换部分 。
 
 ### mcore 转 hf（可选）
-训练结束后，如果需要将生成的 Mcore 格式权重转换回 Hugging Face 格式,具体权重转换方式可见[安装指南](../install_guide.md)中对应 commit id 的 [MindSpeed-LLM](https://gitee.com/ascend/MindSpeed-LLM) 权重转换部分 。
+训练结束后，如果需要将生成的 Mcore 格式权重转换回 Hugging Face 格式,具体权重转换方式可见[安装指南](../install_guide.md)中对应 commit id 的 [MindSpeed-LLM](https://gitcode.com/Ascend/MindSpeed-LLM) 权重转换部分 。
 
 ## 启动训练
 
@@ -83,7 +90,11 @@ bash examples/data/preprocess_data.sh deepscaler
 bash examples/grpo/grpo_trainer_qwen25_7b.sh
 ```
 
-***注意：所有节点的代码、权重、数据等路径的层级要保持一致，且启动ray的时候都位于MindSpeed-RL目录下***
+***注意：***
+
+***1、所有节点的代码、权重、数据等路径的层级要保持一致，且启动ray的时候都位于MindSpeed-RL目录下***
+
+***2、Moe模型开启mc2暂不支持EP跨超节点***
 
 ## 断点续训
 进行断点续训时，需要注意配置以下参数：
@@ -159,19 +170,19 @@ rl_config:
 * e2e_tps计算方式
 
 $$
-(\text{response_length_mean} + \text{prompt_length_mean}) \times \text{global_batch_size} \times \text{n_samples_per_prompt} / \text{world_size} \ / \text{time_all}
+(\text{response\_length\_mean} + \text{prompt\_length\_mean}) \times \text{global\_batch\_size} \times \text{n\_samples\_per\_prompt} / \text{world\_size} \ / \text{time\_all}
 $$
 
 * update_tps计算方式
 
 $$
-(\text{response_length_mean} + \text{prompt_length_mean}) \times \text{global_batch_size} \times \text{n_samples_per_prompt} / \text{world_size} \ / \text{time_update}
+(\text{response\_length\_mean} + \text{prompt\_length\_mean}) \times \text{global\_batch\_size} \times \text{n\_samples\_per\_prompt} / \text{world\_size} \ / \text{time\_update}
 $$
 
 * vllm_tps计算方式
 
 $$
-(\text{response_length_mean} + \text{prompt_length_mean}) \times \text{global_batch_size} \times \text{n_samples_per_prompt} / \text{world_size} \ / \text{time_rollout}
+(\text{response\_length\_mean} + \text{prompt\_length\_mean}) \times \text{global\_batch\_size} \times \text{n\_samples\_per\_prompt} / \text{world\_size} \ / \text{time\_rollout}
 $$
 ## 性能数据
 

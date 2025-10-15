@@ -6,7 +6,8 @@ MindSpeed RL支持Atlas 800T A2等昇腾训练硬件形态。软件版本配套�
 
 | MindSpeed RL版本 | Megatron版本 | PyTorch版本 | torch_npu版本 | CANN版本  | Python版本 |
 | ---------------- | ------------ |-----------|-------------|---------| ---------- |
-| master（主线）   | Core 0.8.0   | 2.5.1     | 2.5.1       | 8.2.RC1 | Python3.10 |
+| master（主线）   | Core 0.8.0   | 2.5.1     | 2.5.1       | 8.3.RC1 | Python3.10 |
+| 2.2.0（商分）    | Core 0.8.0   | 2.5.1     | 2.5.1       | 8.3.RC1 | Python3.10 |
 | 2.1.0（商分）    | Core 0.8.0   | 2.5.1     | 2.5.1       | 8.2.RC1 | Python3.10 |
 | 2.0.0（预览）    | Core 0.8.0   | 2.5.1     | 2.5.1       | 8.1.RC1 | Python3.10 |
 
@@ -23,13 +24,13 @@ MindSpeed RL支持Atlas 800T A2等昇腾训练硬件形态。软件版本配套�
   </tr>
   <tr>
     <td>昇腾NPU驱动</td>
-    <td rowspan="2">25.2.0</td>
+    <td rowspan="2">25.3.0</td>
   <tr>
     <td>昇腾NPU固件</td>
   </tr>
   <tr>
     <td>Toolkit（开发套件）</td>
-      <td rowspan="3">8.2.RC1</td>
+      <td rowspan="3">8.3.RC1</td>
   </tr>
   <tr>
     <td>Kernels（算子包）</td>
@@ -66,6 +67,8 @@ MindSpeed RL支持Atlas 800T A2等昇腾训练硬件形态。软件版本配套�
 
 ### 驱动固件安装
 
+下载参考：[Ascend资源下载中心](https://www.hiascend.com/developer/download/community)
+
 ```shell
 bash Ascend-hdk-*-npu-firmware_*.run --full
 bash Ascend-hdk-*-npu-driver_*.run --full
@@ -74,10 +77,10 @@ bash Ascend-hdk-*-npu-driver_*.run --full
 ### CANN安装
 
 ```shell
-bash Ascend-cann-toolkit_8.2.RC1_linux-aarch64.run --install
-bash Atlas-A3-cann-kernels_8.2.RC1_linux-aarch64.run --install
+bash Ascend-cann-toolkit_*_linux-aarch64.run --install
+bash Atlas-A3-cann-kernels_*_linux-aarch64.run --install
 source /usr/local/Ascend/ascend-toolkit/set_env.sh
-bash Ascend-cann-nnal_8.2.RC1_linux-aarch64.run --install
+bash Ascend-cann-nnal_*_linux-aarch64.run --install
 source /usr/local/Ascend/nnal/atb/set_env.sh
 ```
 
@@ -92,6 +95,7 @@ cd ..
 ```
 
 ### vllm_ascend安装
+（注：若机器为x86架构，需要先进行[PyTorch框架安装](#PyTorch框架安装)中的torch和torch_npu安装，安装vllm_ascend时，注释requirements.txt和pyproject.toml中torch和torch_npu的安装）
 ```shell
 git clone -b v0.9.1-dev https://github.com/vllm-project/vllm-ascend.git
 cd vllm-ascend
@@ -100,12 +104,18 @@ pip install -r requirements.txt
 pip install -e .
 ```
 
-### PyTorch框架安装
+### ray安装
 
+```shell
+pip install ray==2.42.1
+```
+
+### PyTorch框架安装
+（注：可从[PTA官方代码仓](https://gitcode.com/Ascend/pytorch/releases)获取对应版本torch和torch_npu的whl包）
 ```shell
 # 安装torch和torch_npu
 pip install torch-2.5.1-cp310-cp310-*.whl
-pip install torch_npu-2.5.1.*.manylinux2014_aarch64.whl
+pip install torch_npu-2.5.1.*.manylinux2014_*.whl
 
 # apex for Ascend 构建参考 https://gitcode.com/Ascend/apex
 pip install apex-0.1.dev*.whl
@@ -167,7 +177,7 @@ git checkout core_r0.8.0
 cp -r megatron ../MindSpeed-RL/
 cd ..
 
-git clone https://gitee.com/ascend/MindSpeed-LLM.git -b 2.1.0
+git clone https://gitcode.com/Ascend/MindSpeed-LLM.git -b 2.1.0
 cd MindSpeed-LLM
 git checkout bf1e61f
 cp -r mindspeed_llm ../MindSpeed-RL/
@@ -175,5 +185,10 @@ cd ..
 
 cd ./MindSpeed-RL
 pip install -r requirements.txt
-pip install antlr4-python3-runtime==4.7.2 --no-deps 
+pip install antlr4-python3-runtime==4.9.3 --no-deps 
 ```
+
+## FAQ
+Q：安装过程中出现的软件依赖冲突，是否会影响正常运行？
+
+A：建议软件安装顺序严格按照安装指南从上到下进行，此时遇到依赖冲突不会影响正常运行
